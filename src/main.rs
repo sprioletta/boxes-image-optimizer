@@ -926,6 +926,8 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("Check errors:")
             || line.starts_with("Corruptions:")
             || line.starts_with("Cluster leaks:")
+            || line.starts_with("QEMU diagnostic")
+            || line.starts_with("Example:")
             || line.starts_with("Consistency check unavailable:")
             || line.starts_with("WARNING:")
         {
@@ -1313,7 +1315,11 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
             parts.push(format!("Fragmented clusters: {value}"));
         }
         if let Some(value) = check.compressed_clusters {
-            parts.push(format!("Compressed clusters: {value}"));
+            let ratio = check.total_clusters
+                .filter(|total| *total > 0)
+                .map(|total| format!(" ({:.1}% of total clusters)", value as f64 * 100.0 / total as f64))
+                .unwrap_or_default();
+            parts.push(format!("Compressed clusters: {value}{ratio}"));
         }
         if let Some(value) = check.check_errors {
             parts.push(format!("Check errors: {value}"));
@@ -1323,6 +1329,13 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
         }
         if let Some(value) = check.leaks {
             parts.push(format!("Cluster leaks: {value}"));
+        }
+        for diagnostic in &check.diagnostics {
+            parts.push(format!(
+                "QEMU diagnostic ({} occurrence(s)): {}",
+                diagnostic.count, diagnostic.category
+            ));
+            parts.push(format!("Example: {}", diagnostic.example));
         }
     } else if let Some(issue) = &details.consistency_check_issue {
         parts.push(format!("Consistency check unavailable: {issue}"));
