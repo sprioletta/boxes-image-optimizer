@@ -3,7 +3,9 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use boxes_image_optimizer::core::compression::current_format_compression;
+use boxes_image_optimizer::core::compression::{
+    current_format_compression, estimate_current_format_compression,
+};
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
@@ -1020,6 +1022,9 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             group.add(&row);
         }
         details_panel.append(&group);
+        if title == "Compression options" {
+            details_panel.append(&make_compression_estimator(candidate));
+        }
     }
 
     if !has_content && metrics.first_child().is_none() {
@@ -1031,6 +1036,106 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             .build();
         details_panel.append(&empty_label);
     }
+}
+
+
+fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
+    let container = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .margin_start(12)
+        .margin_end(12)
+        .margin_bottom(8)
+        .build();
+
+    let button = gtk::Button::with_label("Estimate compression");
+    button.set_halign(gtk::Align::Start);
+    button.add_css_class("pill");
+    let can_estimate = current_format_compression(candidate.format, &candidate.details)
+        .iter()
+        .any(|method| method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported);
+    button.set_sensitive(can_estimate);
+
+    let status = gtk::Label::builder()
+        .label(if can_estimate {
+            "Samples up to 1 MiB of allocated guest data. No image or temporary file is written."
+        } else {
+            "A compression estimate is not available for this format or subformat."
+        })
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .selectable(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
+
+    button.connect_clicked({
+        let path = candidate.path.clone();
+        let format = candidate.format;
+        let details = candidate.details.clone();
+        let button = button.clone();
+        let status = status.clone();
+        move |_| {
+            button.set_sensitive(false);
+            status.set_label("Sampling guest data and measuring compression…");
+
+            let path = path.clone();
+            let details = details.clone();
+            let button = button.clone();
+            let status = status.clone();
+            gtk::glib::MainContext::default().spawn_local(async move {
+                let result = gtk::gio::spawn_blocking(move || {
+                    estimate_current_format_compression(&path, format, &details)
+                })
+                .await;
+
+                match result {
+                    Ok(Ok(estimate)) => {
+                        let mut lines = vec![format!(
+                            "{} samples × {} ({} total) across {} of guest data.",
+                            estimate.sample_count,
+                            format_size(estimate.sample_size),
+                            format_size(
+                                estimate.sample_count as u64 * estimate.sample_size
+                            ),
+                            format_size(estimate.data_bytes)
+                        )];
+                        lines.push(format_algorithm_estimate(&estimate.deflate));
+                        if let Some(zstd) = &estimate.zstd {
+                            lines.push(format_algorithm_estimate(zstd));
+                        }
+                        lines.push(
+                            "Indicative only: this is estimated reduction of data payload, not guaranteed savings on the host image file."
+                                .to_owned(),
+                        );
+                        status.set_label(&lines.join("\\n"));
+                    }
+                    Ok(Err(error)) => {
+                        status.set_label(&format!("Estimate unavailable: {error}"));
+                    }
+                    Err(error) => {
+                        status.set_label(&format!("Compression worker failed: {error}"));
+                    }
+                }
+
+                button.set_sensitive(can_estimate);
+            });
+        }
+    });
+
+    container.append(&button);
+    container.append(&status);
+    container.upcast()
+}
+
+fn format_algorithm_estimate(
+    estimate: &boxes_image_optimizer::core::compression::AlgorithmEstimate,
+) -> String {
+    format!(
+        "{}: approximately {:.1}% reduction (about {} across the reported data ranges).",
+        estimate.algorithm,
+        estimate.estimated_savings_percent,
+        format_size(estimate.estimated_savings_bytes)
+    )
 }
 
 fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageDetails) -> String {
