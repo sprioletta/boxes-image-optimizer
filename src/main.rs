@@ -655,7 +655,8 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
                 .spacing(3)
                 .halign(gtk::Align::End)
                 .build();
-            let format_badge = make_tag_badge(candidate.format.as_str(), "accent");
+            let format_badge =
+                make_tag_badge(&candidate.format.as_str().to_ascii_lowercase(), "accent");
             let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
             size_label.add_css_class("numeric");
             metadata.append(&make_health_badge(candidate));
@@ -776,12 +777,15 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
     badge
 }
 
-fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
-    let badge = gtk::Button::with_label(value);
+fn make_tag_badge(value: &str, style_class: &str) -> gtk::Label {
+    let badge = gtk::Label::new(Some(value));
+    badge.add_css_class("caption");
     badge.add_css_class("pill");
     badge.add_css_class(style_class);
-    badge.set_can_target(false);
-    badge.set_focusable(false);
+    badge.set_margin_top(2);
+    badge.set_margin_bottom(2);
+    badge.set_margin_start(6);
+    badge.set_margin_end(6);
     badge
 }
 
