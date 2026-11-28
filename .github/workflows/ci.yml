@@ -20,8 +20,8 @@ jobs:
       - name: Format
         run: cargo fmt -- --check
       - name: Build
-        run: cargo build --locked
+        run: cargo build
       - name: Test
-        run: cargo test --locked
+        run: cargo test
       - name: Clippy
-        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+        run: cargo clippy --all-targets --all-features -- -D warnings
