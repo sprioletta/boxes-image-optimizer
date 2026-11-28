@@ -64,3 +64,10 @@ For formats with confirmed native compression support, the Images detail pane pl
 - Extrapolates the sampled reduction across the data bytes reported by the allocation map. The result is a compressibility estimate for guest-data payload only; it excludes image metadata, filesystem allocation effects, sparse holes, and any other conversion overhead.
 - It is not a predicted final image size, guaranteed host-space savings, or proof that conversion will produce the same result. Sampling may miss unusual data regions, and the image can change if another process writes to it during inspection.
 - The estimator never modifies the source image, creates temporary files, runs `qemu-img convert`, or creates a target image. Sampled bytes are captured from `qemu-io` output and held in memory.
+
+
+## Consistency-check diagnostics and compression evidence
+
+The QCOW2 consistency check retains QEMU's exit status and numeric JSON counters, and also parses error/warning lines emitted on standard error. Repeated messages are grouped by diagnostic category with an occurrence count and one example, avoiding a large unbounded list of cluster-level messages in the interface. For example, repeated `OFLAG_COPIED data cluster` findings are shown as one category with a count. These diagnostics explain why an image is marked critical; they do not attempt to repair or reinterpret QEMU's findings.
+
+When QEMU reports compressed clusters, the detail pane shows both the count and its share of total clusters when that denominator is available. This is evidence that the inspected QCOW2 image contains compressed clusters; it is not a compression ratio by bytes and must not be confused with the sampled DEFLATE/Zstandard estimate. The estimate remains a separate, read-only prediction based on sampled guest-data payload.
