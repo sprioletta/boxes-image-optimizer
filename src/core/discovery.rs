@@ -312,12 +312,18 @@ fn analyze_internal_snapshots(snapshots: &[InternalSnapshot]) -> Vec<String> {
             anomalies.push(format!("Internal {label} has no name"));
         }
 
-        if snapshot.date_nsec.is_some_and(|value| value >= 1_000_000_000) {
+        if snapshot
+            .date_nsec
+            .is_some_and(|value| value >= 1_000_000_000)
+        {
             anomalies.push(format!(
                 "Internal {label} has an invalid date nanosecond value"
             ));
         }
-        if snapshot.vm_clock_nsec.is_some_and(|value| value >= 1_000_000_000) {
+        if snapshot
+            .vm_clock_nsec
+            .is_some_and(|value| value >= 1_000_000_000)
+        {
             anomalies.push(format!(
                 "Internal {label} has an invalid VM-clock nanosecond value"
             ));
@@ -536,8 +542,16 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
                     .iter()
                     .filter_map(|item| {
                         Some(InternalSnapshot {
-                            id: item.get("id").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned(),
-                            name: item.get("name").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned(),
+                            id: item
+                                .get("id")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
+                            name: item
+                                .get("name")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
                             vm_state_size: item
                                 .get("vm-state-size")
                                 .and_then(serde_json::Value::as_u64),
@@ -589,6 +603,7 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
         backing_file: string("backing-filename"),
         qcow2,
         snapshots,
+        snapshot_anomalies: Vec::new(),
         backing_chain: None,
         backing_chain_issue: None,
         backing_chain_anomalies: Vec::new(),
@@ -965,10 +980,22 @@ mod tests {
         ];
 
         let anomalies = super::analyze_internal_snapshots(&snapshots);
-        assert!(anomalies.iter().any(|item| item.contains("Duplicate internal snapshot ID")));
+        assert!(
+            anomalies
+                .iter()
+                .any(|item| item.contains("Duplicate internal snapshot ID"))
+        );
         assert!(anomalies.iter().any(|item| item.contains("has no name")));
-        assert!(anomalies.iter().any(|item| item.contains("invalid date nanosecond")));
-        assert!(anomalies.iter().any(|item| item.contains("invalid VM-clock nanosecond")));
+        assert!(
+            anomalies
+                .iter()
+                .any(|item| item.contains("invalid date nanosecond"))
+        );
+        assert!(
+            anomalies
+                .iter()
+                .any(|item| item.contains("invalid VM-clock nanosecond"))
+        );
     }
 
     #[test]
