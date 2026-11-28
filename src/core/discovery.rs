@@ -540,30 +540,26 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
             .map(|items| {
                 items
                     .iter()
-                    .map(|item| {
-                        InternalSnapshot {
-                            id: item
-                                .get("id")
-                                .and_then(serde_json::Value::as_str)
-                                .unwrap_or_default()
-                                .to_owned(),
-                            name: item
-                                .get("name")
-                                .and_then(serde_json::Value::as_str)
-                                .unwrap_or_default()
-                                .to_owned(),
-                            vm_state_size: item
-                                .get("vm-state-size")
-                                .and_then(serde_json::Value::as_u64),
-                            date_sec: item.get("date-sec").and_then(serde_json::Value::as_i64),
-                            date_nsec: item.get("date-nsec").and_then(serde_json::Value::as_u64),
-                            vm_clock_sec: item
-                                .get("vm-clock-sec")
-                                .and_then(serde_json::Value::as_u64),
-                            vm_clock_nsec: item
-                                .get("vm-clock-nsec")
-                                .and_then(serde_json::Value::as_u64),
-                        }
+                    .map(|item| InternalSnapshot {
+                        id: item
+                            .get("id")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                        name: item
+                            .get("name")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                        vm_state_size: item
+                            .get("vm-state-size")
+                            .and_then(serde_json::Value::as_u64),
+                        date_sec: item.get("date-sec").and_then(serde_json::Value::as_i64),
+                        date_nsec: item.get("date-nsec").and_then(serde_json::Value::as_u64),
+                        vm_clock_sec: item.get("vm-clock-sec").and_then(serde_json::Value::as_u64),
+                        vm_clock_nsec: item
+                            .get("vm-clock-nsec")
+                            .and_then(serde_json::Value::as_u64),
                     })
                     .collect()
             })
