@@ -48,6 +48,7 @@ struct DiscoveryView<'a> {
 }
 
 fn build_ui(application: &adw::Application) {
+    install_compact_tag_css();
     let window = adw::ApplicationWindow::builder()
         .application(application)
         .title("Boxes Image Optimizer")
@@ -777,6 +778,22 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
     badge
 }
 
+fn install_compact_tag_css() {
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(
+        "button.compact-tag.pill { padding: 1px 5px; min-height: 0; min-width: 0; }\
+         button.compact-tag label { font-size: 0.72em; }",
+    );
+
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+}
+
 fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
     let label = gtk::Label::new(Some(value));
     label.add_css_class("caption");
@@ -784,8 +801,9 @@ fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
     let badge = gtk::Button::new();
     badge.set_child(Some(&label));
     badge.add_css_class("pill");
+    badge.add_css_class("compact-tag");
     badge.add_css_class(style_class);
-    badge.set_height_request(19);
+    badge.set_height_request(16);
     badge.set_margin_top(0);
     badge.set_margin_bottom(0);
     badge.set_margin_start(2);
