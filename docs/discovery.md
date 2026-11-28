@@ -13,9 +13,9 @@ The discovery module is a UI-independent, read-only filesystem enumerator and QE
 - Captures QEMU virtual size, reported allocated size, and backing-file metadata when available.
 - Captures QCOW2 compatibility, compression type, lazy-refcount, refcount-bit, corruption, and extended-L2 fields when reported.
 - Runs `qemu-img map --output=json` for QCOW2 images and classifies map extents using QEMU's `data`, `zero`, `depth`, `length`, and optional `offset` fields.
-- Reports guest-visible bytes and extent counts for data extents (`data=true`), known-zero extents (`zero=true`), and extents resolved from a backing image (`depth>0`).
+- Reports guest-visible bytes and extent counts for data extents (`data=true`), known-zero extents (`zero=true`), explicit top-level unallocated extents (`data=false`, `zero=false`, `depth=0`, no `offset`), and extents resolved from a backing image (`depth>0`).
 - Counts extents where QEMU reports `data=false` with a file offset as preallocated but not currently in use.
-- These classifications are independent indicators; they must not be added together as unique coverage or interpreted as host allocation or guaranteed savings.
+- The unallocated classification is intentionally conservative: it requires all four fields to be present with the stated values. Missing fields are not treated as holes. These classifications are independent indicators; they must not be added together as unique coverage or interpreted as host allocation or guaranteed savings.
 - Displays map-inspection failures separately from image-discovery failures; missing map fields are never inferred.
 - Displays available metadata alongside each image in the Images page; missing optional fields remain unspecified.
 - Skips symbolic links.
@@ -35,4 +35,4 @@ The application does not scan the entire home directory, query libvirt, inspect 
 
 ## Important limitations
 
-QEMU metadata inspection does not prove that an image is safe to modify or inactive. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. The allocation map identifies preallocated extents that QEMU reports as not currently in use; the byte total is a guest-visible extent size, not a prediction of reclaimable host storage. Query results may be inconsistent if another process modifies an image during inspection. No savings estimate is presented. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
+QEMU metadata inspection does not prove that an image is safe to modify or inactive. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. The allocation map identifies preallocated extents that QEMU reports as not currently in use, known-zero guest ranges, and explicit unallocated guest ranges. These byte totals describe guest-visible ranges, not host filesystem allocation or predicted reclaimable storage. Query results may be inconsistent if another process modifies an image during inspection. No savings estimate is presented. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
