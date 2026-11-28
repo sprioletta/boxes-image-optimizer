@@ -64,12 +64,34 @@ impl ImageFormat {
     }
 }
 
-/// A discovered regular file with a format verified by QEMU.
+/// Additional read-only metadata reported by qemu-img.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImageDetails {
+    pub virtual_size: Option<u64>,
+    pub allocated_size: Option<u64>,
+    pub backing_file: Option<String>,
+    pub qcow2: Option<Qcow2Details>,
+}
+
+/// Format-specific QCOW2 metadata, when QEMU provides it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Qcow2Details {
+    pub compatibility: Option<String>,
+    pub compression_type: Option<String>,
+    pub lazy_refcounts: Option<bool>,
+    pub refcount_bits: Option<u64>,
+    pub corrupt: Option<bool>,
+    pub extended_l2: Option<bool>,
+}
+
+/// A discovered regular file with its format and metadata verified by QEMU.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageCandidate {
     pub path: PathBuf,
     pub format: ImageFormat,
+    /// File length reported by filesystem metadata.
     pub file_size: u64,
+    pub details: ImageDetails,
 }
 
 /// A non-fatal problem encountered while scanning a location.
@@ -96,7 +118,7 @@ pub fn discover_images(roots: &[PathBuf], max_depth: usize) -> DiscoveryReport {
     discover_images_with_inspector(roots, max_depth, inspect_with_qemu)
 }
 
-fn inspect_with_qemu(path: &Path) -> Result<Option<ImageFormat>, String> {
+fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>, String> {
     let output = Command::new("qemu-img")
         .arg("info")
         .arg("--output=json")
@@ -125,7 +147,30 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<ImageFormat>, String> {
         return Ok(None);
     }
 
-    Ok(Some(format))
+    let details = parse_image_details(&metadata, format);
+    Ok(Some((format, details)))
+}
+
+fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> ImageDetails {
+    let object = metadata.as_object();
+    let number = |key: &str| object.and_then(|value| value.get(key)).and_then(serde_json::Value::as_u64);
+    let string = |key: &str| object.and_then(|value| value.get(key)).and_then(serde_json::Value::as_str).map(str::to_owned);
+    let qcow2 = if format == ImageFormat::Qcow2 {
+        metadata.get("format-specific").and_then(|value| value.get("data")).map(|data| Qcow2Details {
+            compatibility: data.get("compat").and_then(serde_json::Value::as_str).map(str::to_owned),
+            compression_type: data.get("compression-type").and_then(serde_json::Value::as_str).map(str::to_owned),
+            lazy_refcounts: data.get("lazy-refcounts").and_then(serde_json::Value::as_bool),
+            refcount_bits: data.get("refcount-bits").and_then(serde_json::Value::as_u64),
+            corrupt: data.get("corrupt").and_then(serde_json::Value::as_bool),
+            extended_l2: data.get("extended-l2").and_then(serde_json::Value::as_bool),
+        })
+    } else { None };
+    ImageDetails {
+        virtual_size: number("virtual-size"),
+        allocated_size: number("actual-size"),
+        backing_file: string("backing-filename"),
+        qcow2,
+    }
 }
 
 fn discover_images_with_inspector<F>(
@@ -134,7 +179,7 @@ fn discover_images_with_inspector<F>(
     mut inspector: F,
 ) -> DiscoveryReport
 where
-    F: FnMut(&Path) -> Result<Option<ImageFormat>, String>,
+    F: FnMut(&Path) -> Result<Option<(ImageFormat, ImageDetails)>, String>,
 {
     let mut report = DiscoveryReport::default();
     let mut seen = HashSet::new();
@@ -160,7 +205,7 @@ fn scan_path<F>(
     inspector: &mut F,
     report: &mut DiscoveryReport,
 ) where
-    F: FnMut(&Path) -> Result<Option<ImageFormat>, String>,
+    F: FnMut(&Path) -> Result<Option<(ImageFormat, ImageDetails)>, String>,
 {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
@@ -177,10 +222,11 @@ fn scan_path<F>(
     if metadata.is_file() {
         if seen.insert(path.to_path_buf()) {
             match inspector(path) {
-                Ok(Some(format)) => report.candidates.push(ImageCandidate {
+                Ok(Some((format, details))) => report.candidates.push(ImageCandidate {
                     path: path.to_path_buf(),
                     format,
                     file_size: metadata.len(),
+                    details,
                 }),
                 Ok(None) => {}
                 Err(message) => report.issues.push(DiscoveryIssue {
@@ -277,6 +323,28 @@ mod tests {
     }
 
     #[test]
+    fn parses_qemu_metadata_and_qcow2_features() {
+        let metadata: serde_json::Value = serde_json::json!({
+            "virtual-size": 32212254720_u64, "actual-size": 8589934592_u64,
+            "backing-filename": "base.qcow2",
+            "format-specific": {"type": "qcow2", "data": {
+                "compat": "1.1", "compression-type": "zlib", "lazy-refcounts": true,
+                "refcount-bits": 16, "corrupt": false, "extended-l2": false
+            }}
+        });
+        let details = super::parse_image_details(&metadata, ImageFormat::Qcow2);
+        assert_eq!(details.virtual_size, Some(32212254720));
+        assert_eq!(details.allocated_size, Some(8589934592));
+        assert_eq!(details.backing_file.as_deref(), Some("base.qcow2"));
+        let qcow2 = details.qcow2.expect("QCOW2 details");
+        assert_eq!(qcow2.compatibility.as_deref(), Some("1.1"));
+        assert_eq!(qcow2.compression_type.as_deref(), Some("zlib"));
+        assert_eq!(qcow2.lazy_refcounts, Some(true));
+        assert_eq!(qcow2.refcount_bits, Some(16));
+        assert_eq!(qcow2.corrupt, Some(false));
+    }
+
+    #[test]
     fn maps_qemu_formats() {
         assert_eq!(
             ImageFormat::from_qemu_format("qcow2"),
@@ -299,7 +367,7 @@ mod tests {
 
         let report = discover_images_with_inspector(&[temp.path().to_path_buf()], 4, |path| {
             if path == extensionless || path == backup {
-                Ok(Some(ImageFormat::Qcow2))
+                Ok(Some((ImageFormat::Qcow2, super::ImageDetails::default())))
             } else {
                 Ok(None)
             }
