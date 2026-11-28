@@ -1053,7 +1053,9 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     button.add_css_class("pill");
     let can_estimate = current_format_compression(candidate.format, &candidate.details)
         .iter()
-        .any(|method| method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported);
+        .any(|method| {
+            method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported
+        });
     button.set_sensitive(can_estimate);
 
     let status = gtk::Label::builder()
