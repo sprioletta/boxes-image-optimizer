@@ -298,6 +298,19 @@ fn analyze_backing_chain(chain: &[BackingChainLayer]) -> Vec<String> {
             }
         }
 
+        if layer.format.is_none() {
+            anomalies.push(format!(
+                "Format metadata is unavailable for backing-chain layer {}",
+                layer.filename
+            ));
+        }
+        if layer.virtual_size.is_none() {
+            anomalies.push(format!(
+                "Virtual-size metadata is unavailable for backing-chain layer {}",
+                layer.filename
+            ));
+        }
+
         let Some(backing_file) = &layer.backing_file else {
             continue;
         };
@@ -340,15 +353,50 @@ fn analyze_backing_chain(chain: &[BackingChainLayer]) -> Vec<String> {
             }
         }
 
-        if let (Some(expected_format), Some(actual_format)) =
-            (&layer.backing_format, &next_layer.format)
-        {
-            if !expected_format.eq_ignore_ascii_case(actual_format) {
+        match (&layer.backing_format, &next_layer.format) {
+            (Some(expected_format), Some(actual_format)) => {
+                if !expected_format.eq_ignore_ascii_case(actual_format) {
+                    anomalies.push(format!(
+                        "Backing format mismatch for {}: declared {}, detected {}",
+                        layer.filename, expected_format, actual_format
+                    ));
+                }
+            }
+            (Some(expected_format), None) => anomalies.push(format!(
+                "Backing format {} is declared by {}, but the next layer's detected format is unavailable",
+                expected_format, layer.filename
+            )),
+            (None, _) => anomalies.push(format!(
+                "Declared backing format is unavailable for {}",
+                layer.filename
+            )),
+        }
+
+        match (layer.virtual_size, next_layer.virtual_size) {
+            (Some(overlay_size), Some(backing_size)) if overlay_size != backing_size => {
+                let relationship = if backing_size < overlay_size {
+                    "smaller than"
+                } else {
+                    "different from"
+                };
                 anomalies.push(format!(
-                    "Backing format mismatch for {}: declared {}, detected {}",
-                    layer.filename, expected_format, actual_format
+                    "Virtual-size mismatch: backing layer {} is {} its overlay {} ({} vs {} bytes); review required",
+                    next_layer.filename,
+                    relationship,
+                    layer.filename,
+                    backing_size,
+                    overlay_size
                 ));
             }
+            (Some(_), None) => anomalies.push(format!(
+                "Virtual size of backing layer {} is unavailable for comparison with {}",
+                next_layer.filename, layer.filename
+            )),
+            (None, Some(_)) => anomalies.push(format!(
+                "Virtual size of overlay {} is unavailable for comparison with backing layer {}",
+                layer.filename, next_layer.filename
+            )),
+            _ => {}
         }
     }
 
@@ -740,6 +788,48 @@ mod tests {
         let anomalies = super::analyze_backing_chain(&missing_chain);
         assert_eq!(anomalies.len(), 1);
         assert!(anomalies[0].contains("Missing backing file"));
+    }
+
+    #[test]
+    fn detects_backing_chain_virtual_size_and_missing_metadata() {
+        let temp = TestDirectory::new();
+        let overlay = temp.path().join("overlay.qcow2");
+        let base = temp.path().join("base.qcow2");
+        fs::write(&overlay, b"overlay").expect("write overlay");
+        fs::write(&base, b"base").expect("write base");
+
+        let chain = vec![
+            super::BackingChainLayer {
+                filename: overlay.display().to_string(),
+                format: Some("qcow2".to_owned()),
+                virtual_size: Some(2_048),
+                backing_file: Some("base.qcow2".to_owned()),
+                backing_format: Some("qcow2".to_owned()),
+                ..Default::default()
+            },
+            super::BackingChainLayer {
+                filename: base.display().to_string(),
+                format: Some("qcow2".to_owned()),
+                virtual_size: Some(1_024),
+                ..Default::default()
+            },
+        ];
+        let anomalies = super::analyze_backing_chain(&chain);
+        assert!(anomalies.iter().any(|item| item.contains("Virtual-size mismatch")));
+        assert!(anomalies.iter().any(|item| item.contains("smaller than")));
+
+        let incomplete = vec![super::BackingChainLayer {
+            filename: overlay.display().to_string(),
+            backing_file: Some("base.qcow2".to_owned()),
+            ..Default::default()
+        }, super::BackingChainLayer {
+            filename: base.display().to_string(),
+            ..Default::default()
+        }];
+        let anomalies = super::analyze_backing_chain(&incomplete);
+        assert!(anomalies.iter().any(|item| item.contains("Format metadata is unavailable")));
+        assert!(anomalies.iter().any(|item| item.contains("Virtual-size metadata is unavailable")));
+        assert!(anomalies.iter().any(|item| item.contains("Declared backing format is unavailable")));
     }
 
     #[test]
