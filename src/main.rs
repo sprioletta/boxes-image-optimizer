@@ -361,7 +361,9 @@ fn make_images_page() -> ImagesPage {
         &adw::StatusPage::builder()
             .icon_name("drive-harddisk-symbolic")
             .title("No images found")
-            .description("Analyze the standard GNOME Boxes folders to discover virtual disk images.")
+            .description(
+                "Analyze the standard GNOME Boxes folders to discover virtual disk images.",
+            )
             .build(),
     ));
 
@@ -382,7 +384,9 @@ fn make_images_page() -> ImagesPage {
     let details_placeholder = adw::StatusPage::builder()
         .icon_name("document-properties-symbolic")
         .title("Select an image")
-        .description("Choose an image from the inventory to inspect its metadata and diagnostic results.")
+        .description(
+                "Choose an image from the inventory to inspect its metadata and diagnostic results.",
+            )
         .build();
     details_panel.append(&details_placeholder);
 
@@ -541,11 +545,7 @@ fn default_discovery_roots() -> Vec<PathBuf> {
         .collect()
 }
 
-fn update_discovery_view(
-    report: DiscoveryReport,
-    no_roots: bool,
-    view: &DiscoveryView<'_>,
-) {
+fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &DiscoveryView<'_>) {
     let image_count = report.candidates.len();
     let total_bytes = report
         .candidates
@@ -555,7 +555,8 @@ fn update_discovery_view(
 
     view.dashboard_count.set_label(&image_count.to_string());
     view.dashboard_storage.set_label(&format_size(total_bytes));
-    view.images_count.set_label(&format!("{image_count} images"));
+    view.images_count
+        .set_label(&format!("{image_count} images"));
 
     if no_roots {
         view.status_label.set_label(
@@ -662,7 +663,9 @@ fn reset_details_panel(details_panel: &gtk::Box) {
         &adw::StatusPage::builder()
             .icon_name("document-properties-symbolic")
             .title("Select an image")
-            .description("Choose an image from the inventory to inspect its metadata and diagnostic results.")
+            .description(
+                "Choose an image from the inventory to inspect its metadata and diagnostic results.",
+            )
             .build(),
     );
 }
@@ -701,12 +704,25 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         .css_classes(["dim-label", "caption"])
         .build();
 
-    let identity_group = adw::PreferencesGroup::builder()
-        .title("Image")
-        .build();
-    identity_group.add(&adw::ActionRow::builder().title("Format").subtitle(candidate.format.as_str()).build());
-    identity_group.add(&adw::ActionRow::builder().title("File size").subtitle(format_size(candidate.file_size)).build());
-    identity_group.add(&adw::ActionRow::builder().title("Location").subtitle(candidate.path.display().to_string()).build());
+    let identity_group = adw::PreferencesGroup::builder().title("Image").build();
+    identity_group.add(
+        &adw::ActionRow::builder()
+            .title("Format")
+            .subtitle(candidate.format.as_str())
+            .build(),
+    );
+    identity_group.add(
+        &adw::ActionRow::builder()
+            .title("File size")
+            .subtitle(format_size(candidate.file_size))
+            .build(),
+    );
+    identity_group.add(
+        &adw::ActionRow::builder()
+            .title("Location")
+            .subtitle(candidate.path.display().to_string())
+            .build(),
+    );
 
     let metadata_heading = gtk::Label::builder()
         .label("Technical analysis")
