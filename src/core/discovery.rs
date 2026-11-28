@@ -74,6 +74,8 @@ pub struct ImageDetails {
     /// Internal QCOW2 snapshots reported by qemu-img info.
     /// None means QEMU did not provide a snapshot list.
     pub snapshots: Option<Vec<InternalSnapshot>>,
+    /// Read-only validation findings for internal QCOW2 snapshots.
+    pub snapshot_anomalies: Vec<String>,
     /// Full image/backing-file chain reported by qemu-img.
     pub backing_chain: Option<Vec<BackingChainLayer>>,
     /// Reason the backing chain could not be inspected, if applicable.
@@ -200,6 +202,9 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>,
 
     let mut details = parse_image_details(&metadata, format);
     if format == ImageFormat::Qcow2 {
+        if let Some(snapshots) = &details.snapshots {
+            details.snapshot_anomalies = analyze_internal_snapshots(snapshots);
+        }
         match inspect_space_map(path) {
             Ok(analysis) => details.space_analysis = Some(analysis),
             Err(message) => details.space_analysis_issue = Some(message),
@@ -281,6 +286,45 @@ fn parse_backing_chain(metadata: &serde_json::Value) -> Result<Vec<BackingChainL
             })
         })
         .collect())
+}
+
+fn analyze_internal_snapshots(snapshots: &[InternalSnapshot]) -> Vec<String> {
+    let mut anomalies = Vec::new();
+    let mut seen_ids = HashSet::new();
+
+    for (index, snapshot) in snapshots.iter().enumerate() {
+        let label = if snapshot.name.is_empty() {
+            format!("snapshot at index {}", index + 1)
+        } else {
+            format!("snapshot '{}' (ID {})", snapshot.name, snapshot.id)
+        };
+
+        if snapshot.id.trim().is_empty() {
+            anomalies.push(format!("Internal {label} has no ID"));
+        } else if !seen_ids.insert(snapshot.id.clone()) {
+            anomalies.push(format!(
+                "Duplicate internal snapshot ID '{}' found in {label}",
+                snapshot.id
+            ));
+        }
+
+        if snapshot.name.trim().is_empty() {
+            anomalies.push(format!("Internal {label} has no name"));
+        }
+
+        if snapshot.date_nsec.is_some_and(|value| value >= 1_000_000_000) {
+            anomalies.push(format!(
+                "Internal {label} has an invalid date nanosecond value"
+            ));
+        }
+        if snapshot.vm_clock_nsec.is_some_and(|value| value >= 1_000_000_000) {
+            anomalies.push(format!(
+                "Internal {label} has an invalid VM-clock nanosecond value"
+            ));
+        }
+    }
+
+    anomalies
 }
 
 fn analyze_backing_chain(chain: &[BackingChainLayer]) -> Vec<String> {
@@ -492,8 +536,8 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
                     .iter()
                     .filter_map(|item| {
                         Some(InternalSnapshot {
-                            id: item.get("id")?.as_str()?.to_owned(),
-                            name: item.get("name")?.as_str()?.to_owned(),
+                            id: item.get("id").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned(),
+                            name: item.get("name").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned(),
                             vm_state_size: item
                                 .get("vm-state-size")
                                 .and_then(serde_json::Value::as_u64),
@@ -901,6 +945,42 @@ mod tests {
         assert_eq!(snapshots[0].date_nsec, Some(125000000));
         assert_eq!(snapshots[0].vm_clock_sec, Some(3600));
         assert_eq!(snapshots[0].vm_clock_nsec, Some(500));
+    }
+
+    #[test]
+    fn detects_internal_snapshot_metadata_anomalies() {
+        let snapshots = vec![
+            super::InternalSnapshot {
+                id: "7".to_owned(),
+                name: "before-upgrade".to_owned(),
+                date_nsec: Some(1_000_000_000),
+                vm_clock_nsec: Some(1_000_000_001),
+                ..Default::default()
+            },
+            super::InternalSnapshot {
+                id: "7".to_owned(),
+                name: String::new(),
+                ..Default::default()
+            },
+        ];
+
+        let anomalies = super::analyze_internal_snapshots(&snapshots);
+        assert!(anomalies.iter().any(|item| item.contains("Duplicate internal snapshot ID")));
+        assert!(anomalies.iter().any(|item| item.contains("has no name")));
+        assert!(anomalies.iter().any(|item| item.contains("invalid date nanosecond")));
+        assert!(anomalies.iter().any(|item| item.contains("invalid VM-clock nanosecond")));
+    }
+
+    #[test]
+    fn preserves_internal_snapshots_with_missing_id_or_name() {
+        let metadata = serde_json::json!({
+            "snapshots": [{"id": "1"}, {"name": "unnamed-id"}]
+        });
+        let details = super::parse_image_details(&metadata, ImageFormat::Qcow2);
+        let snapshots = details.snapshots.expect("snapshot list");
+        assert_eq!(snapshots.len(), 2);
+        assert_eq!(snapshots[0].name, "");
+        assert_eq!(snapshots[1].id, "");
     }
 
     #[test]
