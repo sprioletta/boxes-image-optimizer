@@ -773,6 +773,37 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
     badge
 }
 
+fn make_detail_metric(title: &str, value: &str) -> gtk::Widget {
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
+        .margin_top(10)
+        .margin_bottom(10)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+
+    let title_label = gtk::Label::builder()
+        .label(title)
+        .halign(gtk::Align::Start)
+        .css_classes(["caption", "dim-label"])
+        .build();
+    let value_label = gtk::Label::builder()
+        .label(value)
+        .halign(gtk::Align::Start)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["title-3", "numeric"])
+        .build();
+
+    content.append(&title_label);
+    content.append(&value_label);
+
+    let frame = gtk::Frame::new(None);
+    frame.add_css_class("card");
+    frame.set_child(Some(&content));
+    frame.upcast()
+}
+
 fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     while let Some(child) = details_panel.first_child() {
         details_panel.remove(&child);
@@ -784,21 +815,25 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| candidate.path.display().to_string());
 
+    let header = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .build();
     let heading = gtk::Label::builder()
         .label(filename)
         .halign(gtk::Align::Start)
+        .hexpand(true)
         .wrap(true)
         .css_classes(["title-2"])
         .build();
-    let format_label = gtk::Label::builder()
-        .label(format!(
-            "{}  ·  {}",
-            candidate.format.as_str(),
-            format_size(candidate.file_size)
-        ))
-        .halign(gtk::Align::Start)
-        .css_classes(["dim-label"])
-        .build();
+    let format_label = gtk::Label::new(Some(candidate.format.as_str()));
+    format_label.add_css_class("dim-label");
+    format_label.add_css_class("caption");
+    header.append(&heading);
+    header.append(&format_label);
+    header.append(&make_health_badge(candidate));
+    details_panel.append(&header);
+
     let path_label = gtk::Label::builder()
         .label(candidate.path.display().to_string())
         .halign(gtk::Align::Start)
@@ -806,36 +841,51 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         .selectable(true)
         .css_classes(["dim-label", "caption"])
         .build();
-
-    details_panel.append(&heading);
-    details_panel.append(&format_label);
-    details_panel.append(&make_health_badge(candidate));
+    path_label.set_tooltip_text(Some("Full image path"));
     details_panel.append(&path_label);
 
+    let mut metrics = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .homogeneous(true)
+        .build();
+    metrics.append(&make_detail_metric(
+        "File size",
+        &format_size(candidate.file_size),
+    ));
+    if let Some(size) = candidate.details.virtual_size {
+        metrics.append(&make_detail_metric("Virtual capacity", &format_size(size)));
+    }
+    if let Some(size) = candidate.details.allocated_size {
+        if size != candidate.file_size {
+            metrics.append(&make_detail_metric("QEMU allocated", &format_size(size)));
+        }
+    }
+    details_panel.append(&metrics);
+
     let sections = [
-        ("Capacity and storage", Vec::<String>::new()),
-        ("QCOW2 features", Vec::<String>::new()),
-        ("Integrity check", Vec::<String>::new()),
+        ("Format details", Vec::<String>::new()),
+        ("Integrity and diagnostics", Vec::<String>::new()),
         ("Backing chain", Vec::<String>::new()),
         ("Internal snapshots", Vec::<String>::new()),
         ("Allocation map", Vec::<String>::new()),
-        ("Diagnostics", Vec::<String>::new()),
     ];
     let mut section_lines = sections;
 
     for line in format_image_details(&candidate.details).lines() {
-        let index = if line.starts_with("Virtual:")
-            || line.starts_with("QEMU allocated:")
-            || line.starts_with("Backing file:")
-        {
-            0
+        if line.starts_with("Virtual:") || line.starts_with("QEMU allocated:") {
+            continue;
+        }
+
+        let index = if line.starts_with("Backing file:") {
+            2
         } else if line.starts_with("QCOW2 compat:")
             || line.starts_with("Compression:")
             || line.starts_with("Refcount bits:")
             || line.starts_with("Lazy refcounts:")
             || line.starts_with("Extended L2:")
         {
-            1
+            0
         } else if line.starts_with("QCOW2 consistency check:")
             || line.starts_with("Checked clusters:")
             || line.starts_with("Allocated clusters:")
@@ -845,15 +895,16 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("Corruptions:")
             || line.starts_with("Cluster leaks:")
             || line.starts_with("QCOW2 consistency check unavailable:")
+            || line.starts_with("WARNING:")
         {
-            2
+            1
         } else if line.starts_with("Backing-chain")
             || line.starts_with("Layer ")
             || line.starts_with("Backing-chain inspection unavailable:")
         {
-            3
+            2
         } else if line.starts_with("Internal snapshots:") || line.starts_with("Snapshot ") {
-            4
+            3
         } else if line.starts_with("Data extents:")
             || line.starts_with("Known-zero extents:")
             || line.starts_with("Unallocated guest extents:")
@@ -862,9 +913,9 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("No preallocated unused extents")
             || line.starts_with("Allocation map unavailable:")
         {
-            5
+            4
         } else {
-            6
+            1
         };
         section_lines[index].1.push(line.to_owned());
     }
@@ -902,7 +953,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
 
     if !has_content {
         let empty_label = gtk::Label::builder()
-            .label("Additional metadata was not provided by QEMU for this image.")
+            .label("No additional technical details were reported for this image.")
             .halign(gtk::Align::Start)
             .wrap(true)
             .css_classes(["dim-label"])
