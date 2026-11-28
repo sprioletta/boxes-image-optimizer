@@ -133,7 +133,6 @@ struct DataExtent {
 
 const COMPRESSION_SAMPLE_SIZE: u64 = 256 * 1024;
 const MAX_COMPRESSION_SAMPLES: usize = 4;
-const QEMU_DD_BLOCK_SIZE: u64 = 512;
 
 /// Estimate current-format compression from up to 1 MiB of read-only guest-data samples.
 ///
