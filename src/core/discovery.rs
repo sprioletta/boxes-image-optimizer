@@ -821,21 +821,40 @@ mod tests {
             },
         ];
         let anomalies = super::analyze_backing_chain(&chain);
-        assert!(anomalies.iter().any(|item| item.contains("Virtual-size mismatch")));
+        assert!(
+            anomalies
+                .iter()
+                .any(|item| item.contains("Virtual-size mismatch"))
+        );
         assert!(anomalies.iter().any(|item| item.contains("smaller than")));
 
-        let incomplete = vec![super::BackingChainLayer {
-            filename: overlay.display().to_string(),
-            backing_file: Some("base.qcow2".to_owned()),
-            ..Default::default()
-        }, super::BackingChainLayer {
-            filename: base.display().to_string(),
-            ..Default::default()
-        }];
+        let incomplete = vec![
+            super::BackingChainLayer {
+                filename: overlay.display().to_string(),
+                backing_file: Some("base.qcow2".to_owned()),
+                ..Default::default()
+            },
+            super::BackingChainLayer {
+                filename: base.display().to_string(),
+                ..Default::default()
+            },
+        ];
         let anomalies = super::analyze_backing_chain(&incomplete);
-        assert!(anomalies.iter().any(|item| item.contains("Format metadata is unavailable")));
-        assert!(anomalies.iter().any(|item| item.contains("Virtual-size metadata is unavailable")));
-        assert!(anomalies.iter().any(|item| item.contains("Declared backing format is unavailable")));
+        assert!(
+            anomalies
+                .iter()
+                .any(|item| item.contains("Format metadata is unavailable"))
+        );
+        assert!(
+            anomalies
+                .iter()
+                .any(|item| item.contains("Virtual-size metadata is unavailable"))
+        );
+        assert!(
+            anomalies
+                .iter()
+                .any(|item| item.contains("Declared backing format is unavailable"))
+        );
     }
 
     #[test]
