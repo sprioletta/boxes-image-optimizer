@@ -16,16 +16,14 @@ The discovery module is a UI-independent, read-only filesystem enumerator and QE
 
 ## GNOME Boxes integration
 
-The application offers an explicit **Analyze images** action from the Dashboard and Images pages. It scans the existing standard per-user locations and any additional folders configured by the user on the Images page:
+The application offers an explicit **Analyze images** action from the Dashboard and Images pages. It scans these existing per-user locations:
 
-- `$XDG_DATA_HOME/gnome-boxes/images` for native installations, falling back to `~/.local/share/gnome-boxes/images`.
+- `~/.local/share/gnome-boxes/images` for native installations.
 - `~/.var/app/org.gnome.Boxes/data/gnome-boxes/images` for Flatpak installations.
-
-Custom folders are stored in `$XDG_CONFIG_HOME/boxes-image-optimizer/locations.txt`, falling back to `~/.config/boxes-image-optimizer/locations.txt`. Users can add or remove existing folders without changing the default locations. Missing configured folders are reported as scan issues rather than silently discarded.
 
 Folders that do not exist are ignored. The scan runs on the GIO blocking-I/O thread pool so the GTK interface remains responsive. The interface displays candidate paths, QEMU-verified formats, file sizes, and non-fatal issues.
 
-The application does not scan the entire home directory, query libvirt, inspect VM activity, or modify files. Additional libvirt storage pools are not discovered automatically; users may add their filesystem paths as custom folders.
+The application does not scan the entire home directory, query libvirt, inspect VM activity, or modify files. Custom locations and additional libvirt storage pools are not included in this milestone.
 
 ## Important limitations
 
