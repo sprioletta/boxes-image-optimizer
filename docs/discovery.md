@@ -59,8 +59,8 @@ These are QEMU format capabilities, not a prediction that the current image cont
 For formats with confirmed native compression support, the Images detail pane places the **Estimate compression** action at the top, directly below the selected image's capacity metrics and before the technical detail sections.
 
 - Reads the QEMU allocation map and selects up to four evenly distributed 256 KiB samples from guest-visible data extents (\`data=true\`, \`zero!=true\`), keeping the total sample budget at 1 MiB.
-- Reads samples with \`qemu-img dd\` using 512-byte blocks rather than byte-sized I/O. Each sample is staged in a private temporary directory (mode 0700), then removed immediately after reading.
+- Reads each exact guest-visible byte range with `qemu-io` (`read -v OFFSET LENGTH`) and parses QEMU's hexadecimal dump. This avoids `qemu-img dd` offset/count limitations and creates no temporary sample files. The `qemu-io` utility must be installed.
 - Concatenates the samples in memory and starts each compression utility only once. Measures DEFLATE using \`gzip\` as a proxy for QEMU's zlib/deflate stream, and Zstandard when the format/compatibility level permits it and \`zstd\` is installed.
 - Extrapolates the sampled reduction across the data bytes reported by the allocation map. The result is a compressibility estimate for guest-data payload only; it excludes image metadata, filesystem allocation effects, sparse holes, and any other conversion overhead.
 - It is not a predicted final image size, guaranteed host-space savings, or proof that conversion will produce the same result. Sampling may miss unusual data regions, and the image can change if another process writes to it during inspection.
-- The estimator never modifies the source image and does not run \`qemu-img convert\` or create a target image. It briefly writes only sampled guest-data blocks to private temporary files, which is automatically removed after use.
+- The estimator never modifies the source image, creates temporary files, runs `qemu-img convert`, or creates a target image. Sampled bytes are captured from `qemu-io` output and held in memory.
