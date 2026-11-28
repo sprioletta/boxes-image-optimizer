@@ -292,6 +292,7 @@ fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
 fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, String> {
     let command = format!("read -v {offset} {COMPRESSION_SAMPLE_SIZE}");
     let output = Command::new("qemu-io")
+        .arg("-r")
         .arg("-c")
         .arg(&command)
         .arg(path)
@@ -328,30 +329,17 @@ fn parse_qemu_io_hexdump(output: &[u8]) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
 
     for line in text.lines() {
-        let mut sections = line.splitn(3, ':');
-        let Some(_prefix) = sections.next() else {
-            continue;
-        };
-        let Some(_line_offset) = sections.next() else {
-            continue;
-        };
-        let Some(hex_columns) = sections.next() else {
+        let Some((_line_offset, hex_columns)) = line.split_once(':') else {
             continue;
         };
 
         for token in hex_columns.split_whitespace() {
-            if bytes.len() % 16 == 0 && token.len() != 2 {
-                break;
-            }
             if token.len() != 2 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 break;
             }
             let value = u8::from_str_radix(token, 16)
                 .map_err(|_| "Could not parse qemu-io hexdump output.".to_owned())?;
             bytes.push(value);
-            if bytes.len() % 16 == 0 {
-                break;
-            }
         }
     }
 
@@ -510,7 +498,7 @@ mod tests {
 
     #[test]
     fn parses_qemu_io_hexdump_bytes() {
-        let output = b"0000000000000000: 0000: 00 01 02 03  04 05 06 07  08 09 0a 0b  0c 0d 0e 0f ................\n0000000000000000: 0010: 10 11 12 13  14 15 16 17  18 19 1a 1b  1c 1d 1e 1f ................\n";
+        let output = b"00000000: 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f ................\n00000010: 10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f ................\nread 32/32 bytes at offset 0\n";
         let bytes = super::parse_qemu_io_hexdump(output).expect("valid qemu-io hexdump");
         assert_eq!(bytes, (0_u8..32).collect::<Vec<_>>());
     }
