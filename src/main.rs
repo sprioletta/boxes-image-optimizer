@@ -1057,9 +1057,15 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         });
     button.set_sensitive(can_estimate);
 
+    let progress = gtk::ProgressBar::builder()
+        .show_text(false)
+        .pulse_step(0.08)
+        .visible(false)
+        .build();
+
     let status = gtk::Label::builder()
         .label(if can_estimate {
-            "Samples up to 1 MiB of allocated guest data. No image or temporary file is written."
+            "Samples up to 1 MiB of allocated guest data. No image is modified."
         } else {
             "A compression estimate is not available for this format or subformat."
         })
@@ -1074,20 +1080,35 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         let format = candidate.format;
         let details = candidate.details.clone();
         let button = button.clone();
+        let progress = progress.clone();
         let status = status.clone();
         move |_| {
             button.set_sensitive(false);
-            status.set_label("Sampling guest data and measuring compression…");
+            progress.set_visible(true);
+            status.set_label("Analyzing allocation map and sampling guest data…");
+
+            let pulse_progress = progress.clone();
+            let pulse_source = gtk::glib::timeout_add_local(
+                std::time::Duration::from_millis(100),
+                move || {
+                    pulse_progress.pulse();
+                    gtk::glib::ControlFlow::Continue
+                },
+            );
 
             let path = path.clone();
             let details = details.clone();
             let button = button.clone();
+            let progress = progress.clone();
             let status = status.clone();
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
                     estimate_current_format_compression(&path, format, &details)
                 })
                 .await;
+
+                pulse_source.remove();
+                progress.set_visible(false);
 
                 match result {
                     Ok(Ok(estimate)) => {
@@ -1108,7 +1129,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                             "Indicative only: this is estimated reduction of data payload, not guaranteed savings on the host image file."
                                 .to_owned(),
                         );
-                        status.set_label(&lines.join("\\n"));
+                        status.set_label(&lines.join("\n"));
                     }
                     Ok(Err(error)) => {
                         status.set_label(&format!("Estimate unavailable: {error}"));
@@ -1124,6 +1145,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     });
 
     container.append(&button);
+    container.append(&progress);
     container.append(&status);
     container.upcast()
 }
