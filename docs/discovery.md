@@ -40,3 +40,15 @@ The application does not scan the entire home directory, query libvirt, inspect 
 ## Important limitations
 
 QEMU metadata inspection and the non-repairing consistency check do not prove that an image is safe to modify or inactive. Consistency checks may be expensive for large images and can report inconsistent results if another process writes to the image concurrently. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. The allocation map identifies preallocated extents that QEMU reports as not currently in use, known-zero guest ranges, and explicit unallocated guest ranges. These byte totals describe guest-visible ranges, not host filesystem allocation or predicted reclaimable storage. Query results may be inconsistent if another process modifies an image during inspection. No savings estimate is presented. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
+
+
+## Current-format compression capabilities
+
+The Images detail pane reports compression capabilities for the image's detected format only. It does not propose or perform conversion to a different format and does not estimate savings.
+
+- QCOW: QEMU supports zlib/deflate-compressed clusters; compressed clusters are read-only and rewritten uncompressed if modified.
+- QCOW2: zlib is supported; zstd requires compatibility level 1.1. Compatibility level 0.10 is limited to zlib. The configured compression type is displayed separately from the available algorithms.
+- VMDK: QEMU compressed output is supported only for the `streamOptimized` subformat. The detected VMDK create type is used when available; otherwise support is shown as conditional.
+- RAW, VDI, VHD, and VHDX: QEMU's `qemu-img convert -c` does not provide native compressed output for these formats. Sparse allocation and zero-block reclamation are separate from data compression.
+
+These are QEMU format capabilities, not a prediction that the current image contains compressible data or will become smaller. The capability assessment is read-only.
