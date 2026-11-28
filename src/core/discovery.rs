@@ -208,7 +208,7 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>,
             Ok(chain) => {
                 details.backing_chain_anomalies = analyze_backing_chain(&chain);
                 details.backing_chain = Some(chain);
-            },
+            }
             Err(message) => {
                 details.backing_chain_issue = Some(message);
                 if let Some(backing_file) = &details.backing_file {
