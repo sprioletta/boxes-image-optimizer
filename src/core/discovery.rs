@@ -71,6 +71,9 @@ pub struct ImageDetails {
     pub allocated_size: Option<u64>,
     pub backing_file: Option<String>,
     pub qcow2: Option<Qcow2Details>,
+    /// Internal QCOW2 snapshots reported by qemu-img info.
+    /// None means QEMU did not provide a snapshot list.
+    pub snapshots: Option<Vec<InternalSnapshot>>,
     pub space_analysis: Option<SpaceAnalysis>,
     pub space_analysis_issue: Option<String>,
 }
@@ -90,6 +93,18 @@ pub struct SpaceAnalysis {
     pub backing_chain_extents: u64,
     pub preallocated_bytes: u64,
     pub preallocated_extents: u64,
+}
+
+/// Metadata for an internal QCOW2 snapshot reported by QEMU.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InternalSnapshot {
+    pub id: String,
+    pub name: String,
+    pub vm_state_size: Option<u64>,
+    pub date_sec: Option<i64>,
+    pub date_nsec: Option<u64>,
+    pub vm_clock_sec: Option<u64>,
+    pub vm_clock_nsec: Option<u64>,
 }
 
 /// Format-specific QCOW2 metadata, when QEMU provides it.
@@ -256,6 +271,24 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
             .map(str::to_owned)
     };
 
+    let snapshots = if format == ImageFormat::Qcow2 {
+        metadata.get("snapshots").and_then(serde_json::Value::as_array).map(|items| {
+            items.iter().filter_map(|item| {
+                Some(InternalSnapshot {
+                    id: item.get("id")?.as_str()?.to_owned(),
+                    name: item.get("name")?.as_str()?.to_owned(),
+                    vm_state_size: item.get("vm-state-size").and_then(serde_json::Value::as_u64),
+                    date_sec: item.get("date-sec").and_then(serde_json::Value::as_i64),
+                    date_nsec: item.get("date-nsec").and_then(serde_json::Value::as_u64),
+                    vm_clock_sec: item.get("vm-clock-sec").and_then(serde_json::Value::as_u64),
+                    vm_clock_nsec: item.get("vm-clock-nsec").and_then(serde_json::Value::as_u64),
+                })
+            }).collect()
+        })
+    } else {
+        None
+    };
+
     let qcow2 = if format == ImageFormat::Qcow2 {
         metadata
             .get("format-specific")
@@ -287,6 +320,7 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
         allocated_size: number("actual-size"),
         backing_file: string("backing-filename"),
         qcow2,
+        snapshots,
         space_analysis: None,
         space_analysis_issue: None,
     }
@@ -461,6 +495,33 @@ mod tests {
         assert_eq!(qcow2.lazy_refcounts, Some(true));
         assert_eq!(qcow2.refcount_bits, Some(16));
         assert_eq!(qcow2.corrupt, Some(false));
+    }
+
+    #[test]
+    fn parses_internal_qcow2_snapshot_metadata() {
+        let metadata = serde_json::json!({
+            "format": "qcow2",
+            "snapshots": [{
+                "id": "3",
+                "name": "before-upgrade",
+                "vm-state-size": 1048576_u64,
+                "date-sec": 1735689600_i64,
+                "date-nsec": 125000000_u64,
+                "vm-clock-sec": 3600_u64,
+                "vm-clock-nsec": 500_u64
+            }]
+        });
+
+        let details = super::parse_image_details(&metadata, ImageFormat::Qcow2);
+        let snapshots = details.snapshots.expect("snapshot list");
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0].id, "3");
+        assert_eq!(snapshots[0].name, "before-upgrade");
+        assert_eq!(snapshots[0].vm_state_size, Some(1048576));
+        assert_eq!(snapshots[0].date_sec, Some(1735689600));
+        assert_eq!(snapshots[0].date_nsec, Some(125000000));
+        assert_eq!(snapshots[0].vm_clock_sec, Some(3600));
+        assert_eq!(snapshots[0].vm_clock_nsec, Some(500));
     }
 
     #[test]
