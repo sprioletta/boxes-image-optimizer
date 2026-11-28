@@ -1038,7 +1038,6 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     }
 }
 
-
 fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
