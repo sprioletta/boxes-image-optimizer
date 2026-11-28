@@ -376,7 +376,7 @@ fn make_images_page() -> ImagesPage {
     ));
 
     let filter_entry = search_entry.clone();
-    results_list.set_filter_func(Some(move |row: &gtk::ListBoxRow| {
+    results_list.set_filter_func(move |row: &gtk::ListBoxRow| {
         let query = filter_entry.text().to_string().to_lowercase();
         if query.is_empty() {
             return true;
@@ -385,7 +385,7 @@ fn make_images_page() -> ImagesPage {
         row.tooltip_text()
             .map(|text| text.to_string().to_lowercase().contains(&query))
             .unwrap_or(false)
-    }));
+    });
     search_entry.connect_search_changed({
         let results_list = results_list.clone();
         move |_| results_list.invalidate_filter()
