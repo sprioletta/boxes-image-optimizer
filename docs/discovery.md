@@ -59,8 +59,8 @@ These are QEMU format capabilities, not a prediction that the current image cont
 For formats with confirmed native compression support, the Images detail pane offers an explicit **Estimate compression** action.
 
 - Reads the QEMU allocation map and selects up to 16 evenly distributed 64 KiB samples from guest-visible data extents (\`data=true\`, \`zero!=true\`).
-- Reads samples through \`qemu-img dd\` to standard output; no output image or temporary file is created.
+- Reads each sample through \`qemu-img dd\` into a private temporary directory (mode 0700), then removes that directory immediately after reading the sample, including on error.
 - Measures DEFLATE using the system \`gzip\` utility as a proxy for QEMU's zlib/deflate stream, and measures Zstandard when the format/compatibility level permits it and the \`zstd\` utility is installed.
 - Extrapolates the sampled reduction across the data bytes reported by the allocation map. The result is a compressibility estimate for guest-data payload only; it excludes image metadata, filesystem allocation effects, sparse holes, and any other conversion overhead.
 - It is not a predicted final image size, guaranteed host-space savings, or proof that conversion will produce the same result. Sampling may miss unusual data regions, and the image can change if another process writes to it during inspection.
-- The estimator is read-only. It does not run \`qemu-img convert\`, create a target image, modify the source, or write sample data to disk.
+- The estimator never modifies the source image and does not run \`qemu-img convert\` or create a target image. It briefly writes only the sampled guest-data block to a private temporary file, which is automatically removed after use.
