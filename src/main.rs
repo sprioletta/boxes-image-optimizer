@@ -596,9 +596,8 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
     }
 
     view.status_label.set_label(&format!(
-        "Inspection complete: {image_count} image(s) identified, {} issue(s). Total file size: {}. No files were changed.",
-        report.issues.len(),
-        format_size(total_bytes)
+        "Inspection complete. {} issue(s) reported. No files were changed.",
+        report.issues.len()
     ));
 
     if report.candidates.is_empty() {
@@ -637,8 +636,13 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
                 .halign(gtk::Align::Start)
                 .ellipsize(gtk::pango::EllipsizeMode::Middle)
                 .build();
+            let location = candidate
+                .path
+                .parent()
+                .map(|path| path.display().to_string())
+                .unwrap_or_default();
             let path_label = gtk::Label::builder()
-                .label(candidate.path.display().to_string())
+                .label(location)
                 .halign(gtk::Align::Start)
                 .ellipsize(gtk::pango::EllipsizeMode::Middle)
                 .css_classes(["dim-label", "caption"])
@@ -836,7 +840,10 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     let mut section_lines = sections;
 
     for line in format_image_details(&candidate.details).lines() {
-        if line.starts_with("Virtual:") || line.starts_with("QEMU allocated:") {
+        if line.starts_with("Virtual:")
+            || line.starts_with("QEMU allocated:")
+            || (line.starts_with("Backing file:") && candidate.details.backing_chain.is_some())
+        {
             continue;
         }
 
