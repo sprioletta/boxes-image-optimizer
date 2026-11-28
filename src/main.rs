@@ -1,5 +1,4 @@
 use adw::prelude::*;
-use gtk::prelude::*;
 
 fn main() {
     let application = adw::Application::builder()
@@ -83,7 +82,8 @@ fn build_ui(application: &adw::Application) {
             }
         }
     });
-    nav_list.select_row(nav_list.row_at_index(0));
+    let first_row = nav_list.row_at_index(0);
+    nav_list.select_row(first_row.as_ref());
 
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
