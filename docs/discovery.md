@@ -56,7 +56,7 @@ These are QEMU format capabilities, not a prediction that the current image cont
 
 ## Sampled compression estimate
 
-For formats with confirmed native compression support, the Images detail pane offers an explicit **Estimate compression** action.
+For formats with confirmed native compression support, the Images detail pane places the **Estimate compression** action at the top, directly below the selected image's capacity metrics and before the technical detail sections.
 
 - Reads the QEMU allocation map and selects up to four evenly distributed 256 KiB samples from guest-visible data extents (\`data=true\`, \`zero!=true\`), keeping the total sample budget at 1 MiB.
 - Reads samples with \`qemu-img dd\` using 512-byte blocks rather than byte-sized I/O. Each sample is staged in a private temporary directory (mode 0700), then removed immediately after reading.
