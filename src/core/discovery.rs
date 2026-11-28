@@ -217,15 +217,19 @@ fn parse_space_map(map: &serde_json::Value) -> Result<SpaceAnalysis, String> {
         }
 
         if depth.is_some_and(|value| value > 0) {
-            analysis.backing_chain_bytes = analysis.backing_chain_bytes.saturating_add(length);
-            analysis.backing_chain_extents = analysis.backing_chain_extents.saturating_add(1);
+            analysis.backing_chain_bytes =
+                analysis.backing_chain_bytes.saturating_add(length);
+            analysis.backing_chain_extents =
+                analysis.backing_chain_extents.saturating_add(1);
         }
 
         // A data=false extent with a host offset is preallocated in the image.
         // This is a review indicator, not a prediction of reclaimable host space.
         if is_data == Some(false) && offset.is_some() {
-            analysis.preallocated_bytes = analysis.preallocated_bytes.saturating_add(length);
-            analysis.preallocated_extents = analysis.preallocated_extents.saturating_add(1);
+            analysis.preallocated_bytes =
+                analysis.preallocated_bytes.saturating_add(length);
+            analysis.preallocated_extents =
+                analysis.preallocated_extents.saturating_add(1);
         }
     }
 
