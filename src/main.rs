@@ -655,12 +655,11 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
                 .spacing(3)
                 .halign(gtk::Align::End)
                 .build();
-            let format_label = gtk::Label::new(Some(candidate.format.as_str()));
-            format_label.add_css_class("dim-label");
+            let format_badge = make_tag_badge(candidate.format.as_str(), "accent");
             let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
             size_label.add_css_class("numeric");
             metadata.append(&make_health_badge(candidate));
-            metadata.append(&format_label);
+            metadata.append(&format_badge);
             metadata.append(&size_label);
 
             row_content.append(&icon);
@@ -774,6 +773,15 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
             "No anomaly was reported by the diagnostics that were available."
         }
     }));
+    badge
+}
+
+fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
+    let badge = gtk::Button::with_label(value);
+    badge.add_css_class("pill");
+    badge.add_css_class(style_class);
+    badge.set_can_target(false);
+    badge.set_focusable(false);
     badge
 }
 
@@ -934,10 +942,21 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
                 .split_once(':')
                 .map(|(title, value)| (title.trim(), value.trim()))
                 .unwrap_or(("Details", line.as_str()));
+            let badge_style = match row_title {
+                "Compatibility" => Some("accent"),
+                "Compression" => Some("success"),
+                "Refcount bits" => Some("dim-label"),
+                "Lazy refcounts" | "Extended L2" if subtitle == "enabled" => Some("success"),
+                "Lazy refcounts" | "Extended L2" => Some("dim-label"),
+                _ => None,
+            };
             let row = adw::ActionRow::builder()
                 .title(row_title)
-                .subtitle(subtitle)
+                .subtitle(if badge_style.is_some() { "" } else { subtitle })
                 .build();
+            if let Some(style) = badge_style {
+                row.add_suffix(&make_tag_badge(subtitle, style));
+            }
             if row_title.contains("CORRUPTED")
                 || subtitle.contains("CORRUPTED")
                 || subtitle.contains("corrupt")
