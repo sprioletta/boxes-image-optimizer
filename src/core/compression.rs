@@ -516,9 +516,16 @@ mod tests {
             },
         ];
         let offsets = super::select_compression_sample_offsets(&extents);
-        assert_eq!(offsets.len(), 8);
-        assert_eq!(offsets.first(), Some(&0));
-        assert_eq!(offsets.last(), Some(&(13 * super::COMPRESSION_SAMPLE_SIZE)));
+        assert_eq!(offsets.len(), super::MAX_COMPRESSION_SAMPLES);
+        assert_eq!(
+            offsets,
+            vec![
+                0,
+                2 * super::COMPRESSION_SAMPLE_SIZE,
+                10 * super::COMPRESSION_SAMPLE_SIZE,
+                13 * super::COMPRESSION_SAMPLE_SIZE,
+            ]
+        );
     }
 
     #[test]
