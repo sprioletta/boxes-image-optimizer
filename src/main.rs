@@ -3,10 +3,10 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use boxes_image_optimizer::core::compression::current_format_compression;
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
-use boxes_image_optimizer::core::compression::current_format_compression;
 
 fn main() {
     let application = adw::Application::builder()
@@ -948,8 +948,12 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     }
 
     for method in current_format_compression(candidate.format, &candidate.details) {
-        section_lines[1].2.push(format!("{}: {}", method.name, method.support.label()));
-        section_lines[1].2.push(format!("NOTE: {}", method.explanation));
+        section_lines[1]
+            .2
+            .push(format!("{}: {}", method.name, method.support.label()));
+        section_lines[1]
+            .2
+            .push(format!("NOTE: {}", method.explanation));
     }
 
     let mut has_content = false;
