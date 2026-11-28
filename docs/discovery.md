@@ -39,7 +39,7 @@ The application does not scan the entire home directory, query libvirt, inspect 
 
 ## Important limitations
 
-QEMU metadata inspection and the non-repairing consistency check do not prove that an image is safe to modify or inactive. Consistency checks may be expensive for large images and can report inconsistent results if another process writes to the image concurrently. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. The allocation map identifies preallocated extents that QEMU reports as not currently in use, known-zero guest ranges, and explicit unallocated guest ranges. These byte totals describe guest-visible ranges, not host filesystem allocation or predicted reclaimable storage. Query results may be inconsistent if another process modifies an image during inspection. No savings estimate is presented. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
+QEMU metadata inspection and the non-repairing consistency check do not prove that an image is safe to modify or inactive. Consistency checks may be expensive for large images and can report inconsistent results if another process writes to the image concurrently. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. The allocation map identifies preallocated extents that QEMU reports as not currently in use, known-zero guest ranges, and explicit unallocated guest ranges. These byte totals describe guest-visible ranges, not host filesystem allocation or predicted reclaimable storage. Query results may be inconsistent if another process modifies an image during inspection. No estimate of final host file size or guaranteed storage savings is presented. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
 
 
 ## Current-format compression capabilities
@@ -52,3 +52,15 @@ The Images detail pane reports compression capabilities for the image's detected
 - RAW, VDI, VHD, and VHDX: QEMU's `qemu-img convert -c` does not provide native compressed output for these formats. Sparse allocation and zero-block reclamation are separate from data compression.
 
 These are QEMU format capabilities, not a prediction that the current image contains compressible data or will become smaller. The capability assessment is read-only.
+
+
+## Sampled compression estimate
+
+For formats with confirmed native compression support, the Images detail pane offers an explicit **Estimate compression** action.
+
+- Reads the QEMU allocation map and selects up to 16 evenly distributed 64 KiB samples from guest-visible data extents (\`data=true\`, \`zero!=true\`).
+- Reads samples through \`qemu-img dd\` to standard output; no output image or temporary file is created.
+- Measures DEFLATE using the system \`gzip\` utility as a proxy for QEMU's zlib/deflate stream, and measures Zstandard when the format/compatibility level permits it and the \`zstd\` utility is installed.
+- Extrapolates the sampled reduction across the data bytes reported by the allocation map. The result is a compressibility estimate for guest-data payload only; it excludes image metadata, filesystem allocation effects, sparse holes, and any other conversion overhead.
+- It is not a predicted final image size, guaranteed host-space savings, or proof that conversion will produce the same result. Sampling may miss unusual data regions, and the image can change if another process writes to it during inspection.
+- The estimator is read-only. It does not run \`qemu-img convert\`, create a target image, modify the source, or write sample data to disk.
