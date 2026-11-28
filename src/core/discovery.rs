@@ -74,6 +74,10 @@ pub struct ImageDetails {
     /// Internal QCOW2 snapshots reported by qemu-img info.
     /// None means QEMU did not provide a snapshot list.
     pub snapshots: Option<Vec<InternalSnapshot>>,
+    /// Full image/backing-file chain reported by qemu-img.
+    pub backing_chain: Option<Vec<BackingChainLayer>>,
+    /// Reason the backing chain could not be inspected, if applicable.
+    pub backing_chain_issue: Option<String>,
     pub space_analysis: Option<SpaceAnalysis>,
     pub space_analysis_issue: Option<String>,
 }
@@ -93,6 +97,16 @@ pub struct SpaceAnalysis {
     pub backing_chain_extents: u64,
     pub preallocated_bytes: u64,
     pub preallocated_extents: u64,
+}
+
+/// One layer in the image and backing-file chain reported by QEMU.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BackingChainLayer {
+    pub filename: String,
+    pub format: Option<String>,
+    pub virtual_size: Option<u64>,
+    pub allocated_size: Option<u64>,
+    pub backing_file: Option<String>,
 }
 
 /// Metadata for an internal QCOW2 snapshot reported by QEMU.
@@ -187,8 +201,49 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>,
             Ok(analysis) => details.space_analysis = Some(analysis),
             Err(message) => details.space_analysis_issue = Some(message),
         }
+        match inspect_backing_chain(path) {
+            Ok(chain) => details.backing_chain = Some(chain),
+            Err(message) => details.backing_chain_issue = Some(message),
+        }
     }
     Ok(Some((format, details)))
+}
+
+fn inspect_backing_chain(path: &Path) -> Result<Vec<BackingChainLayer>, String> {
+    let output = Command::new("qemu-img")
+        .arg("info")
+        .arg("--backing-chain")
+        .arg("--output=json")
+        .arg(path)
+        .output()
+        .map_err(|error| format!("could not start qemu-img backing-chain inspection: {error}"))?;
+
+    if !output.status.success() {
+        return Err("qemu-img could not inspect the backing-file chain".to_owned());
+    }
+
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("qemu-img backing-chain output was invalid JSON: {error}"))?;
+    parse_backing_chain(&metadata)
+}
+
+fn parse_backing_chain(metadata: &serde_json::Value) -> Result<Vec<BackingChainLayer>, String> {
+    let layers = metadata
+        .as_array()
+        .ok_or_else(|| "qemu-img backing-chain output had an unexpected JSON structure".to_owned())?;
+
+    Ok(layers
+        .iter()
+        .filter_map(|layer| {
+            Some(BackingChainLayer {
+                filename: layer.get("filename")?.as_str()?.to_owned(),
+                format: layer.get("format").and_then(serde_json::Value::as_str).map(str::to_owned),
+                virtual_size: layer.get("virtual-size").and_then(serde_json::Value::as_u64),
+                allocated_size: layer.get("actual-size").and_then(serde_json::Value::as_u64),
+                backing_file: layer.get("backing-filename").and_then(serde_json::Value::as_str).map(str::to_owned),
+            })
+        })
+        .collect())
 }
 
 fn inspect_space_map(path: &Path) -> Result<SpaceAnalysis, String> {
@@ -333,6 +388,8 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
         backing_file: string("backing-filename"),
         qcow2,
         snapshots,
+        backing_chain: None,
+        backing_chain_issue: None,
         space_analysis: None,
         space_analysis_issue: None,
     }
@@ -507,6 +564,35 @@ mod tests {
         assert_eq!(qcow2.lazy_refcounts, Some(true));
         assert_eq!(qcow2.refcount_bits, Some(16));
         assert_eq!(qcow2.corrupt, Some(false));
+    }
+
+    #[test]
+    fn parses_qemu_backing_chain_layers() {
+        let metadata = serde_json::json!([
+            {
+                "filename": "/images/overlay.qcow2",
+                "format": "qcow2",
+                "virtual-size": 1073741824_u64,
+                "actual-size": 536870912_u64,
+                "backing-filename": "base.qcow2"
+            },
+            {
+                "filename": "/images/base.qcow2",
+                "format": "qcow2",
+                "virtual-size": 1073741824_u64,
+                "actual-size": 268435456_u64
+            }
+        ]);
+
+        let chain = super::parse_backing_chain(&metadata).expect("parse backing chain");
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain[0].filename, "/images/overlay.qcow2");
+        assert_eq!(chain[0].format.as_deref(), Some("qcow2"));
+        assert_eq!(chain[0].virtual_size, Some(1073741824));
+        assert_eq!(chain[0].allocated_size, Some(536870912));
+        assert_eq!(chain[0].backing_file.as_deref(), Some("base.qcow2"));
+        assert_eq!(chain[1].filename, "/images/base.qcow2");
+        assert_eq!(chain[1].backing_file, None);
     }
 
     #[test]
