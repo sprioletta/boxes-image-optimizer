@@ -12,6 +12,7 @@ The discovery module is a UI-independent, read-only filesystem enumerator and QE
 - Records path, verified format, and file length reported by filesystem metadata.
 - Captures QEMU virtual size, reported allocated size, and backing-file metadata when available.
 - Captures QCOW2 compatibility, compression type, lazy-refcount, refcount-bit, corruption, and extended-L2 fields when reported.
+- Reads the optional `snapshots` array from `qemu-img info --output=json` and displays internal snapshot IDs, names, VM-state sizes, and UTC epoch timestamps when provided.
 - Runs `qemu-img map --output=json` for QCOW2 images and classifies map extents using QEMU's `data`, `zero`, `depth`, `length`, and optional `offset` fields.
 - Reports guest-visible bytes and extent counts for data extents (`data=true`), known-zero extents (`zero=true`), explicit top-level unallocated extents (`data=false`, `zero=false`, `depth=0`, no `offset`), and extents resolved from a backing image (`depth>0`).
 - Counts extents where QEMU reports `data=false` with a file offset as preallocated but not currently in use.
@@ -31,7 +32,7 @@ The application offers an explicit **Analyze images** action from the Dashboard 
 
 Folders that do not exist are ignored. The scan runs on the GIO blocking-I/O thread pool so the GTK interface remains responsive. The interface displays candidate paths, QEMU-verified formats, filesystem file sizes, QEMU metadata, and non-fatal issues.
 
-The application does not scan the entire home directory, query libvirt, inspect VM activity, or modify files. Custom locations and additional libvirt storage pools are not included in this milestone.
+The application does not scan the entire home directory, query libvirt, inspect VM activity, or modify files. Internal snapshot metadata is informational only; the application does not create, apply, delete, or merge snapshots. Custom locations and additional libvirt storage pools are not included in this milestone.
 
 ## Important limitations
 
