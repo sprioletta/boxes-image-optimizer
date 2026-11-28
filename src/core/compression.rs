@@ -103,6 +103,292 @@ pub fn current_format_compression(
     }
 }
 
+
+/// A sampled compression result for one algorithm.
+#[derive(Debug, Clone)]
+pub struct AlgorithmEstimate {
+    pub algorithm: &'static str,
+    pub sampled_bytes: u64,
+    pub compressed_sample_bytes: u64,
+    pub estimated_savings_bytes: u64,
+    pub estimated_savings_percent: f64,
+}
+
+/// Read-only compression estimate based on representative allocated guest-data samples.
+#[derive(Debug, Clone)]
+pub struct CompressionEstimate {
+    pub data_bytes: u64,
+    pub sample_count: usize,
+    pub sample_size: u64,
+    pub deflate: AlgorithmEstimate,
+    pub zstd: Option<AlgorithmEstimate>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DataExtent {
+    start: u64,
+    length: u64,
+}
+
+const COMPRESSION_SAMPLE_SIZE: u64 = 64 * 1024;
+const MAX_COMPRESSION_SAMPLES: usize = 16;
+
+/// Estimate current-format compression from up to 1 MiB of read-only guest-data samples.
+///
+/// The source image is never written. The estimate extrapolates sampled compressibility
+/// across QEMU-reported data extents and is not a prediction of final host file size.
+pub fn estimate_current_format_compression(
+    path: &std::path::Path,
+    format: ImageFormat,
+    details: &ImageDetails,
+) -> Result<CompressionEstimate, String> {
+    let methods = current_format_compression(format, details);
+    if !methods
+        .iter()
+        .any(|method| method.support == SupportLevel::Supported)
+    {
+        return Err("Native compression is not confirmed for this image format.".to_owned());
+    }
+
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not inspect image file: {error}"))?;
+    if !metadata.file_type().is_file() {
+        return Err("The selected path is no longer a regular file.".to_owned());
+    }
+
+    let map_output = Command::new("qemu-img")
+        .arg("map")
+        .arg("--output=json")
+        .arg(path)
+        .output()
+        .map_err(|error| format!("Could not start qemu-img map: {error}"))?;
+    if !map_output.status.success() {
+        return Err(format!(
+            "qemu-img map failed: {}",
+            String::from_utf8_lossy(&map_output.stderr).trim()
+        ));
+    }
+
+    let map: serde_json::Value = serde_json::from_slice(&map_output.stdout)
+        .map_err(|error| format!("qemu-img map returned invalid JSON: {error}"))?;
+    let extents = parse_compression_data_extents(&map);
+    let data_bytes = extents
+        .iter()
+        .map(|extent| extent.length)
+        .fold(0_u64, u64::saturating_add);
+    let offsets = select_compression_sample_offsets(&extents);
+    if offsets.is_empty() {
+        return Err(
+            "Not enough contiguous allocated guest data for a 64 KiB sample.".to_owned(),
+        );
+    }
+
+    let mut deflate_compressed = 0_u64;
+    let mut zstd_compressed = 0_u64;
+    let mut zstd_available = format == ImageFormat::Qcow2
+        && details
+            .qcow2
+            .as_ref()
+            .and_then(|qcow2| qcow2.compatibility.as_deref())
+            .is_some_and(|compatibility| compatibility != "0.10");
+
+    for offset in &offsets {
+        let sample = read_guest_sample(path, *offset)?;
+        let deflate_size = compress_sample_with_program("gzip", &["-n", "-c"], &sample)?;
+        deflate_compressed =
+            deflate_compressed.saturating_add(deflate_size.min(COMPRESSION_SAMPLE_SIZE));
+
+        if zstd_available {
+            match compress_sample_with_program("zstd", &["-q", "-c"], &sample) {
+                Ok(size) => {
+                    zstd_compressed =
+                        zstd_compressed.saturating_add(size.min(COMPRESSION_SAMPLE_SIZE));
+                }
+                Err(error) if error.starts_with("Compression utility not found:") => {
+                    zstd_available = false;
+                    zstd_compressed = 0;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    let sampled_bytes = (offsets.len() as u64).saturating_mul(COMPRESSION_SAMPLE_SIZE);
+    let deflate = build_algorithm_estimate(
+        "DEFLATE (gzip proxy)",
+        sampled_bytes,
+        deflate_compressed,
+        data_bytes,
+    );
+    let zstd = zstd_available.then(|| {
+        build_algorithm_estimate("Zstandard", sampled_bytes, zstd_compressed, data_bytes)
+    });
+
+    Ok(CompressionEstimate {
+        data_bytes,
+        sample_count: offsets.len(),
+        sample_size: COMPRESSION_SAMPLE_SIZE,
+        deflate,
+        zstd,
+    })
+}
+
+fn parse_compression_data_extents(map: &serde_json::Value) -> Vec<DataExtent> {
+    map.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|extent| {
+            if extent.get("data").and_then(serde_json::Value::as_bool) != Some(true)
+                || extent.get("zero").and_then(serde_json::Value::as_bool) == Some(true)
+            {
+                return None;
+            }
+            Some(DataExtent {
+                start: extent.get("start")?.as_u64()?,
+                length: extent.get("length")?.as_u64()?,
+            })
+        })
+        .filter(|extent| extent.length >= COMPRESSION_SAMPLE_SIZE)
+        .collect()
+}
+
+fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
+    let windows: Vec<(DataExtent, u64, u64)> = extents
+        .iter()
+        .filter_map(|extent| {
+            let count = extent.length / COMPRESSION_SAMPLE_SIZE;
+            (count > 0).then_some((*extent, count, 0))
+        })
+        .scan(0_u64, |total, (extent, count, _)| {
+            let start_index = *total;
+            *total = total.saturating_add(count);
+            Some((extent, count, start_index))
+        })
+        .collect();
+    let total_windows = windows
+        .last()
+        .map(|(_, count, start)| start.saturating_add(*count))
+        .unwrap_or(0);
+    if total_windows == 0 {
+        return Vec::new();
+    }
+
+    let sample_count = (total_windows as usize).min(MAX_COMPRESSION_SAMPLES);
+    (0..sample_count)
+        .filter_map(|sample_index| {
+            let global_index = if sample_count == 1 {
+                total_windows / 2
+            } else {
+                ((sample_index as u128 * (total_windows - 1) as u128)
+                    / (sample_count - 1) as u128) as u64
+            };
+            windows.iter().find_map(|(extent, count, start)| {
+                let end = start.saturating_add(*count);
+                (global_index >= *start && global_index < end).then(|| {
+                    extent.start + (global_index - start) * COMPRESSION_SAMPLE_SIZE
+                })
+            })
+        })
+        .collect()
+}
+
+fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, String> {
+    let output = Command::new("qemu-img")
+        .arg("dd")
+        .arg("bs=1")
+        .arg(format!("count={COMPRESSION_SAMPLE_SIZE}"))
+        .arg(format!("skip={offset}"))
+        .arg(format!("if={}", path.display()))
+        .arg("of=/dev/stdout")
+        .output()
+        .map_err(|error| format!("Could not start qemu-img dd: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "Could not read guest-data sample at byte {offset}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    if output.stdout.len() as u64 != COMPRESSION_SAMPLE_SIZE {
+        return Err(format!(
+            "qemu-img dd returned an incomplete sample at byte {offset}."
+        ));
+    }
+    Ok(output.stdout)
+}
+
+fn compress_sample_with_program(
+    program: &str,
+    arguments: &[&str],
+    sample: &[u8],
+) -> Result<u64, String> {
+    use std::io::{self, Write};
+    use std::process::Stdio;
+
+    let mut child = Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                format!("Compression utility not found: {program}")
+            } else {
+                format!("Could not start {program}: {error}")
+            }
+        })?;
+
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("{program} did not expose its output stream"))?;
+    let reader = std::thread::spawn(move || io::copy(&mut stdout, &mut io::sink()));
+    let write_result = child
+        .stdin
+        .take()
+        .ok_or_else(|| format!("{program} did not expose its input stream"))?
+        .write_all(sample);
+    let status = child
+        .wait()
+        .map_err(|error| format!("Could not wait for {program}: {error}"))?;
+    let compressed_bytes = reader
+        .join()
+        .map_err(|_| format!("{program} output reader failed"))?
+        .map_err(|error| format!("Could not read {program} output: {error}"))?;
+    write_result.map_err(|error| format!("Could not send sample to {program}: {error}"))?;
+    if !status.success() {
+        return Err(format!("{program} could not compress the sample."));
+    }
+    Ok(compressed_bytes)
+}
+
+fn build_algorithm_estimate(
+    algorithm: &'static str,
+    sampled_bytes: u64,
+    compressed_sample_bytes: u64,
+    data_bytes: u64,
+) -> AlgorithmEstimate {
+    let compressed_sample_bytes = compressed_sample_bytes.min(sampled_bytes);
+    let estimated_savings_bytes = if sampled_bytes == 0 {
+        0
+    } else {
+        ((data_bytes as u128 * (sampled_bytes - compressed_sample_bytes) as u128)
+            / sampled_bytes as u128) as u64
+    };
+    let estimated_savings_percent = if data_bytes == 0 {
+        0.0
+    } else {
+        estimated_savings_bytes as f64 / data_bytes as f64 * 100.0
+    };
+    AlgorithmEstimate {
+        algorithm,
+        sampled_bytes,
+        compressed_sample_bytes,
+        estimated_savings_bytes,
+        estimated_savings_percent,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{SupportLevel, current_format_compression};
