@@ -515,7 +515,7 @@ fn update_discovery_view(
                 .css_classes(["dim-label"])
                 .build();
             let metadata_label = gtk::Label::builder()
-                .label(&format_image_details(&candidate.details))
+                .label(format_image_details(&candidate.details))
                 .halign(gtk::Align::Start)
                 .wrap(true)
                 .css_classes(["dim-label"])
