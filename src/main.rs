@@ -27,6 +27,26 @@ struct DiscoveryUi {
     images_count: gtk::Label,
 }
 
+struct ImagesPage {
+    widget: gtk::Widget,
+    scan_button: gtk::Button,
+    status_label: gtk::Label,
+    results_list: gtk::ListBox,
+    details_panel: gtk::Box,
+    candidates: Rc<RefCell<Vec<ImageCandidate>>>,
+    images_count: gtk::Label,
+}
+
+struct DiscoveryView<'a> {
+    status_label: &'a gtk::Label,
+    results_list: &'a gtk::ListBox,
+    details_panel: &'a gtk::Box,
+    candidates: &'a Rc<RefCell<Vec<ImageCandidate>>>,
+    dashboard_count: &'a gtk::Label,
+    dashboard_storage: &'a gtk::Label,
+    images_count: &'a gtk::Label,
+}
+
 fn build_ui(application: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(application)
@@ -62,16 +82,14 @@ fn build_ui(application: &adw::Application) {
         make_dashboard_page(&dashboard_scan_button);
     stack.add_named(&dashboard, Some("dashboard"));
 
-    let (
-        images,
-        scan_button,
-        status_label,
-        results_list,
-        details_panel,
-        candidates,
-        images_count,
-    ) = make_images_page();
-    stack.add_named(&images, Some("images"));
+    let images_page = make_images_page();
+    stack.add_named(&images_page.widget, Some("images"));
+    let scan_button = images_page.scan_button.clone();
+    let status_label = images_page.status_label.clone();
+    let results_list = images_page.results_list.clone();
+    let details_panel = images_page.details_panel.clone();
+    let candidates = images_page.candidates.clone();
+    let images_count = images_page.images_count.clone();
 
     let pages = [
         ("dashboard", "Dashboard", "view-grid-symbolic"),
@@ -291,15 +309,7 @@ fn make_metric_card(title: &str, value: &str, detail: &str) -> (gtk::Widget, gtk
     (frame.upcast(), value_label)
 }
 
-fn make_images_page() -> (
-    gtk::Widget,
-    gtk::Button,
-    gtk::Label,
-    gtk::ListBox,
-    gtk::Box,
-    Rc<RefCell<Vec<ImageCandidate>>>,
-    gtk::Label,
-) {
+fn make_images_page() -> ImagesPage {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(16)
@@ -413,15 +423,15 @@ fn make_images_page() -> (
     content.append(&status_label);
     content.append(&split_view);
 
-    (
-        content.upcast(),
+    ImagesPage {
+        widget: content.upcast(),
         scan_button,
         status_label,
         results_list,
         details_panel,
         candidates,
         images_count,
-    )
+    }
 }
 
 fn connect_discovery(ui: &DiscoveryUi) {
@@ -487,13 +497,15 @@ fn connect_discovery(ui: &DiscoveryUi) {
                     Ok(report) => update_discovery_view(
                         report,
                         no_roots,
-                        &status_label,
-                        &results_list,
-                        &details_panel,
-                        &candidates,
-                        &dashboard_count,
-                        &dashboard_storage,
-                        &images_count,
+                        &DiscoveryView {
+                            status_label: &status_label,
+                            results_list: &results_list,
+                            details_panel: &details_panel,
+                            candidates: &candidates,
+                            dashboard_count: &dashboard_count,
+                            dashboard_storage: &dashboard_storage,
+                            images_count: &images_count,
+                        },
                     ),
                     Err(_) => {
                         status_label.set_label(
@@ -532,13 +544,7 @@ fn default_discovery_roots() -> Vec<PathBuf> {
 fn update_discovery_view(
     report: DiscoveryReport,
     no_roots: bool,
-    status_label: &gtk::Label,
-    results_list: &gtk::ListBox,
-    details_panel: &gtk::Box,
-    candidates: &Rc<RefCell<Vec<ImageCandidate>>>,
-    dashboard_count: &gtk::Label,
-    dashboard_storage: &gtk::Label,
-    images_count: &gtk::Label,
+    view: &DiscoveryView<'_>,
 ) {
     let image_count = report.candidates.len();
     let total_bytes = report
@@ -547,23 +553,23 @@ fn update_discovery_view(
         .map(|candidate| candidate.file_size)
         .fold(0_u64, |total, size| total.saturating_add(size));
 
-    dashboard_count.set_label(&image_count.to_string());
-    dashboard_storage.set_label(&format_size(total_bytes));
-    images_count.set_label(&format!("{image_count} images"));
+    view.dashboard_count.set_label(&image_count.to_string());
+    view.dashboard_storage.set_label(&format_size(total_bytes));
+    view.images_count.set_label(&format!("{image_count} images"));
 
     if no_roots {
-        status_label.set_label(
+        view.status_label.set_label(
             "No standard GNOME Boxes image folder was found. The scan did not search outside those locations.",
         );
         append_result_message(
-            results_list,
+            view.results_list,
             "Expected folders: ~/.local/share/gnome-boxes/images and ~/.var/app/org.gnome.Boxes/data/gnome-boxes/images",
         );
-        reset_details_panel(details_panel);
+        reset_details_panel(view.details_panel);
         return;
     }
 
-    status_label.set_label(&format!(
+    view.status_label.set_label(&format!(
         "Inspection complete: {image_count} image(s) identified, {} issue(s). Total file size: {}. No files were changed.",
         report.issues.len(),
         format_size(total_bytes)
@@ -571,11 +577,11 @@ fn update_discovery_view(
 
     if report.candidates.is_empty() {
         append_result_message(
-            results_list,
+            view.results_list,
             "No supported virtual disk images were identified. Files with unknown formats and ambiguous RAW files are skipped.",
         );
     } else {
-        *candidates.borrow_mut() = report.candidates.clone();
+        *view.candidates.borrow_mut() = report.candidates.clone();
 
         for candidate in &report.candidates {
             let row_content = gtk::Box::builder()
@@ -632,17 +638,17 @@ fn update_discovery_view(
 
             let row = gtk::ListBoxRow::new();
             row.set_child(Some(&row_content));
-            results_list.append(&row);
+            view.results_list.append(&row);
         }
 
-        if let Some(first_row) = results_list.row_at_index(0) {
-            results_list.select_row(Some(&first_row));
+        if let Some(first_row) = view.results_list.row_at_index(0) {
+            view.results_list.select_row(Some(&first_row));
         }
     }
 
     for issue in report.issues {
         append_result_message(
-            results_list,
+            view.results_list,
             &format!("Could not scan {}: {}", issue.path.display(), issue.message),
         );
     }
