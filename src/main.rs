@@ -734,48 +734,104 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         .css_classes(["dim-label", "caption"])
         .build();
 
-    let identity_group = adw::PreferencesGroup::builder().title("Image").build();
-    identity_group.add(
-        &adw::ActionRow::builder()
-            .title("Format")
-            .subtitle(candidate.format.as_str())
-            .build(),
-    );
-    identity_group.add(
-        &adw::ActionRow::builder()
-            .title("File size")
-            .subtitle(format_size(candidate.file_size))
-            .build(),
-    );
-    identity_group.add(
-        &adw::ActionRow::builder()
-            .title("Location")
-            .subtitle(candidate.path.display().to_string())
-            .build(),
-    );
-
-    let metadata_heading = gtk::Label::builder()
-        .label("Technical analysis")
-        .halign(gtk::Align::Start)
-        .css_classes(["title-3"])
-        .margin_top(12)
-        .build();
-    let metadata_text = format_image_details(&candidate.details);
-    let metadata_label = gtk::Label::builder()
-        .label(metadata_text)
-        .halign(gtk::Align::Start)
-        .valign(gtk::Align::Start)
-        .wrap(true)
-        .selectable(true)
-        .css_classes(["dim-label"])
-        .build();
-
     details_panel.append(&heading);
     details_panel.append(&format_label);
     details_panel.append(&path_label);
-    details_panel.append(&identity_group);
-    details_panel.append(&metadata_heading);
-    details_panel.append(&metadata_label);
+
+    let sections = [
+        ("Capacity and storage", Vec::<String>::new()),
+        ("QCOW2 features", Vec::<String>::new()),
+        ("Integrity check", Vec::<String>::new()),
+        ("Backing chain", Vec::<String>::new()),
+        ("Internal snapshots", Vec::<String>::new()),
+        ("Allocation map", Vec::<String>::new()),
+        ("Diagnostics", Vec::<String>::new()),
+    ];
+    let mut section_lines = sections;
+
+    for line in format_image_details(&candidate.details).lines() {
+        let index = if line.starts_with("Virtual:")
+            || line.starts_with("QEMU allocated:")
+            || line.starts_with("Backing file:")
+        {
+            0
+        } else if line.starts_with("QCOW2 compat:")
+            || line.starts_with("Compression:")
+            || line.starts_with("Refcount bits:")
+            || line.starts_with("Lazy refcounts:")
+            || line.starts_with("Extended L2:")
+        {
+            1
+        } else if line.starts_with("QCOW2 consistency check:")
+            || line.starts_with("Checked clusters:")
+            || line.starts_with("Allocated clusters:")
+            || line.starts_with("Fragmented clusters:")
+            || line.starts_with("Compressed clusters:")
+            || line.starts_with("Check errors:")
+            || line.starts_with("Corruptions:")
+            || line.starts_with("Cluster leaks:")
+            || line.starts_with("QCOW2 consistency check unavailable:")
+        {
+            2
+        } else if line.starts_with("Backing-chain")
+            || line.starts_with("Layer ")
+            || line.starts_with("Backing-chain inspection unavailable:")
+        {
+            3
+        } else if line.starts_with("Internal snapshots:")
+            || line.starts_with("Snapshot ")
+        {
+            4
+        } else if line.starts_with("Data extents:")
+            || line.starts_with("Known-zero extents:")
+            || line.starts_with("Unallocated guest extents:")
+            || line.starts_with("Backing-chain extents:")
+            || line.starts_with("Preallocated unused extents:")
+            || line.starts_with("No preallocated unused extents")
+            || line.starts_with("Allocation map unavailable:")
+        {
+            5
+        } else {
+            6
+        };
+        section_lines[index].1.push(line.to_owned());
+    }
+
+    let mut has_content = false;
+    for (title, lines) in section_lines {
+        if lines.is_empty() {
+            continue;
+        }
+        has_content = true;
+        let group = adw::PreferencesGroup::builder().title(title).build();
+
+        for line in lines {
+            let (row_title, subtitle) = line
+                .split_once(':')
+                .map(|(title, value)| (title.trim(), value.trim()))
+                .unwrap_or(("Details", line.as_str()));
+            let row = adw::ActionRow::builder()
+                .title(row_title)
+                .subtitle(subtitle)
+                .build();
+            if row_title == "WARNING" || row_title.contains("CORRUPTED") {
+                row.add_css_class("error");
+            }
+            group.add(&row);
+        }
+
+        details_panel.append(&group);
+    }
+
+    if !has_content {
+        let empty_label = gtk::Label::builder()
+            .label("Additional metadata was not provided by QEMU for this image.")
+            .halign(gtk::Align::Start)
+            .wrap(true)
+            .css_classes(["dim-label"])
+            .build();
+        details_panel.append(&empty_label);
+    }
 }
 
 fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageDetails) -> String {
