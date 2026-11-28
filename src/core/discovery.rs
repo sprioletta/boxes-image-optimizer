@@ -428,7 +428,7 @@ mod tests {
         fs::write(nested.join("two.qcow2"), b"two").expect("write image");
 
         let report = discover_images_with_inspector(&[temp.path().to_path_buf()], 1, |_| {
-            Ok(Some(ImageFormat::Qcow2))
+            Ok(Some((ImageFormat::Qcow2, super::ImageDetails::default())))
         });
 
         assert_eq!(report.candidates.len(), 2);
