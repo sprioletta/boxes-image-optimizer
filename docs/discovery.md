@@ -10,6 +10,9 @@ The discovery module is a UI-independent, read-only filesystem enumerator and QE
 - Detects extensionless and backup-named QCOW2 files.
 - Requires an explicit `.img` or `.raw` extension for RAW classification because arbitrary files have no reliable RAW signature.
 - Records path, verified format, and file length reported by filesystem metadata.
+- Captures QEMU virtual size, reported allocated size, and backing-file metadata when available.
+- Captures QCOW2 compatibility, compression type, lazy-refcount, refcount-bit, corruption, and extended-L2 fields when reported.
+- Displays available metadata alongside each image in the Images page; missing optional fields remain unspecified.
 - Skips symbolic links.
 - Returns filesystem and QEMU execution problems as non-fatal issues.
 - Sorts results for deterministic presentation.
@@ -21,10 +24,10 @@ The application offers an explicit **Analyze images** action from the Dashboard 
 - `~/.local/share/gnome-boxes/images` for native installations.
 - `~/.var/app/org.gnome.Boxes/data/gnome-boxes/images` for Flatpak installations.
 
-Folders that do not exist are ignored. The scan runs on the GIO blocking-I/O thread pool so the GTK interface remains responsive. The interface displays candidate paths, QEMU-verified formats, file sizes, and non-fatal issues.
+Folders that do not exist are ignored. The scan runs on the GIO blocking-I/O thread pool so the GTK interface remains responsive. The interface displays candidate paths, QEMU-verified formats, filesystem file sizes, QEMU metadata, and non-fatal issues.
 
 The application does not scan the entire home directory, query libvirt, inspect VM activity, or modify files. Custom locations and additional libvirt storage pools are not included in this milestone.
 
 ## Important limitations
 
-QEMU metadata inspection does not prove that an image is safe to modify or inactive. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
+QEMU metadata inspection does not prove that an image is safe to modify or inactive. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
