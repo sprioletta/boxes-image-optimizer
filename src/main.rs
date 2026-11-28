@@ -479,6 +479,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let requested = PathBuf::from(&raw_path);
             let requested = requested.canonicalize().unwrap_or(requested);
             let mut configured = roots.borrow_mut();
+            let previous = configured.clone();
             let old_len = configured.len();
             configured.retain(|path| path != &requested);
             if configured.len() == old_len {
@@ -492,6 +493,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
                     entry.set_text("");
                 }
                 Err(error) => {
+                    *configured = previous;
                     status.set_label(&format!("Could not save custom folders: {error}"));
                 }
             }
@@ -598,6 +600,7 @@ fn default_discovery_roots() -> Vec<PathBuf> {
     candidates
         .into_iter()
         .filter(|path| path.is_dir())
+        .map(|path| path.canonicalize().unwrap_or(path))
         .collect()
 }
 
