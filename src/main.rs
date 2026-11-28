@@ -814,7 +814,10 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
                 .title(row_title)
                 .subtitle(subtitle)
                 .build();
-            if row_title == "WARNING" || row_title.contains("CORRUPTED") {
+            if row_title == "WARNING"
+                || row_title.contains("CORRUPTED")
+                || subtitle.contains("CORRUPTED")
+            {
                 row.add_css_class("error");
             }
             group.add(&row);
