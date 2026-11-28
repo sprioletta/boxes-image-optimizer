@@ -3,10 +3,10 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use boxes_image_optimizer::core::compression::current_format_compression;
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
-use boxes_image_optimizer::core::compression::current_format_compression;
 
 fn main() {
     let application = adw::Application::builder()
