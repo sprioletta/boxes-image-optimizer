@@ -181,7 +181,11 @@ fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, g
     let (count_card, count_value) = make_metric_card("Images discovered", "0", "No scan performed");
     let (storage_card, storage_value) =
         make_metric_card("Image file size", "—", "Total size of discovered files");
-    let (savings_card, _) = make_metric_card("Potential savings", "—", "Not estimated: a copy-based conversion test is required");
+    let (savings_card, _) = make_metric_card(
+        "Potential savings",
+        "—",
+        "Not estimated: a copy-based conversion test is required",
+    );
     metrics.append(&count_card);
     metrics.append(&storage_card);
     metrics.append(&savings_card);
