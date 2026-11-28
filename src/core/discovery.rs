@@ -76,6 +76,10 @@ pub struct ImageDetails {
     pub snapshots: Option<Vec<InternalSnapshot>>,
     /// Read-only validation findings for internal QCOW2 snapshots.
     pub snapshot_anomalies: Vec<String>,
+    /// Read-only QCOW2 consistency-check result, when supported and available.
+    pub consistency_check: Option<ImageConsistencyCheck>,
+    /// Reason the consistency check could not be completed.
+    pub consistency_check_issue: Option<String>,
     /// Full image/backing-file chain reported by qemu-img.
     pub backing_chain: Option<Vec<BackingChainLayer>>,
     /// Reason the backing chain could not be inspected, if applicable.
@@ -112,6 +116,21 @@ pub struct BackingChainLayer {
     pub allocated_size: Option<u64>,
     pub backing_file: Option<String>,
     pub backing_format: Option<String>,
+}
+
+/// Read-only consistency-check results reported by `qemu-img check`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImageConsistencyCheck {
+    /// QEMU exit code: 0 consistent, 2 corrupted, 3 leaked clusters.
+    pub exit_code: i32,
+    pub image_end_offset: Option<u64>,
+    pub total_clusters: Option<u64>,
+    pub allocated_clusters: Option<u64>,
+    pub fragmented_clusters: Option<u64>,
+    pub compressed_clusters: Option<u64>,
+    pub check_errors: Option<u64>,
+    pub corruptions: Option<u64>,
+    pub leaks: Option<u64>,
 }
 
 /// Metadata for an internal QCOW2 snapshot reported by QEMU.
@@ -204,6 +223,10 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>,
     if format == ImageFormat::Qcow2 {
         if let Some(snapshots) = &details.snapshots {
             details.snapshot_anomalies = analyze_internal_snapshots(snapshots);
+        }
+        match inspect_consistency(path) {
+            Ok(check) => details.consistency_check = Some(check),
+            Err(message) => details.consistency_check_issue = Some(message),
         }
         match inspect_space_map(path) {
             Ok(analysis) => details.space_analysis = Some(analysis),
@@ -453,6 +476,51 @@ fn analyze_backing_chain(chain: &[BackingChainLayer]) -> Vec<String> {
     anomalies
 }
 
+fn inspect_consistency(path: &Path) -> Result<ImageConsistencyCheck, String> {
+    // Deliberately omit -r/--repair: this command must never modify the image.
+    let output = Command::new("qemu-img")
+        .arg("check")
+        .arg("--output=json")
+        .arg(path)
+        .output()
+        .map_err(|error| format!("could not start qemu-img check: {error}"))?;
+
+    let exit_code = output.status.code().unwrap_or(-1);
+    if !matches!(exit_code, 0 | 2 | 3) {
+        return Err(match exit_code {
+            63 => "qemu-img check does not support this image format".to_owned(),
+            1 => "qemu-img check could not complete because of an internal error".to_owned(),
+            _ => format!("qemu-img check failed with exit code {exit_code}"),
+        });
+    }
+
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("qemu-img check returned invalid JSON: {error}"))?;
+    parse_consistency_check(&metadata, exit_code)
+}
+
+fn parse_consistency_check(
+    metadata: &serde_json::Value,
+    exit_code: i32,
+) -> Result<ImageConsistencyCheck, String> {
+    let object = metadata
+        .as_object()
+        .ok_or_else(|| "qemu-img check returned an unexpected JSON structure".to_owned())?;
+    let number = |key: &str| object.get(key).and_then(serde_json::Value::as_u64);
+
+    Ok(ImageConsistencyCheck {
+        exit_code,
+        image_end_offset: number("image-end-offset"),
+        total_clusters: number("total-clusters"),
+        allocated_clusters: number("allocated-clusters"),
+        fragmented_clusters: number("fragmented-clusters"),
+        compressed_clusters: number("compressed-clusters"),
+        check_errors: number("check-errors"),
+        corruptions: number("corruptions"),
+        leaks: number("leaks"),
+    })
+}
+
 fn inspect_space_map(path: &Path) -> Result<SpaceAnalysis, String> {
     let output = Command::new("qemu-img")
         .arg("map")
@@ -600,6 +668,8 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
         qcow2,
         snapshots,
         snapshot_anomalies: Vec::new(),
+        consistency_check: None,
+        consistency_check_issue: None,
         backing_chain: None,
         backing_chain_issue: None,
         backing_chain_anomalies: Vec::new(),
@@ -755,6 +825,38 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn parses_qemu_consistency_check_results() {
+        let metadata = serde_json::json!({
+            "image-end-offset": 1048576_u64,
+            "total-clusters": 256_u64,
+            "allocated-clusters": 128_u64,
+            "fragmented-clusters": 4_u64,
+            "compressed-clusters": 2_u64,
+            "check-errors": 0_u64,
+            "corruptions": 0_u64,
+            "leaks": 0_u64
+        });
+        let check = super::parse_consistency_check(&metadata, 0)
+            .expect("parse consistent image check");
+        assert_eq!(check.exit_code, 0);
+        assert_eq!(check.total_clusters, Some(256));
+        assert_eq!(check.allocated_clusters, Some(128));
+        assert_eq!(check.fragmented_clusters, Some(4));
+        assert_eq!(check.corruptions, Some(0));
+        assert_eq!(check.leaks, Some(0));
+
+        let corrupt = super::parse_consistency_check(&metadata, 2)
+            .expect("parse corrupt image check");
+        assert_eq!(corrupt.exit_code, 2);
+    }
+
+    #[test]
+    fn rejects_invalid_consistency_check_json_shape() {
+        let metadata = serde_json::json!([{"total-clusters": 1}]);
+        assert!(super::parse_consistency_check(&metadata, 0).is_err());
     }
 
     #[test]
