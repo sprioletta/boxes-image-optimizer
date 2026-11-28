@@ -78,6 +78,8 @@ pub struct ImageDetails {
     pub backing_chain: Option<Vec<BackingChainLayer>>,
     /// Reason the backing chain could not be inspected, if applicable.
     pub backing_chain_issue: Option<String>,
+    /// Read-only validation findings for the reported backing chain.
+    pub backing_chain_anomalies: Vec<String>,
     pub space_analysis: Option<SpaceAnalysis>,
     pub space_analysis_issue: Option<String>,
 }
@@ -107,6 +109,7 @@ pub struct BackingChainLayer {
     pub virtual_size: Option<u64>,
     pub allocated_size: Option<u64>,
     pub backing_file: Option<String>,
+    pub backing_format: Option<String>,
 }
 
 /// Metadata for an internal QCOW2 snapshot reported by QEMU.
@@ -202,7 +205,10 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>,
             Err(message) => details.space_analysis_issue = Some(message),
         }
         match inspect_backing_chain(path) {
-            Ok(chain) => details.backing_chain = Some(chain),
+            Ok(chain) => {
+                details.backing_chain_anomalies = analyze_backing_chain(&chain);
+                details.backing_chain = Some(chain);
+            },
             Err(message) => details.backing_chain_issue = Some(message),
         }
     }
@@ -249,9 +255,85 @@ fn parse_backing_chain(metadata: &serde_json::Value) -> Result<Vec<BackingChainL
                     .get("backing-filename")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned),
+                backing_format: layer
+                    .get("backing-filename-format")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
             })
         })
         .collect())
+}
+
+fn analyze_backing_chain(chain: &[BackingChainLayer]) -> Vec<String> {
+    let mut anomalies = Vec::new();
+    let mut seen = HashSet::new();
+
+    for (index, layer) in chain.iter().enumerate() {
+        let layer_path = PathBuf::from(&layer.filename);
+        if let Ok(resolved) = fs::canonicalize(&layer_path) {
+            if !seen.insert(resolved) {
+                anomalies.push(format!(
+                    "Circular backing-chain reference detected at {}",
+                    layer.filename
+                ));
+            }
+        }
+
+        let Some(backing_file) = &layer.backing_file else {
+            continue;
+        };
+        let backing_path = PathBuf::from(backing_file);
+        let resolved_backing = if backing_path.is_absolute() {
+            backing_path
+        } else {
+            layer_path
+                .parent()
+                .unwrap_or_else(|| Path::new("."))
+                .join(backing_path)
+        };
+
+        if !resolved_backing.exists() {
+            anomalies.push(format!(
+                "Missing backing file referenced by {}: {}",
+                layer.filename,
+                resolved_backing.display()
+            ));
+            continue;
+        }
+
+        let Some(next_layer) = chain.get(index + 1) else {
+            anomalies.push(format!(
+                "Backing reference from {} has no corresponding layer in QEMU's reported chain",
+                layer.filename
+            ));
+            continue;
+        };
+
+        if let (Ok(expected), Ok(actual)) = (
+            fs::canonicalize(&resolved_backing),
+            fs::canonicalize(&next_layer.filename),
+        ) {
+            if expected != actual {
+                anomalies.push(format!(
+                    "Backing reference from {} does not match the next reported layer ({})",
+                    layer.filename, next_layer.filename
+                ));
+            }
+        }
+
+        if let (Some(expected_format), Some(actual_format)) =
+            (&layer.backing_format, &next_layer.format)
+        {
+            if !expected_format.eq_ignore_ascii_case(actual_format) {
+                anomalies.push(format!(
+                    "Backing format mismatch for {}: declared {}, detected {}",
+                    layer.filename, expected_format, actual_format
+                ));
+            }
+        }
+    }
+
+    anomalies
 }
 
 fn inspect_space_map(path: &Path) -> Result<SpaceAnalysis, String> {
@@ -398,6 +480,7 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
         snapshots,
         backing_chain: None,
         backing_chain_issue: None,
+        backing_chain_anomalies: Vec::new(),
         space_analysis: None,
         space_analysis_issue: None,
     }
@@ -582,7 +665,8 @@ mod tests {
                 "format": "qcow2",
                 "virtual-size": 1073741824_u64,
                 "actual-size": 536870912_u64,
-                "backing-filename": "base.qcow2"
+                "backing-filename": "base.qcow2",
+                "backing-filename-format": "qcow2"
             },
             {
                 "filename": "/images/base.qcow2",
@@ -599,8 +683,63 @@ mod tests {
         assert_eq!(chain[0].virtual_size, Some(1073741824));
         assert_eq!(chain[0].allocated_size, Some(536870912));
         assert_eq!(chain[0].backing_file.as_deref(), Some("base.qcow2"));
+        assert_eq!(chain[0].backing_format.as_deref(), Some("qcow2"));
         assert_eq!(chain[1].filename, "/images/base.qcow2");
         assert_eq!(chain[1].backing_file, None);
+    }
+
+    #[test]
+    fn detects_missing_backing_file_and_format_mismatch() {
+        let temp = TestDirectory::new();
+        let overlay = temp.path().join("overlay.qcow2");
+        let base = temp.path().join("base.qcow2");
+        fs::write(&overlay, b"overlay").expect("write overlay");
+        fs::write(&base, b"base").expect("write base");
+
+        let chain = vec![
+            super::BackingChainLayer {
+                filename: overlay.display().to_string(),
+                backing_file: Some("base.qcow2".to_owned()),
+                backing_format: Some("vmdk".to_owned()),
+                ..Default::default()
+            },
+            super::BackingChainLayer {
+                filename: base.display().to_string(),
+                format: Some("qcow2".to_owned()),
+                ..Default::default()
+            },
+        ];
+        let anomalies = super::analyze_backing_chain(&chain);
+        assert_eq!(anomalies.len(), 1);
+        assert!(anomalies[0].contains("format mismatch"));
+
+        let missing_chain = vec![super::BackingChainLayer {
+            filename: overlay.display().to_string(),
+            backing_file: Some("missing.qcow2".to_owned()),
+            ..Default::default()
+        }];
+        let anomalies = super::analyze_backing_chain(&missing_chain);
+        assert_eq!(anomalies.len(), 1);
+        assert!(anomalies[0].contains("Missing backing file"));
+    }
+
+    #[test]
+    fn detects_circular_backing_chain_paths() {
+        let temp = TestDirectory::new();
+        let image = temp.path().join("same.qcow2");
+        fs::write(&image, b"image").expect("write image");
+        let chain = vec![
+            super::BackingChainLayer {
+                filename: image.display().to_string(),
+                ..Default::default()
+            },
+            super::BackingChainLayer {
+                filename: image.display().to_string(),
+                ..Default::default()
+            },
+        ];
+        let anomalies = super::analyze_backing_chain(&chain);
+        assert!(anomalies.iter().any(|item| item.contains("Circular")));
     }
 
     #[test]
