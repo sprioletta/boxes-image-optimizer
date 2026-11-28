@@ -385,8 +385,8 @@ fn make_images_page() -> ImagesPage {
         .icon_name("document-properties-symbolic")
         .title("Select an image")
         .description(
-                "Choose an image from the inventory to inspect its metadata and diagnostic results.",
-            )
+            "Choose an image from the inventory to inspect its metadata and diagnostic results.",
+        )
         .build();
     details_panel.append(&details_placeholder);
 
