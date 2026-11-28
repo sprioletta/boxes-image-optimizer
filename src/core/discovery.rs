@@ -71,6 +71,17 @@ pub struct ImageDetails {
     pub allocated_size: Option<u64>,
     pub backing_file: Option<String>,
     pub qcow2: Option<Qcow2Details>,
+    pub space_analysis: Option<SpaceAnalysis>,
+    pub space_analysis_issue: Option<String>,
+}
+
+/// Read-only allocation-map findings from `qemu-img map`.
+///
+/// These values describe preallocated extents, not guaranteed reclaimable bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpaceAnalysis {
+    pub preallocated_bytes: u64,
+    pub preallocated_extents: u64,
 }
 
 /// Format-specific QCOW2 metadata, when QEMU provides it.
@@ -147,8 +158,63 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>,
         return Ok(None);
     }
 
-    let details = parse_image_details(&metadata, format);
+    let mut details = parse_image_details(&metadata, format);
+    if format == ImageFormat::Qcow2 {
+        match inspect_space_map(path) {
+            Ok(analysis) => details.space_analysis = Some(analysis),
+            Err(message) => details.space_analysis_issue = Some(message),
+        }
+    }
     Ok(Some((format, details)))
+}
+
+fn inspect_space_map(path: &Path) -> Result<SpaceAnalysis, String> {
+    let output = Command::new("qemu-img")
+        .arg("map")
+        .arg("--output=json")
+        .arg(path)
+        .output()
+        .map_err(|error| format!("could not start qemu-img map: {error}"))?;
+
+    if !output.status.success() {
+        return Err("qemu-img map could not read the allocation map".to_owned());
+    }
+
+    let map: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("qemu-img map returned invalid JSON: {error}"))?;
+    parse_space_map(&map)
+}
+
+fn parse_space_map(map: &serde_json::Value) -> Result<SpaceAnalysis, String> {
+    let extents = map
+        .as_array()
+        .ok_or_else(|| "qemu-img map returned an unexpected JSON structure".to_owned())?;
+
+    let mut analysis = SpaceAnalysis::default();
+    for extent in extents {
+        let is_data = extent
+            .get("data")
+            .and_then(serde_json::Value::as_bool);
+        let offset = extent
+            .get("offset")
+            .and_then(serde_json::Value::as_u64);
+        let length = extent
+            .get("length")
+            .and_then(serde_json::Value::as_u64);
+
+        // QEMU documents data=false plus a present offset as a preallocated
+        // extent that is not currently in use. Missing fields are not guessed.
+        if is_data == Some(false) {
+            if let (Some(_), Some(length)) = (offset, length) {
+                analysis.preallocated_bytes =
+                    analysis.preallocated_bytes.saturating_add(length);
+                analysis.preallocated_extents =
+                    analysis.preallocated_extents.saturating_add(1);
+            }
+        }
+    }
+
+    Ok(analysis)
 }
 
 fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> ImageDetails {
@@ -196,6 +262,8 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
         allocated_size: number("actual-size"),
         backing_file: string("backing-filename"),
         qcow2,
+        space_analysis: None,
+        space_analysis_issue: None,
     }
 }
 
@@ -368,6 +436,19 @@ mod tests {
         assert_eq!(qcow2.lazy_refcounts, Some(true));
         assert_eq!(qcow2.refcount_bits, Some(16));
         assert_eq!(qcow2.corrupt, Some(false));
+    }
+
+    #[test]
+    fn parses_qemu_map_preallocated_extents() {
+        let map = serde_json::json!([
+            {"start": 0, "length": 4096, "data": false, "zero": true, "offset": 8192},
+            {"start": 4096, "length": 8192, "data": false, "zero": true},
+            {"start": 12288, "length": 4096, "data": true, "zero": false, "offset": 16384}
+        ]);
+
+        let analysis = super::parse_space_map(&map).expect("parse allocation map");
+        assert_eq!(analysis.preallocated_bytes, 4096);
+        assert_eq!(analysis.preallocated_extents, 1);
     }
 
     #[test]
