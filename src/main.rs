@@ -209,7 +209,7 @@ fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, g
         .build();
     let start_description = gtk::Label::builder()
         .label(
-            "Scan the standard GNOME Boxes image folders. The scan runs in the background and never changes image files.",
+            "Inspect files in the standard GNOME Boxes folders with qemu-img. The scan runs in the background and never changes image files.",
         )
         .halign(gtk::Align::Start)
         .wrap(true)
@@ -223,7 +223,7 @@ fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, g
     content.append(&getting_started_frame);
 
     let safety_note = gtk::Label::builder()
-        .label("Safety first: discovery is read-only. Image formats are identified by extension only at this stage.")
+        .label("Safety first: qemu-img inspects image metadata in read-only mode. No image files are modified.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
