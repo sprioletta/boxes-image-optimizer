@@ -601,7 +601,10 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
             3 => "cluster leaks detected",
             _ => "unknown status",
         };
-        parts.push(format!("QCOW2 consistency check: {status} (qemu-img exit {})", check.exit_code));
+        parts.push(format!(
+            "QCOW2 consistency check: {status} (qemu-img exit {})",
+            check.exit_code
+        ));
         if let Some(value) = check.total_clusters {
             parts.push(format!("Checked clusters: {value}"));
         }
