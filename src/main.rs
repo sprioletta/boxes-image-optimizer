@@ -606,6 +606,11 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
             analysis.zero_extents
         ));
         parts.push(format!(
+            "Unallocated guest extents: {} across {} extent(s) — not a host-space savings estimate",
+            format_size(analysis.unallocated_bytes),
+            analysis.unallocated_extents
+        ));
+        parts.push(format!(
             "Backing-chain extents: {} across {} extent(s)",
             format_size(analysis.backing_chain_bytes),
             analysis.backing_chain_extents
