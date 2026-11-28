@@ -712,7 +712,10 @@ enum ImageHealth {
 fn image_health(candidate: &ImageCandidate) -> ImageHealth {
     let details = &candidate.details;
 
-    if details.qcow2.as_ref().is_some_and(|qcow2| qcow2.corrupt == Some(true))
+    if details
+        .qcow2
+        .as_ref()
+        .is_some_and(|qcow2| qcow2.corrupt == Some(true))
         || details.consistency_check.as_ref().is_some_and(|check| {
             check.exit_code == 2
                 || check.corruptions.is_some_and(|value| value > 0)
@@ -722,9 +725,11 @@ fn image_health(candidate: &ImageCandidate) -> ImageHealth {
         return ImageHealth::Critical;
     }
 
-    if details.consistency_check.as_ref().is_some_and(|check| {
-        check.exit_code == 3 || check.leaks.is_some_and(|value| value > 0)
-    }) || !details.backing_chain_anomalies.is_empty()
+    if details
+        .consistency_check
+        .as_ref()
+        .is_some_and(|check| check.exit_code == 3 || check.leaks.is_some_and(|value| value > 0))
+        || !details.backing_chain_anomalies.is_empty()
         || !details.snapshot_anomalies.is_empty()
     {
         return ImageHealth::Warning;
@@ -757,9 +762,13 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
     badge.add_css_class(css_class);
     badge.set_tooltip_text(Some(match health {
         ImageHealth::Critical => "QEMU reported corruption or consistency-check errors.",
-        ImageHealth::Warning => "Anomalies were found in the backing chain, snapshots or consistency check.",
+        ImageHealth::Warning => {
+            "Anomalies were found in the backing chain, snapshots or consistency check."
+        }
         ImageHealth::Partial => "One or more diagnostic checks could not be completed.",
-        ImageHealth::NoAnomalyReported => "No anomaly was reported by the diagnostics that were available.",
+        ImageHealth::NoAnomalyReported => {
+            "No anomaly was reported by the diagnostics that were available."
+        }
     }));
     badge
 }
