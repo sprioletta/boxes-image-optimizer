@@ -389,20 +389,31 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let no_roots = roots.is_empty();
 
             gtk::glib::MainContext::default().spawn_local(async move {
-                let report = gtk::gio::spawn_blocking(move || {
+                let result = gtk::gio::spawn_blocking(move || {
                     discover_images(&roots, DEFAULT_MAX_DEPTH)
                 })
                 .await;
 
-                update_discovery_view(
-                    report,
-                    no_roots,
-                    &status_label,
-                    &results_list,
-                    &dashboard_count,
-                    &dashboard_storage,
-                    &images_count,
-                );
+                match result {
+                    Ok(report) => update_discovery_view(
+                        report,
+                        no_roots,
+                        &status_label,
+                        &results_list,
+                        &dashboard_count,
+                        &dashboard_storage,
+                        &images_count,
+                    ),
+                    Err(_) => {
+                        status_label.set_label(
+                            "The background scan could not be completed. No files were changed; try again.",
+                        );
+                        append_result_message(
+                            &results_list,
+                            "The discovery worker returned an unexpected error.",
+                        );
+                    }
+                }
 
                 images_button.set_sensitive(true);
                 dashboard_button.set_sensitive(true);
