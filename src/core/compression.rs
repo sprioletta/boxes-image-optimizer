@@ -179,7 +179,7 @@ pub fn estimate_current_format_compression(
         .fold(0_u64, u64::saturating_add);
     let offsets = select_compression_sample_offsets(&extents);
     if offsets.is_empty() {
-        return Err("Not enough contiguous allocated guest data for a 64 KiB sample.".to_owned());
+        return Err("Not enough contiguous allocated guest data for a 256 KiB sample.".to_owned());
     }
 
     let mut sampled_data = Vec::with_capacity(
