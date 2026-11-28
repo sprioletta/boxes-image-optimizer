@@ -1,4 +1,9 @@
 use adw::prelude::*;
+use std::path::PathBuf;
+
+use boxes_image_optimizer::core::discovery::{
+    discover_images, DiscoveryReport, DEFAULT_MAX_DEPTH,
+};
 
 fn main() {
     let application = adw::Application::builder()
@@ -6,6 +11,16 @@ fn main() {
         .build();
     application.connect_activate(build_ui);
     application.run();
+}
+
+struct DiscoveryUi {
+    scan_button: gtk::Button,
+    dashboard_scan_button: gtk::Button,
+    status_label: gtk::Label,
+    results_list: gtk::ListBox,
+    dashboard_count: gtk::Label,
+    dashboard_storage: gtk::Label,
+    images_count: gtk::Label,
 }
 
 fn build_ui(application: &adw::Application) {
@@ -35,6 +50,18 @@ fn build_ui(application: &adw::Application) {
         .vexpand(true)
         .build();
 
+    let dashboard_scan_button = gtk::Button::with_label("Analyze images");
+    dashboard_scan_button.add_css_class("suggested-action");
+    dashboard_scan_button.set_halign(gtk::Align::Start);
+
+    let (dashboard, dashboard_count, dashboard_storage) =
+        make_dashboard_page(&dashboard_scan_button);
+    stack.add_named(&dashboard, Some("dashboard"));
+
+    let (images, scan_button, status_label, results_list, images_count) =
+        make_images_page();
+    stack.add_named(&images, Some("images"));
+
     let pages = [
         ("dashboard", "Dashboard", "view-grid-symbolic"),
         ("images", "Images", "drive-harddisk-symbolic"),
@@ -42,7 +69,7 @@ fn build_ui(application: &adw::Application) {
         ("history", "History", "document-open-recent-symbolic"),
     ];
 
-    for (name, label, icon_name) in pages {
+    for (index, (name, label, icon_name)) in pages.iter().enumerate() {
         let row = gtk::ListBoxRow::new();
         let row_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -54,7 +81,7 @@ fn build_ui(application: &adw::Application) {
             .build();
         let icon = gtk::Image::from_icon_name(icon_name);
         let text = gtk::Label::builder()
-            .label(label)
+            .label(*label)
             .halign(gtk::Align::Start)
             .build();
         row_box.append(&icon);
@@ -62,22 +89,19 @@ fn build_ui(application: &adw::Application) {
         row.set_child(Some(&row_box));
         nav_list.append(&row);
 
-        let page = match name {
-            "dashboard" => make_dashboard_page(),
-            "images" => make_page(
+        if *name == "tasks" || *name == "history" {
+            let page = make_page(
                 label,
-                "Discovered virtual disk images will appear here. Discovery is not implemented yet.",
-            ),
-            "tasks" => make_page(
-                label,
-                "Optimization tasks and progress will be displayed here.",
-            ),
-            _ => make_page(
-                label,
-                "Completed operations and reports will be recorded here.",
-            ),
-        };
-        stack.add_named(&page, Some(name));
+                if *name == "tasks" {
+                    "Optimization tasks and progress will be displayed here."
+                } else {
+                    "Completed operations and reports will be recorded here."
+                },
+            );
+            stack.add_named(&page, Some(name));
+        }
+
+        let _ = index;
     }
 
     nav_list.connect_row_selected({
@@ -114,10 +138,22 @@ fn build_ui(application: &adw::Application) {
     toolbar.add_top_bar(&header);
     toolbar.set_content(Some(&body));
     window.set_content(Some(&toolbar));
+
+    let discovery_ui = DiscoveryUi {
+        scan_button,
+        dashboard_scan_button,
+        status_label,
+        results_list,
+        dashboard_count,
+        dashboard_storage,
+        images_count,
+    };
+    connect_discovery(&discovery_ui);
+
     window.present();
 }
 
-fn make_dashboard_page() -> gtk::Widget {
+fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, gtk::Label) {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(24)
@@ -146,21 +182,16 @@ fn make_dashboard_page() -> gtk::Widget {
         .spacing(12)
         .homogeneous(true)
         .build();
-    metrics.append(&make_metric_card(
-        "Images discovered",
-        "0",
-        "No scan performed",
-    ));
-    metrics.append(&make_metric_card(
-        "Storage analyzed",
-        "—",
-        "Awaiting discovery",
-    ));
-    metrics.append(&make_metric_card(
-        "Potential savings",
-        "—",
-        "Available after analysis",
-    ));
+
+    let (count_card, count_value) =
+        make_metric_card("Images discovered", "0", "No scan performed");
+    let (storage_card, storage_value) =
+        make_metric_card("Storage scanned", "—", "Available after discovery");
+    let (savings_card, _) =
+        make_metric_card("Potential savings", "—", "Available after analysis");
+    metrics.append(&count_card);
+    metrics.append(&storage_card);
+    metrics.append(&savings_card);
     content.append(&metrics);
 
     let section_title = gtk::Label::builder()
@@ -185,35 +216,35 @@ fn make_dashboard_page() -> gtk::Widget {
         .build();
     let start_description = gtk::Label::builder()
         .label(
-            "The discovery engine is the next development milestone. It will initially inspect supported locations without changing any files.",
+            "Scan the standard GNOME Boxes image folders. The scan runs in the background and never changes image files.",
         )
         .halign(gtk::Align::Start)
         .wrap(true)
         .build();
-    let discovery_button = gtk::Button::with_label("Discovery not available yet");
-    discovery_button.set_sensitive(false);
-    discovery_button.set_halign(gtk::Align::Start);
     getting_started.append(&start_title);
     getting_started.append(&start_description);
-    getting_started.append(&discovery_button);
-
+    getting_started.append(scan_button);
     let getting_started_frame = gtk::Frame::new(None);
     getting_started_frame.add_css_class("card");
     getting_started_frame.set_child(Some(&getting_started));
     content.append(&getting_started_frame);
 
     let safety_note = gtk::Label::builder()
-        .label("Safety first: this version does not scan, modify, or optimize disk image files.")
+        .label("Safety first: discovery is read-only. Image formats are identified by extension only at this stage.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
         .build();
     content.append(&safety_note);
 
-    content.upcast()
+    (content.upcast(), count_value, storage_value)
 }
 
-fn make_metric_card(title: &str, value: &str, detail: &str) -> gtk::Widget {
+fn make_metric_card(
+    title: &str,
+    value: &str,
+    detail: &str,
+) -> (gtk::Widget, gtk::Label) {
     let card_content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)
@@ -248,7 +279,283 @@ fn make_metric_card(title: &str, value: &str, detail: &str) -> gtk::Widget {
     let frame = gtk::Frame::new(None);
     frame.add_css_class("card");
     frame.set_child(Some(&card_content));
-    frame.upcast()
+    (frame.upcast(), value_label)
+}
+
+fn make_images_page() -> (
+    gtk::Widget,
+    gtk::Button,
+    gtk::Label,
+    gtk::ListBox,
+    gtk::Label,
+) {
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(16)
+        .margin_top(28)
+        .margin_bottom(28)
+        .margin_start(28)
+        .margin_end(28)
+        .build();
+
+    let heading = gtk::Label::builder()
+        .label("Virtual disk images")
+        .halign(gtk::Align::Start)
+        .css_classes(["title-1"])
+        .build();
+    let description = gtk::Label::builder()
+        .label("Discover supported image files in the standard GNOME Boxes locations.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .build();
+
+    let toolbar = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .build();
+    let scan_button = gtk::Button::with_label("Analyze images");
+    scan_button.add_css_class("suggested-action");
+    let images_count = gtk::Label::builder()
+        .label("0 images")
+        .halign(gtk::Align::End)
+        .hexpand(true)
+        .css_classes(["dim-label"])
+        .build();
+    toolbar.append(&scan_button);
+    toolbar.append(&images_count);
+
+    let status_label = gtk::Label::builder()
+        .label("No scan performed. Select Analyze images to begin.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .build();
+
+    let results_list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    let scrolled = gtk::ScrolledWindow::builder()
+        .vexpand(true)
+        .child(&results_list)
+        .build();
+
+    content.append(&heading);
+    content.append(&description);
+    content.append(&toolbar);
+    content.append(&status_label);
+    content.append(&scrolled);
+
+    (
+        content.upcast(),
+        scan_button,
+        status_label,
+        results_list,
+        images_count,
+    )
+}
+
+fn connect_discovery(ui: &DiscoveryUi) {
+    let scan_ui = (
+        ui.scan_button.clone(),
+        ui.dashboard_scan_button.clone(),
+        ui.status_label.clone(),
+        ui.results_list.clone(),
+        ui.dashboard_count.clone(),
+        ui.dashboard_storage.clone(),
+        ui.images_count.clone(),
+    );
+
+    for button in [&ui.scan_button, &ui.dashboard_scan_button] {
+        let (
+            images_button,
+            dashboard_button,
+            status_label,
+            results_list,
+            dashboard_count,
+            dashboard_storage,
+            images_count,
+        ) = scan_ui.clone();
+
+        button.connect_clicked(move |_| {
+            images_button.set_sensitive(false);
+            dashboard_button.set_sensitive(false);
+            status_label.set_label("Scanning standard GNOME Boxes locations…");
+
+            while let Some(child) = results_list.first_child() {
+                results_list.remove(&child);
+            }
+
+            let roots = default_discovery_roots();
+            let no_roots = roots.is_empty();
+
+            gtk::glib::MainContext::default().spawn_local(async move {
+                let report = gtk::gio::spawn_blocking(move || {
+                    discover_images(&roots, DEFAULT_MAX_DEPTH)
+                })
+                .await;
+
+                update_discovery_view(
+                    report,
+                    no_roots,
+                    &status_label,
+                    &results_list,
+                    &dashboard_count,
+                    &dashboard_storage,
+                    &images_count,
+                );
+
+                images_button.set_sensitive(true);
+                dashboard_button.set_sensitive(true);
+            });
+        });
+    }
+}
+
+fn default_discovery_roots() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return Vec::new();
+    };
+
+    let candidates = [
+        home.join(".local/share/gnome-boxes/images"),
+        home.join(".var/app/org.gnome.Boxes/data/gnome-boxes/images"),
+    ];
+
+    candidates
+        .into_iter()
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+fn update_discovery_view(
+    report: DiscoveryReport,
+    no_roots: bool,
+    status_label: &gtk::Label,
+    results_list: &gtk::ListBox,
+    dashboard_count: &gtk::Label,
+    dashboard_storage: &gtk::Label,
+    images_count: &gtk::Label,
+) {
+    let image_count = report.candidates.len();
+    let total_bytes = report
+        .candidates
+        .iter()
+        .map(|candidate| candidate.file_size)
+        .sum::<u64>();
+
+    dashboard_count.set_label(&image_count.to_string());
+    dashboard_storage.set_label(&format_size(total_bytes));
+    images_count.set_label(&format!("{image_count} images"));
+
+    if no_roots {
+        status_label.set_label(
+            "No standard GNOME Boxes image folder was found. The scan did not search outside those locations.",
+        );
+        append_result_message(
+            results_list,
+            "Expected folders: ~/.local/share/gnome-boxes/images and ~/.var/app/org.gnome.Boxes/data/gnome-boxes/images",
+        );
+        return;
+    }
+
+    status_label.set_label(&format!(
+        "Scan complete: {image_count} image candidate(s), {} filesystem issue(s). Total file size: {}. No files were changed.",
+        report.issues.len(),
+        format_size(total_bytes)
+    ));
+
+    if report.candidates.is_empty() {
+        append_result_message(results_list, "No supported image files were found.");
+    } else {
+        for candidate in report.candidates {
+            let row_content = gtk::Box::builder()
+                .orientation(gtk::Orientation::Horizontal)
+                .spacing(12)
+                .margin_top(10)
+                .margin_bottom(10)
+                .margin_start(12)
+                .margin_end(12)
+                .build();
+
+            let details = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(4)
+                .hexpand(true)
+                .build();
+            let filename = candidate
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| candidate.path.display().to_string());
+            let name_label = gtk::Label::builder()
+                .label(filename)
+                .halign(gtk::Align::Start)
+                .ellipsize(gtk::pango::EllipsizeMode::Middle)
+                .build();
+            let path_label = gtk::Label::builder()
+                .label(candidate.path.display().to_string())
+                .halign(gtk::Align::Start)
+                .ellipsize(gtk::pango::EllipsizeMode::Middle)
+                .css_classes(["dim-label"])
+                .build();
+            details.append(&name_label);
+            details.append(&path_label);
+
+            let format_label = gtk::Label::new(Some(candidate.format.as_str()));
+            format_label.add_css_class("dim-label");
+            let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
+            size_label.add_css_class("dim-label");
+
+            row_content.append(&details);
+            row_content.append(&format_label);
+            row_content.append(&size_label);
+
+            let row = gtk::ListBoxRow::new();
+            row.set_child(Some(&row_content));
+            results_list.append(&row);
+        }
+    }
+
+    for issue in report.issues {
+        append_result_message(
+            results_list,
+            &format!("Could not scan {}: {}", issue.path.display(), issue.message),
+        );
+    }
+}
+
+fn append_result_message(results_list: &gtk::ListBox, message: &str) {
+    let label = gtk::Label::builder()
+        .label(message)
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    let row = gtk::ListBoxRow::new();
+    row.set_child(Some(&label));
+    results_list.append(&row);
+}
+
+fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut size = bytes as f64;
+    let mut unit = 0;
+
+    while size >= 1024.0 && unit < UNITS.len() - 1 {
+        size /= 1024.0;
+        unit += 1;
+    }
+
+    if unit == 0 {
+        format!("{bytes} {}", UNITS[unit])
+    } else {
+        format!("{size:.1} {}", UNITS[unit])
+    }
 }
 
 fn make_page(title: &str, description: &str) -> gtk::Widget {
