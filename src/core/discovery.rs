@@ -254,6 +254,23 @@ fn parse_backing_chain(metadata: &serde_json::Value) -> Result<Vec<BackingChainL
         .collect())
 }
 
+fn inspect_space_map(path: &Path) -> Result<SpaceAnalysis, String> {
+    let output = Command::new("qemu-img")
+        .arg("map")
+        .arg("--output=json")
+        .arg(path)
+        .output()
+        .map_err(|error| format!("could not start qemu-img map: {error}"))?;
+
+    if !output.status.success() {
+        return Err("qemu-img map could not read the allocation map".to_owned());
+    }
+
+    let map: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("qemu-img map returned invalid JSON: {error}"))?;
+    parse_space_map(&map)
+}
+
 fn parse_space_map(map: &serde_json::Value) -> Result<SpaceAnalysis, String> {
     let extents = map
         .as_array()
