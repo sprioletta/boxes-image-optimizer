@@ -205,9 +205,7 @@ pub fn estimate_current_format_compression(
     let zstd_compressed = if zstd_available {
         match compress_sample_with_program("zstd", &["-q", "-c"], &sampled_data) {
             Ok(size) => Some(size.min(sampled_bytes)),
-            Err(error) if error.starts_with("Compression utility not found:") => {
-                None
-            }
+            Err(error) if error.starts_with("Compression utility not found:") => None,
             Err(error) => return Err(error),
         }
     } else {
