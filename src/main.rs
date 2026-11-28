@@ -792,7 +792,7 @@ fn make_detail_metric(title: &str, value: &str) -> gtk::Widget {
         .label(value)
         .halign(gtk::Align::Start)
         .ellipsize(gtk::pango::EllipsizeMode::End)
-        .css_classes(["title-3", "numeric"])
+        .css_classes(["numeric"])
         .build();
 
     content.append(&title_label);
@@ -809,26 +809,6 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         details_panel.remove(&child);
     }
 
-    let filename = candidate
-        .path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| candidate.path.display().to_string());
-
-    let header = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(8)
-        .build();
-    let heading = gtk::Label::builder()
-        .label(filename)
-        .halign(gtk::Align::Start)
-        .hexpand(true)
-        .wrap(true)
-        .css_classes(["title-2"])
-        .build();
-    header.append(&heading);
-    details_panel.append(&header);
-
     let metrics = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
@@ -842,14 +822,16 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             metrics.append(&make_detail_metric("QEMU allocated", &format_size(size)));
         }
     }
-    details_panel.append(&metrics);
+    if metrics.first_child().is_some() {
+        details_panel.append(&metrics);
+    }
 
     let sections = [
-        ("Format details", Vec::<String>::new()),
-        ("Integrity and diagnostics", Vec::<String>::new()),
-        ("Backing chain", Vec::<String>::new()),
-        ("Internal snapshots", Vec::<String>::new()),
-        ("Allocation map", Vec::<String>::new()),
+        ("Format details", "dialog-information-symbolic", Vec::<String>::new()),
+        ("Integrity and diagnostics", "security-high-symbolic", Vec::<String>::new()),
+        ("Backing chain", "folder-symbolic", Vec::<String>::new()),
+        ("Internal snapshots", "camera-photo-symbolic", Vec::<String>::new()),
+        ("Allocation map", "view-list-symbolic", Vec::<String>::new()),
     ];
     let mut section_lines = sections;
 
@@ -898,17 +880,34 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         } else {
             1
         };
-        section_lines[index].1.push(line.to_owned());
+        section_lines[index].2.push(line.to_owned());
     }
 
     let mut has_content = false;
-    for (title, lines) in section_lines {
+    for (title, icon_name, lines) in section_lines {
         if lines.is_empty() {
             continue;
         }
         has_content = true;
-        let group = adw::PreferencesGroup::builder().title(title).build();
 
+        let section_header = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .margin_top(12)
+            .margin_bottom(4)
+            .build();
+        let icon = gtk::Image::from_icon_name(icon_name);
+        icon.add_css_class("dim-label");
+        let title_label = gtk::Label::builder()
+            .label(title)
+            .halign(gtk::Align::Start)
+            .css_classes(["heading"])
+            .build();
+        section_header.append(&icon);
+        section_header.append(&title_label);
+        details_panel.append(&section_header);
+
+        let group = adw::PreferencesGroup::new();
         for line in lines {
             let (row_title, subtitle) = line
                 .split_once(':')
@@ -928,11 +927,10 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             }
             group.add(&row);
         }
-
         details_panel.append(&group);
     }
 
-    if !has_content {
+    if !has_content && metrics.first_child().is_none() {
         let empty_label = gtk::Label::builder()
             .label("No additional technical details were reported for this image.")
             .halign(gtk::Align::Start)
