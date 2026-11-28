@@ -540,8 +540,8 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
             .map(|items| {
                 items
                     .iter()
-                    .filter_map(|item| {
-                        Some(InternalSnapshot {
+                    .map(|item| {
+                        InternalSnapshot {
                             id: item
                                 .get("id")
                                 .and_then(serde_json::Value::as_str)
@@ -563,7 +563,7 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
                             vm_clock_nsec: item
                                 .get("vm-clock-nsec")
                                 .and_then(serde_json::Value::as_u64),
-                        })
+                        }
                     })
                     .collect()
             })
