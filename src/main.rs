@@ -6,6 +6,7 @@ use std::rc::Rc;
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
+use boxes_image_optimizer::core::compression::current_format_compression;
 
 fn main() {
     let application = adw::Application::builder()
@@ -876,6 +877,11 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             Vec::<String>::new(),
         ),
         (
+            "Compression options",
+            "weather-clear-symbolic",
+            Vec::<String>::new(),
+        ),
+        (
             "Integrity and diagnostics",
             "security-high-symbolic",
             Vec::<String>::new(),
@@ -899,9 +905,9 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         }
 
         let index = if line.starts_with("Backing file:") {
-            2
+            3
         } else if line.starts_with("Compatibility:")
-            || line.starts_with("Compression:")
+            || line.starts_with("Configured compression:")
             || line.starts_with("Refcount bits:")
             || line.starts_with("Lazy refcounts:")
             || line.starts_with("Extended L2:")
@@ -923,9 +929,9 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("Layer ")
             || line.starts_with("Backing-chain inspection unavailable:")
         {
-            2
-        } else if line.starts_with("Internal snapshots:") || line.starts_with("Snapshot ") {
             3
+        } else if line.starts_with("Internal snapshots:") || line.starts_with("Snapshot ") {
+            4
         } else if line.starts_with("Data extents:")
             || line.starts_with("Known-zero extents:")
             || line.starts_with("Unallocated guest extents:")
@@ -934,11 +940,16 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("No preallocated unused extents")
             || line.starts_with("Allocation map unavailable:")
         {
-            4
+            5
         } else {
             1
         };
         section_lines[index].2.push(line.to_owned());
+    }
+
+    for method in current_format_compression(candidate.format, &candidate.details) {
+        section_lines[1].2.push(format!("{}: {}", method.name, method.support.label()));
+        section_lines[1].2.push(format!("NOTE: {}", method.explanation));
     }
 
     let mut has_content = false;
@@ -972,6 +983,14 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
                 .map(|(title, value)| (title.trim(), value.trim()))
                 .unwrap_or(("Details", line.as_str()));
             let badge_style = match row_title {
+                "zlib (deflate)" | "zstd" | "Deflate (streamOptimized)" | "Native compression" => {
+                    match subtitle {
+                        "Supported" => Some("success"),
+                        "Conditional" => Some("warning"),
+                        "Not supported" => Some("dim-label"),
+                        _ => None,
+                    }
+                }
                 "Compatibility" => Some("accent"),
                 "Compression" => Some("success"),
                 "Refcount bits" => Some("dim-label"),
@@ -1027,7 +1046,7 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
             parts.push(format!("Compatibility: {compatibility}"));
         }
         if let Some(compression) = &qcow2.compression_type {
-            parts.push(format!("Compression: {compression}"));
+            parts.push(format!("Configured compression: {compression}"));
         }
         if let Some(bits) = qcow2.refcount_bits {
             parts.push(format!("Refcount bits: {bits}"));
