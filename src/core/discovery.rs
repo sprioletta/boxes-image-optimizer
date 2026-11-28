@@ -659,25 +659,24 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
     };
 
     let qcow2 = if format == ImageFormat::Qcow2 {
-        format_data
-            .map(|data| Qcow2Details {
-                compatibility: data
-                    .get("compat")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned),
-                compression_type: data
-                    .get("compression-type")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned),
-                lazy_refcounts: data
-                    .get("lazy-refcounts")
-                    .and_then(serde_json::Value::as_bool),
-                refcount_bits: data
-                    .get("refcount-bits")
-                    .and_then(serde_json::Value::as_u64),
-                corrupt: data.get("corrupt").and_then(serde_json::Value::as_bool),
-                extended_l2: data.get("extended-l2").and_then(serde_json::Value::as_bool),
-            })
+        format_data.map(|data| Qcow2Details {
+            compatibility: data
+                .get("compat")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            compression_type: data
+                .get("compression-type")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            lazy_refcounts: data
+                .get("lazy-refcounts")
+                .and_then(serde_json::Value::as_bool),
+            refcount_bits: data
+                .get("refcount-bits")
+                .and_then(serde_json::Value::as_u64),
+            corrupt: data.get("corrupt").and_then(serde_json::Value::as_bool),
+            extended_l2: data.get("extended-l2").and_then(serde_json::Value::as_bool),
+        })
     } else {
         None
     };
