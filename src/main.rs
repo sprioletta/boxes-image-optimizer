@@ -1315,9 +1315,15 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
             parts.push(format!("Fragmented clusters: {value}"));
         }
         if let Some(value) = check.compressed_clusters {
-            let ratio = check.total_clusters
+            let ratio = check
+                .total_clusters
                 .filter(|total| *total > 0)
-                .map(|total| format!(" ({:.1}% of total clusters)", value as f64 * 100.0 / total as f64))
+                .map(|total| {
+                    format!(
+                        " ({:.1}% of total clusters)",
+                        value as f64 * 100.0 / total as f64
+                    )
+                })
                 .unwrap_or_default();
             parts.push(format!("Compressed clusters: {value}{ratio}"));
         }
