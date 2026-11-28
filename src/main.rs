@@ -1,9 +1,7 @@
 use adw::prelude::*;
 use std::path::PathBuf;
 
-use boxes_image_optimizer::core::discovery::{
-    discover_images, DiscoveryReport, DEFAULT_MAX_DEPTH,
-};
+use boxes_image_optimizer::core::discovery::{DEFAULT_MAX_DEPTH, DiscoveryReport, discover_images};
 
 fn main() {
     let application = adw::Application::builder()
@@ -58,8 +56,7 @@ fn build_ui(application: &adw::Application) {
         make_dashboard_page(&dashboard_scan_button);
     stack.add_named(&dashboard, Some("dashboard"));
 
-    let (images, scan_button, status_label, results_list, images_count) =
-        make_images_page();
+    let (images, scan_button, status_label, results_list, images_count) = make_images_page();
     stack.add_named(&images, Some("images"));
 
     let pages = [
@@ -181,12 +178,10 @@ fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, g
         .homogeneous(true)
         .build();
 
-    let (count_card, count_value) =
-        make_metric_card("Images discovered", "0", "No scan performed");
+    let (count_card, count_value) = make_metric_card("Images discovered", "0", "No scan performed");
     let (storage_card, storage_value) =
         make_metric_card("Image file size", "—", "Total size of discovered files");
-    let (savings_card, _) =
-        make_metric_card("Potential savings", "—", "Available after analysis");
+    let (savings_card, _) = make_metric_card("Potential savings", "—", "Available after analysis");
     metrics.append(&count_card);
     metrics.append(&storage_card);
     metrics.append(&savings_card);
@@ -238,11 +233,7 @@ fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, g
     (content.upcast(), count_value, storage_value)
 }
 
-fn make_metric_card(
-    title: &str,
-    value: &str,
-    detail: &str,
-) -> (gtk::Widget, gtk::Label) {
+fn make_metric_card(title: &str, value: &str, detail: &str) -> (gtk::Widget, gtk::Label) {
     let card_content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)
