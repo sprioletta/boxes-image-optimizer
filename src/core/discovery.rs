@@ -80,6 +80,12 @@ pub struct ImageDetails {
 /// These values describe preallocated extents, not guaranteed reclaimable bytes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SpaceAnalysis {
+    pub data_bytes: u64,
+    pub data_extents: u64,
+    pub zero_bytes: u64,
+    pub zero_extents: u64,
+    pub backing_chain_bytes: u64,
+    pub backing_chain_extents: u64,
     pub preallocated_bytes: u64,
     pub preallocated_extents: u64,
 }
@@ -440,6 +446,27 @@ mod tests {
 
         let analysis = super::parse_space_map(&map).expect("parse allocation map");
         assert_eq!(analysis.preallocated_bytes, 4096);
+        assert_eq!(analysis.preallocated_extents, 1);
+    }
+
+    #[test]
+    fn classifies_data_zero_and_backing_chain_extents() {
+        let map = serde_json::json!([
+            {"start": 0, "length": 4096, "data": true, "zero": false, "depth": 0, "offset": 8192},
+            {"start": 4096, "length": 8192, "data": false, "zero": true, "depth": 0},
+            {"start": 12288, "length": 2048, "data": true, "zero": false, "depth": 1, "offset": 16384},
+            {"start": 14336, "length": 1024, "data": false, "zero": true, "depth": 1, "offset": 18432},
+            {"start": 15360, "data": true, "zero": false, "depth": 0}
+        ]);
+
+        let analysis = super::parse_space_map(&map).expect("parse allocation map");
+        assert_eq!(analysis.data_bytes, 6144);
+        assert_eq!(analysis.data_extents, 2);
+        assert_eq!(analysis.zero_bytes, 9216);
+        assert_eq!(analysis.zero_extents, 2);
+        assert_eq!(analysis.backing_chain_bytes, 3072);
+        assert_eq!(analysis.backing_chain_extents, 2);
+        assert_eq!(analysis.preallocated_bytes, 1024);
         assert_eq!(analysis.preallocated_extents, 1);
     }
 
