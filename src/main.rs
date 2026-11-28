@@ -632,6 +632,9 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
             parts.push(snapshot_details);
         }
     }
+    for anomaly in &details.snapshot_anomalies {
+        parts.push(format!("WARNING: {anomaly}"));
+    }
 
     if let Some(analysis) = &details.space_analysis {
         parts.push(format!(
