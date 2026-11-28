@@ -183,7 +183,9 @@ pub fn estimate_current_format_compression(
     }
 
     let mut sampled_data = Vec::with_capacity(
-        offsets.len().saturating_mul(COMPRESSION_SAMPLE_SIZE as usize),
+        offsets
+            .len()
+            .saturating_mul(COMPRESSION_SAMPLE_SIZE as usize),
     );
     let zstd_available = format == ImageFormat::Qcow2
         && details
@@ -199,8 +201,7 @@ pub fn estimate_current_format_compression(
 
     let sampled_bytes = sampled_data.len() as u64;
     let deflate_compressed =
-        compress_sample_with_program("gzip", &["-n", "-c"], &sampled_data)?
-            .min(sampled_bytes);
+        compress_sample_with_program("gzip", &["-n", "-c"], &sampled_data)?.min(sampled_bytes);
     let zstd_compressed = if zstd_available {
         match compress_sample_with_program("zstd", &["-q", "-c"], &sampled_data) {
             Ok(size) => Some(size.min(sampled_bytes)),
@@ -290,10 +291,7 @@ fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
         .collect()
 }
 
-fn qemu_dd_read_parameters(
-    offset: u64,
-    sample_size: u64,
-) -> Result<(u64, u64, u64, u64), String> {
+fn qemu_dd_read_parameters(offset: u64, sample_size: u64) -> Result<(u64, u64, u64, u64), String> {
     let skip_blocks = offset / QEMU_DD_BLOCK_SIZE;
     let leading_bytes = offset % QEMU_DD_BLOCK_SIZE;
     let bytes_to_read = leading_bytes
