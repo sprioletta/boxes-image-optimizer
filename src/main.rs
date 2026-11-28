@@ -346,6 +346,14 @@ fn make_images_page() -> ImagesPage {
     toolbar.append(&scan_button);
     toolbar.append(&images_count);
 
+    let search_entry = gtk::SearchEntry::builder()
+        .placeholder_text("Search by name, path or format")
+        .hexpand(true)
+        .build();
+    search_entry.set_tooltip_text(Some(
+        "Filter the inventory by image filename, location or detected format",
+    ));
+
     let status_label = gtk::Label::builder()
         .label("No scan performed. Select Analyze images to begin.")
         .halign(gtk::Align::Start)
@@ -366,6 +374,22 @@ fn make_images_page() -> ImagesPage {
             )
             .build(),
     ));
+
+    let filter_entry = search_entry.clone();
+    results_list.set_filter_func(Some(move |row| {
+        let query = filter_entry.text().to_string().to_lowercase();
+        if query.is_empty() {
+            return true;
+        }
+
+        row.tooltip_text()
+            .map(|text| text.to_string().to_lowercase().contains(&query))
+            .unwrap_or(false)
+    }));
+    search_entry.connect_search_changed({
+        let results_list = results_list.clone();
+        move |_| results_list.invalidate_filter()
+    });
 
     let list_scrolled = gtk::ScrolledWindow::builder()
         .min_content_width(300)
@@ -424,6 +448,7 @@ fn make_images_page() -> ImagesPage {
     content.append(&heading);
     content.append(&description);
     content.append(&toolbar);
+    content.append(&search_entry);
     content.append(&status_label);
     content.append(&split_view);
 
@@ -638,6 +663,11 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
             row_content.append(&metadata);
 
             let row = gtk::ListBoxRow::new();
+            row.set_tooltip_text(Some(&format!(
+                "{} {}",
+                candidate.path.display(),
+                candidate.format.as_str()
+            )));
             row.set_child(Some(&row_content));
             view.results_list.append(&row);
         }
