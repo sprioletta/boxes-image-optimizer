@@ -84,6 +84,8 @@ pub struct SpaceAnalysis {
     pub data_extents: u64,
     pub zero_bytes: u64,
     pub zero_extents: u64,
+    pub unallocated_bytes: u64,
+    pub unallocated_extents: u64,
     pub backing_chain_bytes: u64,
     pub backing_chain_extents: u64,
     pub preallocated_bytes: u64,
@@ -214,6 +216,18 @@ fn parse_space_map(map: &serde_json::Value) -> Result<SpaceAnalysis, String> {
         if is_zero == Some(true) {
             analysis.zero_bytes = analysis.zero_bytes.saturating_add(length);
             analysis.zero_extents = analysis.zero_extents.saturating_add(1);
+        }
+
+        // Count only explicit top-level holes: QEMU reports no data, does not
+        // know the range to be zero, no backing-chain depth, and no host offset.
+        // Missing map fields are deliberately not interpreted as unallocated.
+        if is_data == Some(false)
+            && is_zero == Some(false)
+            && depth == Some(0)
+            && offset.is_none()
+        {
+            analysis.unallocated_bytes = analysis.unallocated_bytes.saturating_add(length);
+            analysis.unallocated_extents = analysis.unallocated_extents.saturating_add(1);
         }
 
         if depth.is_some_and(|value| value > 0) {
@@ -472,7 +486,8 @@ mod tests {
             {"start": 4096, "length": 8192, "data": false, "zero": true, "depth": 0},
             {"start": 12288, "length": 2048, "data": true, "zero": false, "depth": 1, "offset": 16384},
             {"start": 14336, "length": 1024, "data": false, "zero": true, "depth": 1, "offset": 18432},
-            {"start": 15360, "data": true, "zero": false, "depth": 0}
+            {"start": 15360, "length": 4096, "data": false, "zero": false, "depth": 0},
+            {"start": 19456, "data": true, "zero": false, "depth": 0}
         ]);
 
         let analysis = super::parse_space_map(&map).expect("parse allocation map");
@@ -480,6 +495,8 @@ mod tests {
         assert_eq!(analysis.data_extents, 2);
         assert_eq!(analysis.zero_bytes, 9216);
         assert_eq!(analysis.zero_extents, 2);
+        assert_eq!(analysis.unallocated_bytes, 4096);
+        assert_eq!(analysis.unallocated_extents, 1);
         assert_eq!(analysis.backing_chain_bytes, 3072);
         assert_eq!(analysis.backing_chain_extents, 2);
         assert_eq!(analysis.preallocated_bytes, 1024);
