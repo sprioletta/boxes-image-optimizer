@@ -872,6 +872,9 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         details_panel.append(&metrics);
     }
 
+    // Keep the primary compression action visible at the top of the selected-image pane.
+    details_panel.append(&make_compression_estimator(candidate));
+
     let sections = [
         (
             "Image configuration",
@@ -1022,9 +1025,6 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             group.add(&row);
         }
         details_panel.append(&group);
-        if title == "Compression options" {
-            details_panel.append(&make_compression_estimator(candidate));
-        }
     }
 
     if !has_content && metrics.first_child().is_none() {
@@ -1218,12 +1218,21 @@ fn make_compression_result_card(
     let savings_label = gtk::Label::builder()
         .label(if estimate.estimated_savings_bytes > 0 {
             format!(
-                "≈ {} potential payload reduction",
+                "≈ {} estimated payload reduction",
                 format_size(estimate.estimated_savings_bytes)
             )
         } else {
             "No reduction observed in samples".to_owned()
         })
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["success", "caption"])
+        .build();
+    let remaining_label = gtk::Label::builder()
+        .label(format!(
+            "Estimated compressed payload: {}",
+            format_size(estimate.estimated_compressed_bytes)
+        ))
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label", "caption"])
@@ -1232,6 +1241,7 @@ fn make_compression_result_card(
     content.append(&title_label);
     content.append(&percentage);
     content.append(&savings_label);
+    content.append(&remaining_label);
 
     let frame = gtk::Frame::new(None);
     frame.add_css_class("card");
