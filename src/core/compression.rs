@@ -77,8 +77,8 @@ pub fn current_format_compression(
                 .vmdk
                 .as_ref()
                 .and_then(|vmdk| vmdk.create_type.as_deref());
-            let is_stream_optimized =
-                create_type.is_some_and(|value| value.eq_ignore_ascii_case("streamOptimized"));
+            let is_stream_optimized = create_type
+                .is_some_and(|value| value.eq_ignore_ascii_case("streamOptimized"));
             vec![CompressionMethod {
                 name: "Deflate (streamOptimized)",
                 support: if is_stream_optimized {
@@ -153,12 +153,7 @@ mod tests {
 
     #[test]
     fn identifies_formats_without_native_compression() {
-        for format in [
-            ImageFormat::Raw,
-            ImageFormat::Vdi,
-            ImageFormat::Vhd,
-            ImageFormat::Vhdx,
-        ] {
+        for format in [ImageFormat::Raw, ImageFormat::Vdi, ImageFormat::Vhd, ImageFormat::Vhdx] {
             assert_eq!(
                 current_format_compression(format, &ImageDetails::default())[0].support,
                 SupportLevel::Unsupported
