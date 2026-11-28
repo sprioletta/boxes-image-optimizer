@@ -594,6 +594,20 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
         }
     }
 
+    if let Some(snapshots) = &details.snapshots {
+        parts.push(format!("Internal snapshots: {}", snapshots.len()));
+        for snapshot in snapshots {
+            let mut snapshot_details = format!("Snapshot {} — {}", snapshot.id, snapshot.name);
+            if let Some(size) = snapshot.vm_state_size {
+                snapshot_details.push_str(&format!(" · VM state: {}", format_size(size)));
+            }
+            if let Some(timestamp) = snapshot.date_sec {
+                snapshot_details.push_str(&format!(" · UTC epoch: {timestamp}"));
+            }
+            parts.push(snapshot_details);
+        }
+    }
+
     if let Some(analysis) = &details.space_analysis {
         parts.push(format!(
             "Data extents: {} across {} extent(s)",
