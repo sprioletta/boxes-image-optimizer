@@ -3,7 +3,7 @@
 //! Files are inspected with `qemu-img info`. No image is opened for writing,
 //! modified, locked, or converted by this module.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -133,6 +133,16 @@ pub struct ImageConsistencyCheck {
     pub check_errors: Option<u64>,
     pub corruptions: Option<u64>,
     pub leaks: Option<u64>,
+    /// Grouped diagnostic messages emitted on qemu-img check's standard error.
+    pub diagnostics: Vec<ConsistencyDiagnostic>,
+}
+
+/// A grouped QEMU consistency-check diagnostic.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConsistencyDiagnostic {
+    pub category: String,
+    pub count: u64,
+    pub example: String,
 }
 
 /// Metadata for an internal QCOW2 snapshot reported by QEMU.
@@ -504,7 +514,9 @@ fn inspect_consistency(path: &Path) -> Result<ImageConsistencyCheck, String> {
 
     let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)
         .map_err(|error| format!("qemu-img check returned invalid JSON: {error}"))?;
-    parse_consistency_check(&metadata, exit_code)
+    let mut check = parse_consistency_check(&metadata, exit_code)?;
+    check.diagnostics = parse_consistency_diagnostics(&String::from_utf8_lossy(&output.stderr));
+    Ok(check)
 }
 
 fn parse_consistency_check(
@@ -526,7 +538,32 @@ fn parse_consistency_check(
         check_errors: number("check-errors"),
         corruptions: number("corruptions"),
         leaks: number("leaks"),
+        diagnostics: Vec::new(),
     })
+}
+
+fn parse_consistency_diagnostics(stderr: &str) -> Vec<ConsistencyDiagnostic> {
+    let mut grouped: HashMap<String, ConsistencyDiagnostic> = HashMap::new();
+    for line in stderr.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if !line.starts_with("ERROR") && !line.starts_with("WARNING") {
+            continue;
+        }
+        let category = line
+            .split_once(':')
+            .map(|(category, _)| category.trim())
+            .unwrap_or(line);
+        let diagnostic = grouped.entry(category.to_owned()).or_insert_with(|| {
+            ConsistencyDiagnostic {
+                category: category.to_owned(),
+                count: 0,
+                example: line.to_owned(),
+            }
+        });
+        diagnostic.count = diagnostic.count.saturating_add(1);
+    }
+    let mut diagnostics: Vec<_> = grouped.into_values().collect();
+    diagnostics.sort_by(|left, right| right.count.cmp(&left.count).then_with(|| left.category.cmp(&right.category)));
+    diagnostics
 }
 
 fn inspect_space_map(path: &Path) -> Result<SpaceAnalysis, String> {
