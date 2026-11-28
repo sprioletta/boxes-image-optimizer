@@ -58,9 +58,9 @@ These are QEMU format capabilities, not a prediction that the current image cont
 
 For formats with confirmed native compression support, the Images detail pane offers an explicit **Estimate compression** action.
 
-- Reads the QEMU allocation map and selects up to 16 evenly distributed 64 KiB samples from guest-visible data extents (\`data=true\`, \`zero!=true\`).
-- Reads each sample through \`qemu-img dd\` into a private temporary directory (mode 0700), then removes that directory immediately after reading the sample, including on error.
-- Measures DEFLATE using the system \`gzip\` utility as a proxy for QEMU's zlib/deflate stream, and measures Zstandard when the format/compatibility level permits it and the \`zstd\` utility is installed.
+- Reads the QEMU allocation map and selects up to four evenly distributed 256 KiB samples from guest-visible data extents (\`data=true\`, \`zero!=true\`), keeping the total sample budget at 1 MiB.
+- Reads samples with \`qemu-img dd\` using 512-byte blocks rather than byte-sized I/O. Each sample is staged in a private temporary directory (mode 0700), then removed immediately after reading.
+- Concatenates the samples in memory and starts each compression utility only once. Measures DEFLATE using \`gzip\` as a proxy for QEMU's zlib/deflate stream, and Zstandard when the format/compatibility level permits it and \`zstd\` is installed.
 - Extrapolates the sampled reduction across the data bytes reported by the allocation map. The result is a compressibility estimate for guest-data payload only; it excludes image metadata, filesystem allocation effects, sparse holes, and any other conversion overhead.
 - It is not a predicted final image size, guaranteed host-space savings, or proof that conversion will produce the same result. Sampling may miss unusual data regions, and the image can change if another process writes to it during inspection.
 - The estimator never modifies the source image and does not run \`qemu-img convert\` or create a target image. It briefly writes only the sampled guest-data block to a private temporary file, which is automatically removed after use.
