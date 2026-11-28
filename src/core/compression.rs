@@ -104,7 +104,6 @@ pub fn current_format_compression(
     }
 }
 
-
 /// A sampled compression result for one algorithm.
 #[derive(Debug, Clone)]
 pub struct AlgorithmEstimate {
@@ -179,9 +178,7 @@ pub fn estimate_current_format_compression(
         .fold(0_u64, u64::saturating_add);
     let offsets = select_compression_sample_offsets(&extents);
     if offsets.is_empty() {
-        return Err(
-            "Not enough contiguous allocated guest data for a 64 KiB sample.".to_owned(),
-        );
+        return Err("Not enough contiguous allocated guest data for a 64 KiB sample.".to_owned());
     }
 
     let mut deflate_compressed = 0_u64;
@@ -221,9 +218,8 @@ pub fn estimate_current_format_compression(
         deflate_compressed,
         data_bytes,
     );
-    let zstd = zstd_available.then(|| {
-        build_algorithm_estimate("Zstandard", sampled_bytes, zstd_compressed, data_bytes)
-    });
+    let zstd = zstd_available
+        .then(|| build_algorithm_estimate("Zstandard", sampled_bytes, zstd_compressed, data_bytes));
 
     Ok(CompressionEstimate {
         data_bytes,
@@ -280,14 +276,13 @@ fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
             let global_index = if sample_count == 1 {
                 total_windows / 2
             } else {
-                ((sample_index as u128 * (total_windows - 1) as u128)
-                    / (sample_count - 1) as u128) as u64
+                ((sample_index as u128 * (total_windows - 1) as u128) / (sample_count - 1) as u128)
+                    as u64
             };
             windows.iter().find_map(|(extent, count, start)| {
                 let end = start.saturating_add(*count);
-                (global_index >= *start && global_index < end).then(|| {
-                    extent.start + (global_index - start) * COMPRESSION_SAMPLE_SIZE
-                })
+                (global_index >= *start && global_index < end)
+                    .then(|| extent.start + (global_index - start) * COMPRESSION_SAMPLE_SIZE)
             })
         })
         .collect()
