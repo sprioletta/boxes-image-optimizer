@@ -785,11 +785,11 @@ fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
     badge.set_child(Some(&label));
     badge.add_css_class("pill");
     badge.add_css_class(style_class);
-    badge.set_height_request(24);
-    badge.set_margin_top(1);
-    badge.set_margin_bottom(1);
-    badge.set_margin_start(3);
-    badge.set_margin_end(3);
+    badge.set_height_request(19);
+    badge.set_margin_top(0);
+    badge.set_margin_bottom(0);
+    badge.set_margin_start(2);
+    badge.set_margin_end(2);
     badge.set_can_target(false);
     badge.set_focusable(false);
     badge
