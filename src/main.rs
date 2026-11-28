@@ -672,17 +672,43 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
             row_content.append(&metadata);
 
             let row = gtk::ListBoxRow::new();
-            row.set_tooltip_text(Some(&format!(
-                "{} {}",
-                candidate.path.display(),
-                candidate.format.as_str()
-            )));
+            let is_critical = image_health(candidate) == ImageHealth::Critical;
+            row.set_tooltip_text(Some(if is_critical {
+                format!(
+                    "{} {} — unavailable: QEMU reported image corruption",
+                    candidate.path.display(),
+                    candidate.format.as_str()
+                )
+            } else {
+                format!(
+                    "{} {}",
+                    candidate.path.display(),
+                    candidate.format.as_str()
+                )
+            }));
             row.set_child(Some(&row_content));
+
+            if is_critical {
+                row.set_selectable(false);
+                row.set_activatable(false);
+                row.set_opacity(0.45);
+            }
+
             view.results_list.append(&row);
         }
 
-        if let Some(first_row) = view.results_list.row_at_index(0) {
-            view.results_list.select_row(Some(&first_row));
+        let first_usable_row = view
+            .candidates
+            .borrow()
+            .iter()
+            .enumerate()
+            .find(|(_, candidate)| image_health(candidate) != ImageHealth::Critical)
+            .and_then(|(index, _)| view.results_list.row_at_index(index as i32));
+
+        if let Some(row) = first_usable_row {
+            view.results_list.select_row(Some(&row));
+        } else {
+            reset_details_panel(view.details_panel);
         }
     }
 
