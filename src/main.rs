@@ -779,7 +779,7 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Button {
 fn install_compact_tag_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
-        "button.compact-tag.pill { font-size: 0.8em; padding: 0.12em 0.45em; min-height: 0; min-width: 0; }\\
+        "button.compact-tag.pill { font-size: 0.8em; padding: 0.12em 0.45em; min-height: 0; min-width: 0; }\
          button.compact-tag label { padding: 0; margin: 0; }",
     );
 
