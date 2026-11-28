@@ -839,8 +839,8 @@ mod tests {
             "corruptions": 0_u64,
             "leaks": 0_u64
         });
-        let check = super::parse_consistency_check(&metadata, 0)
-            .expect("parse consistent image check");
+        let check =
+            super::parse_consistency_check(&metadata, 0).expect("parse consistent image check");
         assert_eq!(check.exit_code, 0);
         assert_eq!(check.total_clusters, Some(256));
         assert_eq!(check.allocated_clusters, Some(128));
@@ -848,8 +848,8 @@ mod tests {
         assert_eq!(check.corruptions, Some(0));
         assert_eq!(check.leaks, Some(0));
 
-        let corrupt = super::parse_consistency_check(&metadata, 2)
-            .expect("parse corrupt image check");
+        let corrupt =
+            super::parse_consistency_check(&metadata, 2).expect("parse corrupt image check");
         assert_eq!(corrupt.exit_code, 2);
     }
 
