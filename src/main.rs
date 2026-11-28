@@ -615,6 +615,9 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
     } else if let Some(issue) = &details.backing_chain_issue {
         parts.push(format!("Backing-chain inspection unavailable: {issue}"));
     }
+    for anomaly in &details.backing_chain_anomalies {
+        parts.push(format!("WARNING: {anomaly}"));
+    }
 
     if let Some(snapshots) = &details.snapshots {
         parts.push(format!("Internal snapshots: {}", snapshots.len()));
