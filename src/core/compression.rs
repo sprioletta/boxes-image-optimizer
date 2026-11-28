@@ -292,10 +292,16 @@ fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, Str
     let temporary_directory = TemporarySampleDirectory::create()?;
     let sample_path = temporary_directory.0.join("sample.bin");
 
+    // qemu-img dd applies count to the input length before subtracting skip.
+    // Include the skipped prefix so the output contains the requested sample.
+    let count = offset
+        .checked_add(COMPRESSION_SAMPLE_SIZE)
+        .ok_or_else(|| "Guest-data sample offset overflowed.".to_owned())?;
+
     let output = Command::new("qemu-img")
         .arg("dd")
         .arg("bs=1")
-        .arg(format!("count={COMPRESSION_SAMPLE_SIZE}"))
+        .arg(format!("count={count}"))
         .arg(format!("skip={offset}"))
         .arg(format!("if={}", path.display()))
         .arg(format!("of={}", sample_path.display()))
@@ -312,7 +318,9 @@ fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, Str
         .map_err(|error| format!("Could not read temporary guest-data sample: {error}"))?;
     if sample.len() as u64 != COMPRESSION_SAMPLE_SIZE {
         return Err(format!(
-            "qemu-img dd returned an incomplete sample at byte {offset}."
+            "qemu-img dd returned an incomplete sample at byte {offset} ({} of {} bytes).",
+            sample.len(),
+            COMPRESSION_SAMPLE_SIZE
         ));
     }
     Ok(sample)
