@@ -290,36 +290,21 @@ fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
         .collect()
 }
 
-fn qemu_dd_read_parameters(offset: u64, sample_size: u64) -> Result<(u64, u64, u64, u64), String> {
-    let skip_blocks = offset / QEMU_DD_BLOCK_SIZE;
-    let leading_bytes = offset % QEMU_DD_BLOCK_SIZE;
-    let bytes_to_read = leading_bytes
-        .checked_add(sample_size)
-        .ok_or_else(|| "Guest-data sample size overflowed.".to_owned())?;
-    let read_blocks = bytes_to_read.div_ceil(QEMU_DD_BLOCK_SIZE);
-    let count = read_blocks;
-    let read_size = read_blocks
-        .checked_mul(QEMU_DD_BLOCK_SIZE)
-        .ok_or_else(|| "Guest-data sample read size overflowed.".to_owned())?;
-
-    Ok((skip_blocks, count, leading_bytes, read_size))
-}
-
 fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, String> {
-    let temporary_directory = TemporarySampleDirectory::create()?;
-    let sample_path = temporary_directory.0.join("sample.bin");
-    let (skip_blocks, count, leading_bytes, read_size) =
-        qemu_dd_read_parameters(offset, COMPRESSION_SAMPLE_SIZE)?;
-
-    let output = Command::new("qemu-img")
-        .arg("dd")
-        .arg(format!("bs={QEMU_DD_BLOCK_SIZE}"))
-        .arg(format!("count={count}"))
-        .arg(format!("skip={skip_blocks}"))
-        .arg(format!("if={}", path.display()))
-        .arg(format!("of={}", sample_path.display()))
+    let command = format!("read -v {offset} {COMPRESSION_SAMPLE_SIZE}");
+    let output = Command::new("qemu-io")
+        .arg("-c")
+        .arg(&command)
+        .arg(path)
         .output()
-        .map_err(|error| format!("Could not start qemu-img dd: {error}"))?;
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                "Required QEMU utility not found: qemu-io".to_owned()
+            } else {
+                format!("Could not start qemu-io: {error}")
+            }
+        })?;
+
     if !output.status.success() {
         return Err(format!(
             "Could not read guest-data sample at byte {offset}: {}",
@@ -327,58 +312,54 @@ fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, Str
         ));
     }
 
-    let sample = std::fs::read(&sample_path)
-        .map_err(|error| format!("Could not read temporary guest-data sample: {error}"))?;
-    if sample.len() as u64 != read_size {
+    let sample = parse_qemu_io_hexdump(&output.stdout)?;
+    if sample.len() != COMPRESSION_SAMPLE_SIZE as usize {
         return Err(format!(
-            "qemu-img dd returned an incomplete sample at byte {offset} ({} of {} bytes).",
+            "qemu-io returned an incomplete sample at byte {offset} ({} of {} bytes).",
             sample.len(),
-            read_size
+            COMPRESSION_SAMPLE_SIZE
         ));
     }
-
-    let start = leading_bytes as usize;
-    let end = start + COMPRESSION_SAMPLE_SIZE as usize;
-    Ok(sample[start..end].to_vec())
+    Ok(sample)
 }
 
-struct TemporarySampleDirectory(std::path::PathBuf);
+fn parse_qemu_io_hexdump(output: &[u8]) -> Result<Vec<u8>, String> {
+    let text = std::str::from_utf8(output)
+        .map_err(|_| "qemu-io returned non-UTF-8 hexdump output.".to_owned())?;
+    let mut bytes = Vec::new();
 
-impl TemporarySampleDirectory {
-    fn create() -> Result<Self, String> {
-        use std::os::unix::fs::DirBuilderExt;
-        use std::sync::atomic::{AtomicU64, Ordering};
+    for line in text.lines() {
+        let mut sections = line.splitn(3, ':');
+        let Some(_prefix) = sections.next() else {
+            continue;
+        };
+        let Some(_line_offset) = sections.next() else {
+            continue;
+        };
+        let Some(hex_columns) = sections.next() else {
+            continue;
+        };
 
-        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let base = std::env::temp_dir();
-
-        for _ in 0..32 {
-            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            let path = base.join(format!(
-                "boxes-image-optimizer-sample-{}-{id}",
-                std::process::id()
-            ));
-            let mut builder = std::fs::DirBuilder::new();
-            builder.mode(0o700);
-            match builder.create(&path) {
-                Ok(()) => return Ok(Self(path)),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => {
-                    return Err(format!(
-                        "Could not create private sample directory: {error}"
-                    ));
-                }
+        for token in hex_columns.split_whitespace() {
+            if bytes.len() % 16 == 0 && token.len() != 2 {
+                break;
+            }
+            if token.len() != 2 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                break;
+            }
+            let value = u8::from_str_radix(token, 16)
+                .map_err(|_| "Could not parse qemu-io hexdump output.".to_owned())?;
+            bytes.push(value);
+            if bytes.len() % 16 == 0 {
+                break;
             }
         }
-
-        Err("Could not allocate a unique temporary sample directory.".to_owned())
     }
-}
 
-impl Drop for TemporarySampleDirectory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+    if bytes.is_empty() {
+        return Err("qemu-io did not return any readable sample data.".to_owned());
     }
+    Ok(bytes)
 }
 
 fn compress_sample_with_program(
@@ -529,22 +510,10 @@ mod tests {
     }
 
     #[test]
-    fn qemu_dd_uses_sector_sized_reads_and_preserves_unaligned_offsets() {
-        let (skip, count, leading, read_size) =
-            super::qemu_dd_read_parameters(2_832_662_528, super::COMPRESSION_SAMPLE_SIZE)
-                .expect("valid qemu dd parameters");
-        assert_eq!(skip, 5_532_544);
-        assert_eq!(count, 512);
-        assert_eq!(leading, 0);
-        assert_eq!(read_size, super::COMPRESSION_SAMPLE_SIZE);
-
-        let (skip, count, leading, read_size) =
-            super::qemu_dd_read_parameters(513, super::COMPRESSION_SAMPLE_SIZE)
-                .expect("valid unaligned qemu dd parameters");
-        assert_eq!(skip, 1);
-        assert_eq!(count, 513);
-        assert_eq!(leading, 1);
-        assert_eq!(read_size, 513 * super::QEMU_DD_BLOCK_SIZE);
+    fn parses_qemu_io_hexdump_bytes() {
+        let output = b"0000000000000000: 0000: 00 01 02 03  04 05 06 07  08 09 0a 0b  0c 0d 0e 0f ................\n0000000000000000: 0010: 10 11 12 13  14 15 16 17  18 19 1a 1b  1c 1d 1e 1f ................\n";
+        let bytes = super::parse_qemu_io_hexdump(output).expect("valid qemu-io hexdump");
+        assert_eq!(bytes, (0_u8..32).collect::<Vec<_>>());
     }
 
     #[test]
