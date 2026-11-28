@@ -594,6 +594,39 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
         }
     }
 
+    if let Some(check) = &details.consistency_check {
+        let status = match check.exit_code {
+            0 => "consistent",
+            2 => "CORRUPTED",
+            3 => "cluster leaks detected",
+            _ => "unknown status",
+        };
+        parts.push(format!("QCOW2 consistency check: {status} (qemu-img exit {})", check.exit_code));
+        if let Some(value) = check.total_clusters {
+            parts.push(format!("Checked clusters: {value}"));
+        }
+        if let Some(value) = check.allocated_clusters {
+            parts.push(format!("Allocated clusters: {value}"));
+        }
+        if let Some(value) = check.fragmented_clusters {
+            parts.push(format!("Fragmented clusters: {value}"));
+        }
+        if let Some(value) = check.compressed_clusters {
+            parts.push(format!("Compressed clusters: {value}"));
+        }
+        if let Some(value) = check.check_errors {
+            parts.push(format!("Check errors: {value}"));
+        }
+        if let Some(value) = check.corruptions {
+            parts.push(format!("Corruptions: {value}"));
+        }
+        if let Some(value) = check.leaks {
+            parts.push(format!("Cluster leaks: {value}"));
+        }
+    } else if let Some(issue) = &details.consistency_check_issue {
+        parts.push(format!("QCOW2 consistency check unavailable: {issue}"));
+    }
+
     if let Some(chain) = &details.backing_chain {
         parts.push(format!("Backing-chain layers: {}", chain.len()));
         for (index, layer) in chain.iter().enumerate() {
