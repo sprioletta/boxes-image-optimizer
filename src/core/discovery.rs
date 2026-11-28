@@ -209,7 +209,26 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>,
                 details.backing_chain_anomalies = analyze_backing_chain(&chain);
                 details.backing_chain = Some(chain);
             },
-            Err(message) => details.backing_chain_issue = Some(message),
+            Err(message) => {
+                details.backing_chain_issue = Some(message);
+                if let Some(backing_file) = &details.backing_file {
+                    let backing_path = PathBuf::from(backing_file);
+                    let resolved_backing = if backing_path.is_absolute() {
+                        backing_path
+                    } else {
+                        path.parent()
+                            .unwrap_or_else(|| Path::new("."))
+                            .join(backing_path)
+                    };
+                    if !resolved_backing.exists() {
+                        details.backing_chain_anomalies.push(format!(
+                            "Missing backing file referenced by {}: {}",
+                            path.display(),
+                            resolved_backing.display()
+                        ));
+                    }
+                }
+            }
         }
     }
     Ok(Some((format, details)))
