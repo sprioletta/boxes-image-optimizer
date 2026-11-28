@@ -844,7 +844,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     path_label.set_tooltip_text(Some("Full image path"));
     details_panel.append(&path_label);
 
-    let mut metrics = gtk::Box::builder()
+    let metrics = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
         .homogeneous(true)
