@@ -293,7 +293,7 @@ fn make_images_page() -> (
         .css_classes(["title-1"])
         .build();
     let description = gtk::Label::builder()
-        .label("Discover supported image files in the standard GNOME Boxes locations.")
+        .label("Identify virtual disk formats from file contents in the standard GNOME Boxes locations.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -370,7 +370,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         button.connect_clicked(move |_| {
             images_button.set_sensitive(false);
             dashboard_button.set_sensitive(false);
-            status_label.set_label("Scanning standard GNOME Boxes locations…");
+            status_label.set_label("Inspecting GNOME Boxes files with qemu-img… ");
 
             while let Some(child) = results_list.first_child() {
                 results_list.remove(&child);
@@ -472,13 +472,13 @@ fn update_discovery_view(
     }
 
     status_label.set_label(&format!(
-        "Scan complete: {image_count} image candidate(s), {} filesystem issue(s). Total file size: {}. No files were changed.",
+        "Inspection complete: {image_count} image(s) identified, {} issue(s). Total file size: {}. No files were changed.",
         report.issues.len(),
         format_size(total_bytes)
     ));
 
     if report.candidates.is_empty() {
-        append_result_message(results_list, "No supported image files were found.");
+        append_result_message(results_list, "No supported virtual disk images were identified. Files with unknown formats and ambiguous RAW files are skipped.");
     } else {
         for candidate in report.candidates {
             let row_content = gtk::Box::builder()
