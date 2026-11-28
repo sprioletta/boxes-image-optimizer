@@ -1,5 +1,7 @@
 use adw::prelude::*;
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use boxes_image_optimizer::core::discovery::{DEFAULT_MAX_DEPTH, DiscoveryReport, discover_images};
 
@@ -19,6 +21,12 @@ struct DiscoveryUi {
     dashboard_count: gtk::Label,
     dashboard_storage: gtk::Label,
     images_count: gtk::Label,
+    custom_roots: Rc<RefCell<Vec<PathBuf>>>,
+    location_entry: gtk::Entry,
+    locations_label: gtk::Label,
+    locations_status: gtk::Label,
+    add_location_button: gtk::Button,
+    remove_location_button: gtk::Button,
 }
 
 fn build_ui(application: &adw::Application) {
@@ -56,7 +64,18 @@ fn build_ui(application: &adw::Application) {
         make_dashboard_page(&dashboard_scan_button);
     stack.add_named(&dashboard, Some("dashboard"));
 
-    let (images, scan_button, status_label, results_list, images_count) = make_images_page();
+    let (
+        images,
+        scan_button,
+        status_label,
+        results_list,
+        images_count,
+        location_entry,
+        locations_label,
+        locations_status,
+        add_location_button,
+        remove_location_button,
+    ) = make_images_page();
     stack.add_named(&images, Some("images"));
 
     let pages = [
@@ -142,6 +161,12 @@ fn build_ui(application: &adw::Application) {
         dashboard_count,
         dashboard_storage,
         images_count,
+        custom_roots: Rc::new(RefCell::new(load_custom_discovery_roots())),
+        location_entry,
+        locations_label,
+        locations_status,
+        add_location_button,
+        remove_location_button,
     };
     connect_discovery(&discovery_ui);
 
@@ -277,6 +302,11 @@ fn make_images_page() -> (
     gtk::Label,
     gtk::ListBox,
     gtk::Label,
+    gtk::Entry,
+    gtk::Label,
+    gtk::Label,
+    gtk::Button,
+    gtk::Button,
 ) {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -321,6 +351,44 @@ fn make_images_page() -> (
         .css_classes(["dim-label"])
         .build();
 
+    let locations_heading = gtk::Label::builder()
+        .label("Additional scan folders")
+        .halign(gtk::Align::Start)
+        .css_classes(["heading"])
+        .build();
+    let locations_description = gtk::Label::builder()
+        .label("Optionally include other folders containing virtual disk images. Default GNOME Boxes folders remain included.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .build();
+    let location_entry = gtk::Entry::builder()
+        .placeholder_text("/path/to/virtual-machines")
+        .hexpand(true)
+        .build();
+    let add_location_button = gtk::Button::with_label("Add folder");
+    let remove_location_button = gtk::Button::with_label("Remove typed folder");
+    let location_controls = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+    location_controls.append(&location_entry);
+    location_controls.append(&add_location_button);
+    location_controls.append(&remove_location_button);
+    let locations_label = gtk::Label::builder()
+        .label("Loading custom folders…")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .selectable(true)
+        .css_classes(["dim-label"])
+        .build();
+    let locations_status = gtk::Label::builder()
+        .label("")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .build();
+
     let results_list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
@@ -334,6 +402,11 @@ fn make_images_page() -> (
     content.append(&description);
     content.append(&toolbar);
     content.append(&status_label);
+    content.append(&locations_heading);
+    content.append(&locations_description);
+    content.append(&location_controls);
+    content.append(&locations_label);
+    content.append(&locations_status);
     content.append(&scrolled);
 
     (
@@ -342,10 +415,88 @@ fn make_images_page() -> (
         status_label,
         results_list,
         images_count,
+        location_entry,
+        locations_label,
+        locations_status,
+        add_location_button,
+        remove_location_button,
     )
 }
 
 fn connect_discovery(ui: &DiscoveryUi) {
+    refresh_custom_locations_label(&ui.custom_roots.borrow(), &ui.locations_label);
+
+    {
+        let roots = Rc::clone(&ui.custom_roots);
+        let entry = ui.location_entry.clone();
+        let label = ui.locations_label.clone();
+        let status = ui.locations_status.clone();
+        ui.add_location_button.connect_clicked(move |_| {
+            let raw_path = entry.text().trim().to_string();
+            if raw_path.is_empty() {
+                status.set_label("Enter a folder path first.");
+                return;
+            }
+            let path = PathBuf::from(&raw_path);
+            if !path.is_dir() {
+                status.set_label("The folder does not exist or is not accessible.");
+                return;
+            }
+            let path = path.canonicalize().unwrap_or(path);
+            let mut configured = roots.borrow_mut();
+            if configured.contains(&path) {
+                status.set_label("This folder is already in the custom scan list.");
+                return;
+            }
+            configured.push(path);
+            configured.sort();
+            match save_custom_discovery_roots(&configured) {
+                Ok(()) => {
+                    refresh_custom_locations_label(&configured, &label);
+                    status.set_label("Custom folder added and saved.");
+                    entry.set_text("");
+                }
+                Err(error) => {
+                    configured.pop();
+                    status.set_label(&format!("Could not save custom folders: {error}"));
+                }
+            }
+        });
+    }
+
+    {
+        let roots = Rc::clone(&ui.custom_roots);
+        let entry = ui.location_entry.clone();
+        let label = ui.locations_label.clone();
+        let status = ui.locations_status.clone();
+        ui.remove_location_button.connect_clicked(move |_| {
+            let raw_path = entry.text().trim().to_string();
+            if raw_path.is_empty() {
+                status.set_label("Enter the exact folder path to remove.");
+                return;
+            }
+            let requested = PathBuf::from(&raw_path);
+            let requested = requested.canonicalize().unwrap_or(requested);
+            let mut configured = roots.borrow_mut();
+            let old_len = configured.len();
+            configured.retain(|path| path != &requested);
+            if configured.len() == old_len {
+                status.set_label("That folder is not in the custom scan list.");
+                return;
+            }
+            match save_custom_discovery_roots(&configured) {
+                Ok(()) => {
+                    refresh_custom_locations_label(&configured, &label);
+                    status.set_label("Custom folder removed.");
+                    entry.set_text("");
+                }
+                Err(error) => {
+                    status.set_label(&format!("Could not save custom folders: {error}"));
+                }
+            }
+        });
+    }
+
     let scan_ui = (
         ui.scan_button.clone(),
         ui.dashboard_scan_button.clone(),
@@ -356,6 +507,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.images_count.clone(),
     );
 
+    let custom_roots = Rc::clone(&ui.custom_roots);
     for button in [&ui.scan_button, &ui.dashboard_scan_button] {
         let (
             images_button,
@@ -367,6 +519,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             images_count,
         ) = scan_ui.clone();
 
+        let custom_roots = Rc::clone(&custom_roots);
         button.connect_clicked(move |_| {
             images_button.set_sensitive(false);
             dashboard_button.set_sensitive(false);
@@ -376,7 +529,10 @@ fn connect_discovery(ui: &DiscoveryUi) {
                 results_list.remove(&child);
             }
 
-            let roots = default_discovery_roots();
+            let mut roots = default_discovery_roots();
+            roots.extend(custom_roots.borrow().iter().cloned());
+            roots.sort();
+            roots.dedup();
             let no_roots = roots.is_empty();
 
             // Clone GTK handles for this invocation. The clicked signal is an
@@ -425,19 +581,83 @@ fn connect_discovery(ui: &DiscoveryUi) {
 }
 
 fn default_discovery_roots() -> Vec<PathBuf> {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-        return Vec::new();
-    };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|path| path.join(".local/share")));
 
-    let candidates = [
-        home.join(".local/share/gnome-boxes/images"),
-        home.join(".var/app/org.gnome.Boxes/data/gnome-boxes/images"),
-    ];
+    let mut candidates = Vec::new();
+    if let Some(data_home) = data_home {
+        candidates.push(data_home.join("gnome-boxes/images"));
+    }
+    if let Some(home) = home {
+        candidates.push(home.join(".var/app/org.gnome.Boxes/data/gnome-boxes/images"));
+    }
 
     candidates
         .into_iter()
         .filter(|path| path.is_dir())
         .collect()
+}
+
+fn custom_locations_file() -> Option<PathBuf> {
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .map(|home| home.join(".config"))
+        })?;
+    Some(config_home.join("boxes-image-optimizer/locations.txt"))
+}
+
+fn load_custom_discovery_roots() -> Vec<PathBuf> {
+    let Some(file) = custom_locations_file() else {
+        return Vec::new();
+    };
+    let Ok(contents) = std::fs::read_to_string(file) else {
+        return Vec::new();
+    };
+
+    let mut roots: Vec<PathBuf> = contents
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+fn save_custom_discovery_roots(roots: &[PathBuf]) -> std::io::Result<()> {
+    let Some(file) = custom_locations_file() else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "neither XDG_CONFIG_HOME nor HOME is set",
+        ));
+    };
+    let parent = file.parent().expect("configuration file has a parent");
+    std::fs::create_dir_all(parent)?;
+    let contents = roots
+        .iter()
+        .map(|path| path.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(file, contents)
+}
+
+fn refresh_custom_locations_label(roots: &[PathBuf], label: &gtk::Label) {
+    if roots.is_empty() {
+        label.set_label("No custom folders configured.");
+    } else {
+        let text = roots
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        label.set_label(&text);
+    }
 }
 
 fn update_discovery_view(
