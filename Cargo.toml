@@ -7,6 +7,7 @@ description = "A native GNOME application for analyzing and safely optimizing vi
 license = "MIT"
 
 [dependencies]
+serde_json = "1"
 gtk = { package = "gtk4", version = "0.10" }
 adw = { package = "libadwaita", version = "0.8", features = ["v1_5"] }
 
