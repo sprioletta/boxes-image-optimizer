@@ -1,3 +1,5 @@
 //! Domain logic independent from the GTK user interface.
 
 pub mod discovery;
+
+pub mod compression;
