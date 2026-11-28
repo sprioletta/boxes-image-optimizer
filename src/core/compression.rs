@@ -289,13 +289,16 @@ fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
 }
 
 fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, String> {
+    let temporary_directory = TemporarySampleDirectory::create()?;
+    let sample_path = temporary_directory.0.join("sample.bin");
+
     let output = Command::new("qemu-img")
         .arg("dd")
         .arg("bs=1")
         .arg(format!("count={COMPRESSION_SAMPLE_SIZE}"))
         .arg(format!("skip={offset}"))
         .arg(format!("if={}", path.display()))
-        .arg("of=/dev/stdout")
+        .arg(format!("of={}", sample_path.display()))
         .output()
         .map_err(|error| format!("Could not start qemu-img dd: {error}"))?;
     if !output.status.success() {
@@ -304,12 +307,52 @@ fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, Str
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    if output.stdout.len() as u64 != COMPRESSION_SAMPLE_SIZE {
+
+    let sample = std::fs::read(&sample_path)
+        .map_err(|error| format!("Could not read temporary guest-data sample: {error}"))?;
+    if sample.len() as u64 != COMPRESSION_SAMPLE_SIZE {
         return Err(format!(
             "qemu-img dd returned an incomplete sample at byte {offset}."
         ));
     }
-    Ok(output.stdout)
+    Ok(sample)
+}
+
+struct TemporarySampleDirectory(std::path::PathBuf);
+
+impl TemporarySampleDirectory {
+    fn create() -> Result<Self, String> {
+        use std::os::unix::fs::DirBuilderExt;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let base = std::env::temp_dir();
+
+        for _ in 0..32 {
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            let path = base.join(format!(
+                "boxes-image-optimizer-sample-{}-{id}",
+                std::process::id()
+            ));
+            let mut builder = std::fs::DirBuilder::new();
+            builder.mode(0o700);
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(format!("Could not create private sample directory: {error}"));
+                }
+            }
+        }
+
+        Err("Could not allocate a unique temporary sample directory.".to_owned())
+    }
+}
+
+impl Drop for TemporarySampleDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn compress_sample_with_program(
