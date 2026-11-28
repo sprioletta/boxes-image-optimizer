@@ -4,7 +4,7 @@
 2. Treat image paths, metadata, and command output as untrusted input.
 3. QEMU inspection uses `qemu-img info --output=json` and, for QCOW2, `qemu-img map --output=json` to read metadata and allocation state; neither command converts or writes to images.
 4. Optional QEMU metadata and allocation-map fields may be absent or format-specific. Never treat missing fields as zero or as proof of a healthy image.
-5. The allocation-map indicator counts extents with `data=false` and a reported file offset. It is a review signal only, not a reclaimable-space or savings estimate.
+5. Allocation-map classifications use QEMU's documented `data`, `zero`, and `depth` fields. They describe guest-visible extents and backing-chain resolution, not host filesystem allocation. The preallocated indicator counts `data=false` extents with a reported file offset; it is a review signal only, not a reclaimable-space or savings estimate.
 6. Read-only queries can still observe inconsistent state if another process modifies an image during inspection. VM activity detection remains a prerequisite for any future modification workflow.
 7. Discovery inspects regular files regardless of filename extension and does not follow symbolic links.
 8. Raw images have no reliable identifying signature; extensionless files reported as raw are not automatically classified as disk images.
