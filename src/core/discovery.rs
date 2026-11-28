@@ -1,12 +1,13 @@
-//! Read-only discovery of virtual disk image files.
+//! Read-only discovery and format inspection of virtual disk image files.
 //!
-//! This module only enumerates regular files by extension. It does not open,
-//! parse, lock, modify, or execute anything against a disk image.
+//! Files are inspected with `qemu-img info`. No image is opened for writing,
+//! modified, locked, or converted by this module.
 
 use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// Maximum recursive depth used by the default discovery workflow.
 pub const DEFAULT_MAX_DEPTH: usize = 8;
@@ -14,23 +15,40 @@ pub const DEFAULT_MAX_DEPTH: usize = 8;
 /// A recognized virtual disk image container format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImageFormat {
-    Qcow, Qcow2, Raw, Vdi, Vmdk, Vhd, Vhdx,
+    Qcow,
+    Qcow2,
+    Raw,
+    Vdi,
+    Vmdk,
+    Vhd,
+    Vhdx,
 }
 
 impl ImageFormat {
-    /// Identify a supported format from a file extension.
-    pub fn from_path(path: &Path) -> Option<Self> {
-        let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-        match extension.as_str() {
+    /// Identify a format reported by QEMU.
+    fn from_qemu_format(format: &str) -> Option<Self> {
+        match format.to_ascii_lowercase().as_str() {
             "qcow" => Some(Self::Qcow),
             "qcow2" => Some(Self::Qcow2),
-            "img" | "raw" => Some(Self::Raw),
+            "raw" => Some(Self::Raw),
             "vdi" => Some(Self::Vdi),
             "vmdk" => Some(Self::Vmdk),
-            "vhd" => Some(Self::Vhd),
+            "vpc" | "vhd" => Some(Self::Vhd),
             "vhdx" => Some(Self::Vhdx),
             _ => None,
         }
+    }
+
+    /// Whether the extension is sufficient to consider a raw image.
+    ///
+    /// Raw images have no identifying header. An arbitrary file can therefore
+    /// be reported as raw by QEMU; require an explicit raw-image extension.
+    fn has_explicit_raw_extension(path: &Path) -> bool {
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                matches!(extension.to_ascii_lowercase().as_str(), "img" | "raw")
+            })
     }
 
     pub fn as_str(self) -> &'static str {
@@ -46,10 +64,7 @@ impl ImageFormat {
     }
 }
 
-/// A discovered regular file with a recognized image extension.
-///
-/// Extension-based classification is preliminary. A later read-only
-/// inspection stage must verify the file's actual format.
+/// A discovered regular file with a format verified by QEMU.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageCandidate {
     pub path: PathBuf,
@@ -71,17 +86,61 @@ pub struct DiscoveryReport {
     pub issues: Vec<DiscoveryIssue>,
 }
 
-/// Discover image candidates below the supplied roots.
+/// Discover image files below the supplied roots and verify their format with
+/// `qemu-img info --output=json`.
 ///
-/// Only regular files with recognized extensions are returned. Symbolic
-/// links are deliberately not followed. max_depth limits directory
-/// recursion below each root; zero scans only files directly in each root.
+/// All regular files are inspected, including files without extensions and
+/// backup-style names such as `.bak`. Unknown files are ignored. Symbolic
+/// links are not followed.
 pub fn discover_images(roots: &[PathBuf], max_depth: usize) -> DiscoveryReport {
+    discover_images_with_inspector(roots, max_depth, inspect_with_qemu)
+}
+
+fn inspect_with_qemu(path: &Path) -> Result<Option<ImageFormat>, String> {
+    let output = Command::new("qemu-img")
+        .arg("info")
+        .arg("--output=json")
+        .arg(path)
+        .output()
+        .map_err(|error| format!("could not start qemu-img: {error}"))?;
+
+    if !output.status.success() {
+        // Most files in a disk-image directory are not necessarily images.
+        // A failed probe is an ordinary non-match, not a filesystem failure.
+        return Ok(None);
+    }
+
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("qemu-img returned invalid JSON: {error}"))?;
+
+    let Some(format_name) = metadata.get("format").and_then(serde_json::Value::as_str) else {
+        return Ok(None);
+    };
+
+    let Some(format) = ImageFormat::from_qemu_format(format_name) else {
+        return Ok(None);
+    };
+
+    if format == ImageFormat::Raw && !ImageFormat::has_explicit_raw_extension(path) {
+        return Ok(None);
+    }
+
+    Ok(Some(format))
+}
+
+fn discover_images_with_inspector<F>(
+    roots: &[PathBuf],
+    max_depth: usize,
+    mut inspector: F,
+) -> DiscoveryReport
+where
+    F: FnMut(&Path) -> Result<Option<ImageFormat>, String>,
+{
     let mut report = DiscoveryReport::default();
     let mut seen = HashSet::new();
 
     for root in roots {
-        scan_path(root, 0, max_depth, &mut seen, &mut report);
+        scan_path(root, 0, max_depth, &mut seen, &mut inspector, &mut report);
     }
 
     report.candidates.sort_by(|left, right| left.path.cmp(&right.path));
@@ -89,13 +148,16 @@ pub fn discover_images(roots: &[PathBuf], max_depth: usize) -> DiscoveryReport {
     report
 }
 
-fn scan_path(
+fn scan_path<F>(
     path: &Path,
     depth: usize,
     max_depth: usize,
     seen: &mut HashSet<PathBuf>,
+    inspector: &mut F,
     report: &mut DiscoveryReport,
-) {
+) where
+    F: FnMut(&Path) -> Result<Option<ImageFormat>, String>,
+{
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -109,13 +171,18 @@ fn scan_path(
     }
 
     if metadata.is_file() {
-        if let Some(format) = ImageFormat::from_path(path) {
-            if seen.insert(path.to_path_buf()) {
-                report.candidates.push(ImageCandidate {
+        if seen.insert(path.to_path_buf()) {
+            match inspector(path) {
+                Ok(Some(format)) => report.candidates.push(ImageCandidate {
                     path: path.to_path_buf(),
                     format,
                     file_size: metadata.len(),
-                });
+                }),
+                Ok(None) => {}
+                Err(message) => report.issues.push(DiscoveryIssue {
+                    path: path.to_path_buf(),
+                    message,
+                }),
             }
         }
         return;
@@ -151,10 +218,10 @@ fn scan_path(
 
                 if child_metadata.is_dir() {
                     if depth < max_depth {
-                        scan_path(&child_path, depth + 1, max_depth, seen, report);
+                        scan_path(&child_path, depth + 1, max_depth, seen, inspector, report);
                     }
                 } else if child_metadata.is_file() {
-                    scan_path(&child_path, depth + 1, max_depth, seen, report);
+                    scan_path(&child_path, depth + 1, max_depth, seen, inspector, report);
                 }
             }
             Err(error) => report.issues.push(DiscoveryIssue {
@@ -174,7 +241,7 @@ fn record_io_issue(path: &Path, error: io::Error, report: &mut DiscoveryReport) 
 
 #[cfg(test)]
 mod tests {
-    use super::{discover_images, ImageFormat};
+    use super::{discover_images_with_inspector, ImageFormat};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -206,37 +273,38 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_supported_extensions_case_insensitively() {
-        assert_eq!(
-            ImageFormat::from_path(&PathBuf::from("disk.QCOW2")),
-            Some(ImageFormat::Qcow2)
-        );
-        assert_eq!(
-            ImageFormat::from_path(&PathBuf::from("disk.img")),
-            Some(ImageFormat::Raw)
-        );
-        assert_eq!(
-            ImageFormat::from_path(&PathBuf::from("disk.vhdx")),
-            Some(ImageFormat::Vhdx)
-        );
-        assert_eq!(ImageFormat::from_path(&PathBuf::from("notes.txt")), None);
+    fn maps_qemu_formats() {
+        assert_eq!(ImageFormat::from_qemu_format("qcow2"), Some(ImageFormat::Qcow2));
+        assert_eq!(ImageFormat::from_qemu_format("vdi"), Some(ImageFormat::Vdi));
+        assert_eq!(ImageFormat::from_qemu_format("vpc"), Some(ImageFormat::Vhd));
+        assert_eq!(ImageFormat::from_qemu_format("unknown"), None);
     }
 
     #[test]
-    fn discovers_supported_files_and_ignores_unrecognized_files() {
+    fn discovers_extensionless_and_backup_images() {
         let temp = TestDirectory::new();
-        let nested = temp.path().join("nested");
-        fs::create_dir_all(&nested).expect("create nested directory");
-        fs::write(temp.path().join("fedora.qcow2"), b"test-image").expect("write image");
-        fs::write(nested.join("windows.vdi"), b"vdi").expect("write image");
-        fs::write(temp.path().join("readme.txt"), b"not an image").expect("write text");
+        let extensionless = temp.path().join("fedora-unkno");
+        let backup = temp.path().join("fedora-unkno.bak");
+        let ordinary = temp.path().join("notes.txt");
+        fs::write(&extensionless, b"qcow image").expect("write image");
+        fs::write(&backup, b"qcow backup").expect("write backup");
+        fs::write(&ordinary, b"text").expect("write text");
 
-        let report = discover_images(&[temp.path().to_path_buf()], 4);
+        let report = discover_images_with_inspector(
+            &[temp.path().to_path_buf()],
+            4,
+            |path| {
+                if path == extensionless || path == backup {
+                    Ok(Some(ImageFormat::Qcow2))
+                } else {
+                    Ok(None)
+                }
+            },
+        );
 
         assert_eq!(report.candidates.len(), 2);
-        assert!(report.issues.is_empty());
-        assert_eq!(report.candidates[0].file_size, 10);
         assert_eq!(report.candidates[0].format, ImageFormat::Qcow2);
+        assert!(report.issues.is_empty());
     }
 
     #[test]
@@ -245,7 +313,11 @@ mod tests {
             "boxes-image-optimizer-missing-{}",
             std::process::id()
         ));
-        let report = discover_images(std::slice::from_ref(&missing), 2);
+        let report = discover_images_with_inspector(
+            std::slice::from_ref(&missing),
+            2,
+            |_| Ok(None),
+        );
 
         assert!(report.candidates.is_empty());
         assert_eq!(report.issues.len(), 1);
@@ -261,7 +333,11 @@ mod tests {
         fs::write(temp.path().join("one").join("one.qcow2"), b"one").expect("write image");
         fs::write(nested.join("two.qcow2"), b"two").expect("write image");
 
-        let report = discover_images(&[temp.path().to_path_buf()], 1);
+        let report = discover_images_with_inspector(
+            &[temp.path().to_path_buf()],
+            1,
+            |_| Ok(Some(ImageFormat::Qcow2)),
+        );
 
         assert_eq!(report.candidates.len(), 2);
         assert!(
