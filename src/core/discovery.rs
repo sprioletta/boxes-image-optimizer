@@ -912,6 +912,18 @@ mod tests {
     }
 
     #[test]
+    fn groups_repeated_qemu_consistency_diagnostics() {
+        let stderr = "ERROR OFLAG_COPIED data cluster: l2_entry=1000 refcount=0\nERROR OFLAG_COPIED data cluster: l2_entry=2000 refcount=0\nWARNING another issue\n";
+        let diagnostics = super::parse_consistency_diagnostics(stderr);
+        assert_eq!(diagnostics.len(), 2);
+        assert_eq!(diagnostics[0].category, "ERROR OFLAG_COPIED data cluster");
+        assert_eq!(diagnostics[0].count, 2);
+        assert!(diagnostics[0].example.contains("l2_entry=1000"));
+        assert_eq!(diagnostics[1].category, "WARNING another issue");
+        assert_eq!(diagnostics[1].count, 1);
+    }
+
+    #[test]
     fn rejects_invalid_consistency_check_json_shape() {
         let metadata = serde_json::json!([{"total-clusters": 1}]);
         assert!(super::parse_consistency_check(&metadata, 0).is_err());
