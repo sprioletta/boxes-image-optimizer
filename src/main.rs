@@ -448,6 +448,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
                 status.set_label("This folder is already in the custom scan list.");
                 return;
             }
+            let previous = configured.clone();
             configured.push(path);
             configured.sort();
             match save_custom_discovery_roots(&configured) {
@@ -457,7 +458,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
                     entry.set_text("");
                 }
                 Err(error) => {
-                    configured.pop();
+                    *configured = previous;
                     status.set_label(&format!("Could not save custom folders: {error}"));
                 }
             }
@@ -523,7 +524,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         button.connect_clicked(move |_| {
             images_button.set_sensitive(false);
             dashboard_button.set_sensitive(false);
-            status_label.set_label("Inspecting GNOME Boxes files with qemu-img… ");
+            status_label.set_label("Inspecting configured folders with qemu-img… ");
 
             while let Some(child) = results_list.first_child() {
                 results_list.remove(&child);
@@ -682,11 +683,11 @@ fn update_discovery_view(
 
     if no_roots {
         status_label.set_label(
-            "No standard GNOME Boxes image folder was found. The scan did not search outside those locations.",
+            "No existing scan folders were found. Add a custom folder below or configure a standard GNOME Boxes folder.",
         );
         append_result_message(
             results_list,
-            "Expected folders: ~/.local/share/gnome-boxes/images and ~/.var/app/org.gnome.Boxes/data/gnome-boxes/images",
+            "Standard locations: $XDG_DATA_HOME/gnome-boxes/images (or ~/.local/share/gnome-boxes/images) and ~/.var/app/org.gnome.Boxes/data/gnome-boxes/images",
         );
         return;
     }
