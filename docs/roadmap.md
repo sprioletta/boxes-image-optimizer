@@ -14,9 +14,12 @@
 - [x] Read-only filesystem discovery engine
 - [x] Initial extension-based candidate classification
 - [x] Unit tests for formats, recursion, and missing roots
-- [ ] GNOME Boxes default locations and user-configured locations
+- [x] Discover existing native and Flatpak GNOME Boxes image folders
+- [x] Explicit asynchronous scan action from Dashboard and Images pages
+- [x] Display discovered paths, extension-derived formats, file sizes, totals, and filesystem issues
+- [ ] User-configured locations and additional libvirt storage pools
 - [ ] File signature and QEMU metadata verification
-- [ ] Safe handling/reporting of inaccessible paths in the UI
+- [ ] More complete UI treatment for inaccessible paths and scan cancellation
 
 ## Phase 3 — analysis
 - Storage and virtual-capacity reporting
