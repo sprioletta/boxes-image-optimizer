@@ -478,7 +478,10 @@ fn update_discovery_view(
     ));
 
     if report.candidates.is_empty() {
-        append_result_message(results_list, "No supported virtual disk images were identified. Files with unknown formats and ambiguous RAW files are skipped.");
+        append_result_message(
+            results_list,
+            "No supported virtual disk images were identified. Files with unknown formats and ambiguous RAW files are skipped.",
+        );
     } else {
         for candidate in report.candidates {
             let row_content = gtk::Box::builder()
@@ -569,7 +572,11 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
         if let Some(lazy_refcounts) = qcow2.lazy_refcounts {
             parts.push(format!(
                 "Lazy refcounts: {}",
-                if lazy_refcounts { "enabled" } else { "disabled" }
+                if lazy_refcounts {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
             ));
         }
         if let Some(extended_l2) = qcow2.extended_l2 {
