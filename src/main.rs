@@ -924,7 +924,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("Consistency check unavailable:")
             || line.starts_with("WARNING:")
         {
-            1
+            2
         } else if line.starts_with("Backing-chain")
             || line.starts_with("Layer ")
             || line.starts_with("Backing-chain inspection unavailable:")
