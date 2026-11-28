@@ -1,7 +1,11 @@
 use adw::prelude::*;
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
-use boxes_image_optimizer::core::discovery::{DEFAULT_MAX_DEPTH, DiscoveryReport, discover_images};
+use boxes_image_optimizer::core::discovery::{
+    DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
+};
 
 fn main() {
     let application = adw::Application::builder()
@@ -16,6 +20,8 @@ struct DiscoveryUi {
     dashboard_scan_button: gtk::Button,
     status_label: gtk::Label,
     results_list: gtk::ListBox,
+    details_panel: gtk::Box,
+    candidates: Rc<RefCell<Vec<ImageCandidate>>>,
     dashboard_count: gtk::Label,
     dashboard_storage: gtk::Label,
     images_count: gtk::Label,
@@ -56,7 +62,15 @@ fn build_ui(application: &adw::Application) {
         make_dashboard_page(&dashboard_scan_button);
     stack.add_named(&dashboard, Some("dashboard"));
 
-    let (images, scan_button, status_label, results_list, images_count) = make_images_page();
+    let (
+        images,
+        scan_button,
+        status_label,
+        results_list,
+        details_panel,
+        candidates,
+        images_count,
+    ) = make_images_page();
     stack.add_named(&images, Some("images"));
 
     let pages = [
@@ -139,6 +153,8 @@ fn build_ui(application: &adw::Application) {
         dashboard_scan_button,
         status_label,
         results_list,
+        details_panel,
+        candidates,
         dashboard_count,
         dashboard_storage,
         images_count,
@@ -280,15 +296,17 @@ fn make_images_page() -> (
     gtk::Button,
     gtk::Label,
     gtk::ListBox,
+    gtk::Box,
+    Rc<RefCell<Vec<ImageCandidate>>>,
     gtk::Label,
 ) {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(16)
-        .margin_top(28)
-        .margin_bottom(28)
-        .margin_start(28)
-        .margin_end(28)
+        .margin_top(24)
+        .margin_bottom(24)
+        .margin_start(24)
+        .margin_end(24)
         .build();
 
     let heading = gtk::Label::builder()
@@ -297,7 +315,7 @@ fn make_images_page() -> (
         .css_classes(["title-1"])
         .build();
     let description = gtk::Label::builder()
-        .label("Identify virtual disk formats from file contents in the standard GNOME Boxes locations. For reliable results, close VMs using these images first; read-only queries may be inconsistent while an image is being modified.")
+        .label("Inspect virtual disk images found in the standard GNOME Boxes locations. Close VMs using these images first; read-only queries may be inconsistent while an image is being modified.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -326,25 +344,82 @@ fn make_images_page() -> (
         .build();
 
     let results_list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
+        .selection_mode(gtk::SelectionMode::Single)
         .css_classes(["boxed-list"])
         .build();
-    let scrolled = gtk::ScrolledWindow::builder()
+    results_list.set_placeholder(Some(
+        &adw::StatusPage::builder()
+            .icon_name("drive-harddisk-symbolic")
+            .title("No images found")
+            .description("Analyze the standard GNOME Boxes folders to discover virtual disk images.")
+            .build(),
+    ));
+
+    let list_scrolled = gtk::ScrolledWindow::builder()
+        .min_content_width(300)
         .vexpand(true)
         .child(&results_list)
+        .build();
+
+    let details_panel = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .margin_top(16)
+        .margin_bottom(16)
+        .margin_start(20)
+        .margin_end(20)
+        .build();
+    let details_placeholder = adw::StatusPage::builder()
+        .icon_name("document-properties-symbolic")
+        .title("Select an image")
+        .description("Choose an image from the inventory to inspect its metadata and diagnostic results.")
+        .build();
+    details_panel.append(&details_placeholder);
+
+    let candidates = Rc::new(RefCell::new(Vec::<ImageCandidate>::new()));
+    let selected_candidates = candidates.clone();
+    let selected_details_panel = details_panel.clone();
+    results_list.connect_row_selected(move |_, row| {
+        let Some(row) = row else {
+            return;
+        };
+        let index = row.index() as usize;
+        let candidate = selected_candidates.borrow().get(index).cloned();
+        if let Some(candidate) = candidate {
+            show_image_details(&selected_details_panel, &candidate);
+        }
+    });
+
+    let details_scrolled = gtk::ScrolledWindow::builder()
+        .min_content_width(420)
+        .vexpand(true)
+        .child(&details_panel)
+        .build();
+
+    let split_view = gtk::Paned::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .position(360)
+        .wide_handle(true)
+        .shrink_start_child(false)
+        .shrink_end_child(false)
+        .start_child(&list_scrolled)
+        .end_child(&details_scrolled)
+        .vexpand(true)
         .build();
 
     content.append(&heading);
     content.append(&description);
     content.append(&toolbar);
     content.append(&status_label);
-    content.append(&scrolled);
+    content.append(&split_view);
 
     (
         content.upcast(),
         scan_button,
         status_label,
         results_list,
+        details_panel,
+        candidates,
         images_count,
     )
 }
@@ -355,6 +430,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.dashboard_scan_button.clone(),
         ui.status_label.clone(),
         ui.results_list.clone(),
+        ui.details_panel.clone(),
+        ui.candidates.clone(),
         ui.dashboard_count.clone(),
         ui.dashboard_storage.clone(),
         ui.images_count.clone(),
@@ -366,6 +443,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
             dashboard_button,
             status_label,
             results_list,
+            details_panel,
+            candidates,
             dashboard_count,
             dashboard_storage,
             images_count,
@@ -379,6 +458,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
             while let Some(child) = results_list.first_child() {
                 results_list.remove(&child);
             }
+            candidates.borrow_mut().clear();
+            reset_details_panel(&details_panel);
 
             let roots = default_discovery_roots();
             let no_roots = roots.is_empty();
@@ -390,6 +471,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let dashboard_button = dashboard_button.clone();
             let status_label = status_label.clone();
             let results_list = results_list.clone();
+            let details_panel = details_panel.clone();
+            let candidates = candidates.clone();
             let dashboard_count = dashboard_count.clone();
             let dashboard_storage = dashboard_storage.clone();
             let images_count = images_count.clone();
@@ -406,6 +489,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
                         no_roots,
                         &status_label,
                         &results_list,
+                        &details_panel,
+                        &candidates,
                         &dashboard_count,
                         &dashboard_storage,
                         &images_count,
@@ -449,6 +534,8 @@ fn update_discovery_view(
     no_roots: bool,
     status_label: &gtk::Label,
     results_list: &gtk::ListBox,
+    details_panel: &gtk::Box,
+    candidates: &Rc<RefCell<Vec<ImageCandidate>>>,
     dashboard_count: &gtk::Label,
     dashboard_storage: &gtk::Label,
     images_count: &gtk::Label,
@@ -472,6 +559,7 @@ fn update_discovery_view(
             results_list,
             "Expected folders: ~/.local/share/gnome-boxes/images and ~/.var/app/org.gnome.Boxes/data/gnome-boxes/images",
         );
+        reset_details_panel(details_panel);
         return;
     }
 
@@ -487,19 +575,24 @@ fn update_discovery_view(
             "No supported virtual disk images were identified. Files with unknown formats and ambiguous RAW files are skipped.",
         );
     } else {
-        for candidate in report.candidates {
+        *candidates.borrow_mut() = report.candidates.clone();
+
+        for candidate in &report.candidates {
             let row_content = gtk::Box::builder()
                 .orientation(gtk::Orientation::Horizontal)
-                .spacing(12)
-                .margin_top(10)
-                .margin_bottom(10)
+                .spacing(10)
+                .margin_top(9)
+                .margin_bottom(9)
                 .margin_start(12)
                 .margin_end(12)
                 .build();
 
-            let details = gtk::Box::builder()
+            let icon = gtk::Image::from_icon_name("drive-harddisk-symbolic");
+            icon.add_css_class("dim-label");
+
+            let summary = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
-                .spacing(4)
+                .spacing(3)
                 .hexpand(true)
                 .build();
             let filename = candidate
@@ -516,30 +609,34 @@ fn update_discovery_view(
                 .label(candidate.path.display().to_string())
                 .halign(gtk::Align::Start)
                 .ellipsize(gtk::pango::EllipsizeMode::Middle)
-                .css_classes(["dim-label"])
+                .css_classes(["dim-label", "caption"])
                 .build();
-            let metadata_label = gtk::Label::builder()
-                .label(format_image_details(&candidate.details))
-                .halign(gtk::Align::Start)
-                .wrap(true)
-                .css_classes(["dim-label"])
-                .build();
-            details.append(&name_label);
-            details.append(&path_label);
-            details.append(&metadata_label);
+            summary.append(&name_label);
+            summary.append(&path_label);
 
+            let metadata = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(3)
+                .halign(gtk::Align::End)
+                .build();
             let format_label = gtk::Label::new(Some(candidate.format.as_str()));
             format_label.add_css_class("dim-label");
             let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
-            size_label.add_css_class("dim-label");
+            size_label.add_css_class("numeric");
+            metadata.append(&format_label);
+            metadata.append(&size_label);
 
-            row_content.append(&details);
-            row_content.append(&format_label);
-            row_content.append(&size_label);
+            row_content.append(&icon);
+            row_content.append(&summary);
+            row_content.append(&metadata);
 
             let row = gtk::ListBoxRow::new();
             row.set_child(Some(&row_content));
             results_list.append(&row);
+        }
+
+        if let Some(first_row) = results_list.row_at_index(0) {
+            results_list.select_row(Some(&first_row));
         }
     }
 
@@ -549,6 +646,84 @@ fn update_discovery_view(
             &format!("Could not scan {}: {}", issue.path.display(), issue.message),
         );
     }
+}
+
+fn reset_details_panel(details_panel: &gtk::Box) {
+    while let Some(child) = details_panel.first_child() {
+        details_panel.remove(&child);
+    }
+    details_panel.append(
+        &adw::StatusPage::builder()
+            .icon_name("document-properties-symbolic")
+            .title("Select an image")
+            .description("Choose an image from the inventory to inspect its metadata and diagnostic results.")
+            .build(),
+    );
+}
+
+fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
+    while let Some(child) = details_panel.first_child() {
+        details_panel.remove(&child);
+    }
+
+    let filename = candidate
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| candidate.path.display().to_string());
+
+    let heading = gtk::Label::builder()
+        .label(filename)
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["title-2"])
+        .build();
+    let format_label = gtk::Label::builder()
+        .label(format!(
+            "{}  ·  {}",
+            candidate.format.as_str(),
+            format_size(candidate.file_size)
+        ))
+        .halign(gtk::Align::Start)
+        .css_classes(["dim-label"])
+        .build();
+    let path_label = gtk::Label::builder()
+        .label(candidate.path.display().to_string())
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .selectable(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
+
+    let identity_group = adw::PreferencesGroup::builder()
+        .title("Image")
+        .build();
+    identity_group.add(&adw::ActionRow::builder().title("Format").subtitle(candidate.format.as_str()).build());
+    identity_group.add(&adw::ActionRow::builder().title("File size").subtitle(format_size(candidate.file_size)).build());
+    identity_group.add(&adw::ActionRow::builder().title("Location").subtitle(candidate.path.display().to_string()).build());
+
+    let metadata_heading = gtk::Label::builder()
+        .label("Technical analysis")
+        .halign(gtk::Align::Start)
+        .css_classes(["title-3"])
+        .margin_top(12)
+        .build();
+    let metadata_text = format_image_details(&candidate.details);
+    let metadata_label = gtk::Label::builder()
+        .label(metadata_text)
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::Start)
+        .wrap(true)
+        .selectable(true)
+        .css_classes(["dim-label"])
+        .build();
+
+    details_panel.append(&heading);
+    details_panel.append(&format_label);
+    details_panel.append(&path_label);
+    details_panel.append(&identity_group);
+    details_panel.append(&metadata_heading);
+    details_panel.append(&metadata_label);
 }
 
 fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageDetails) -> String {
@@ -710,7 +885,7 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
     if parts.is_empty() {
         "Additional metadata not provided by QEMU".to_owned()
     } else {
-        parts.join(" · ")
+        parts.join("\n")
     }
 }
 
