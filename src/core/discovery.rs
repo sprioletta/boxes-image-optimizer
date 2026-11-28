@@ -185,9 +185,7 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
                     .get("refcount-bits")
                     .and_then(serde_json::Value::as_u64),
                 corrupt: data.get("corrupt").and_then(serde_json::Value::as_bool),
-                extended_l2: data
-                    .get("extended-l2")
-                    .and_then(serde_json::Value::as_bool),
+                extended_l2: data.get("extended-l2").and_then(serde_json::Value::as_bool),
             })
     } else {
         None
