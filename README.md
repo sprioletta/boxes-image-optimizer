@@ -2,7 +2,7 @@
 
 A native GNOME application for discovering, inspecting, and safely optimizing virtual disk images used by GNOME Boxes and QEMU.
 
-**Status:** Early development. Phase 0 foundation and Phase 1 UI shell underway. No disk scanning or image modifications are implemented.
+**Status:** Early development. Phase 0 foundation is in place and Phase 1 includes the initial dashboard and navigation shell. No disk scanning or image modifications are implemented.
 
 ## Features planned
 - Intelligent, read-only image discovery
