@@ -376,7 +376,7 @@ fn make_images_page() -> ImagesPage {
     ));
 
     let filter_entry = search_entry.clone();
-    results_list.set_filter_func(Some(move |row| {
+    results_list.set_filter_func(Some(move |row: &gtk::ListBoxRow| {
         let query = filter_entry.text().to_string().to_lowercase();
         if query.is_empty() {
             return true;
