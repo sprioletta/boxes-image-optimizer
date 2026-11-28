@@ -1,6 +1,7 @@
 //! Read-only compression capabilities for the image's existing format.
 
 use super::discovery::{ImageDetails, ImageFormat};
+use std::process::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SupportLevel {
@@ -435,6 +436,35 @@ mod tests {
             current_format_compression(ImageFormat::Vmdk, &ImageDetails::default())[0].support,
             SupportLevel::Conditional
         );
+    }
+
+    #[test]
+    fn selects_evenly_distributed_sample_offsets() {
+        let extents = [
+            super::DataExtent {
+                start: 0,
+                length: 4 * super::COMPRESSION_SAMPLE_SIZE,
+            },
+            super::DataExtent {
+                start: 10 * super::COMPRESSION_SAMPLE_SIZE,
+                length: 4 * super::COMPRESSION_SAMPLE_SIZE,
+            },
+        ];
+        let offsets = super::select_compression_sample_offsets(&extents);
+        assert_eq!(offsets.len(), 8);
+        assert_eq!(offsets.first(), Some(&0));
+        assert_eq!(offsets.last(), Some(&(13 * super::COMPRESSION_SAMPLE_SIZE)));
+    }
+
+    #[test]
+    fn calculates_sampled_savings_without_exceeding_data_size() {
+        let estimate = super::build_algorithm_estimate("test", 100, 40, 1_000);
+        assert_eq!(estimate.estimated_savings_bytes, 600);
+        assert_eq!(estimate.estimated_savings_percent, 60.0);
+
+        let incompressible = super::build_algorithm_estimate("test", 100, 120, 1_000);
+        assert_eq!(incompressible.estimated_savings_bytes, 0);
+        assert_eq!(incompressible.estimated_savings_percent, 0.0);
     }
 
     #[test]
