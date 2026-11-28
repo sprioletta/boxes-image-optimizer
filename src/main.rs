@@ -1115,7 +1115,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                         status.set_label(&format!("Estimate unavailable: {error}"));
                     }
                     Err(error) => {
-                        status.set_label(&format!("Compression worker failed: {error}"));
+                        status.set_label(&format!("Compression worker failed: {error:?}"));
                     }
                 }
 
