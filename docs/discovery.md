@@ -12,8 +12,10 @@ The discovery module is a UI-independent, read-only filesystem enumerator and QE
 - Records path, verified format, and file length reported by filesystem metadata.
 - Captures QEMU virtual size, reported allocated size, and backing-file metadata when available.
 - Captures QCOW2 compatibility, compression type, lazy-refcount, refcount-bit, corruption, and extended-L2 fields when reported.
-- Runs `qemu-img map --output=json` for QCOW2 images and counts extents where QEMU reports `data=false` with a file offset, which QEMU documents as preallocated but not currently in use.
-- Displays the preallocated extent count and guest-visible byte total as a review indicator; this is not a prediction of reclaimable host storage or guaranteed savings.
+- Runs `qemu-img map --output=json` for QCOW2 images and classifies map extents using QEMU's `data`, `zero`, `depth`, `length`, and optional `offset` fields.
+- Reports guest-visible bytes and extent counts for data extents (`data=true`), known-zero extents (`zero=true`), and extents resolved from a backing image (`depth>0`).
+- Counts extents where QEMU reports `data=false` with a file offset as preallocated but not currently in use.
+- These classifications are independent indicators; they must not be added together as unique coverage or interpreted as host allocation or guaranteed savings.
 - Displays map-inspection failures separately from image-discovery failures; missing map fields are never inferred.
 - Displays available metadata alongside each image in the Images page; missing optional fields remain unspecified.
 - Skips symbolic links.
