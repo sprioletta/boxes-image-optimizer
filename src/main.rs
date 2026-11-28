@@ -655,6 +655,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
             format_label.add_css_class("dim-label");
             let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
             size_label.add_css_class("numeric");
+            metadata.append(&make_health_badge(candidate));
             metadata.append(&format_label);
             metadata.append(&size_label);
 
@@ -700,6 +701,69 @@ fn reset_details_panel(details_panel: &gtk::Box) {
     );
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImageHealth {
+    Critical,
+    Warning,
+    Partial,
+    NoAnomalyReported,
+}
+
+fn image_health(candidate: &ImageCandidate) -> ImageHealth {
+    let details = &candidate.details;
+
+    if details.qcow2.as_ref().is_some_and(|qcow2| qcow2.corrupt == Some(true))
+        || details.consistency_check.as_ref().is_some_and(|check| {
+            check.exit_code == 2
+                || check.corruptions.is_some_and(|value| value > 0)
+                || check.check_errors.is_some_and(|value| value > 0)
+        })
+    {
+        return ImageHealth::Critical;
+    }
+
+    if details.consistency_check.as_ref().is_some_and(|check| {
+        check.exit_code == 3 || check.leaks.is_some_and(|value| value > 0)
+    }) || !details.backing_chain_anomalies.is_empty()
+        || !details.snapshot_anomalies.is_empty()
+    {
+        return ImageHealth::Warning;
+    }
+
+    if details.consistency_check_issue.is_some()
+        || details.backing_chain_issue.is_some()
+        || details.space_analysis_issue.is_some()
+    {
+        return ImageHealth::Partial;
+    }
+
+    ImageHealth::NoAnomalyReported
+}
+
+fn health_label(health: ImageHealth) -> (&'static str, &'static str) {
+    match health {
+        ImageHealth::Critical => ("Critical", "error"),
+        ImageHealth::Warning => ("Review", "warning"),
+        ImageHealth::Partial => ("Partial", "dim-label"),
+        ImageHealth::NoAnomalyReported => ("No anomaly", "success"),
+    }
+}
+
+fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
+    let health = image_health(candidate);
+    let (label, css_class) = health_label(health);
+    let badge = gtk::Label::new(Some(label));
+    badge.add_css_class("caption");
+    badge.add_css_class(css_class);
+    badge.set_tooltip_text(Some(match health {
+        ImageHealth::Critical => "QEMU reported corruption or consistency-check errors.",
+        ImageHealth::Warning => "Anomalies were found in the backing chain, snapshots or consistency check.",
+        ImageHealth::Partial => "One or more diagnostic checks could not be completed.",
+        ImageHealth::NoAnomalyReported => "No anomaly was reported by the diagnostics that were available.",
+    }));
+    badge
+}
+
 fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     while let Some(child) = details_panel.first_child() {
         details_panel.remove(&child);
@@ -736,6 +800,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
 
     details_panel.append(&heading);
     details_panel.append(&format_label);
+    details_panel.append(&make_health_badge(candidate));
     details_panel.append(&path_label);
 
     let sections = [
@@ -812,11 +877,13 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
                 .title(row_title)
                 .subtitle(subtitle)
                 .build();
-            if row_title == "WARNING"
-                || row_title.contains("CORRUPTED")
+            if row_title.contains("CORRUPTED")
                 || subtitle.contains("CORRUPTED")
+                || subtitle.contains("corrupt")
             {
                 row.add_css_class("error");
+            } else if row_title == "WARNING" || subtitle.contains("cluster leaks detected") {
+                row.add_css_class("warning");
             }
             group.add(&row);
         }
