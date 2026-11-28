@@ -831,10 +831,22 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     }
 
     let sections = [
-        ("Format details", "dialog-information-symbolic", Vec::<String>::new()),
-        ("Integrity and diagnostics", "security-high-symbolic", Vec::<String>::new()),
+        (
+            "Format details",
+            "dialog-information-symbolic",
+            Vec::<String>::new(),
+        ),
+        (
+            "Integrity and diagnostics",
+            "security-high-symbolic",
+            Vec::<String>::new(),
+        ),
         ("Backing chain", "folder-symbolic", Vec::<String>::new()),
-        ("Internal snapshots", "camera-photo-symbolic", Vec::<String>::new()),
+        (
+            "Internal snapshots",
+            "camera-photo-symbolic",
+            Vec::<String>::new(),
+        ),
         ("Allocation map", "view-list-symbolic", Vec::<String>::new()),
     ];
     let mut section_lines = sections;
