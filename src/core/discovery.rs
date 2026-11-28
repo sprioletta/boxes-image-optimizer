@@ -199,22 +199,38 @@ fn parse_space_map(map: &serde_json::Value) -> Result<SpaceAnalysis, String> {
     let mut analysis = SpaceAnalysis::default();
     for extent in extents {
         let is_data = extent.get("data").and_then(serde_json::Value::as_bool);
+        let is_zero = extent.get("zero").and_then(serde_json::Value::as_bool);
+        let depth = extent.get("depth").and_then(serde_json::Value::as_u64);
         let offset = extent.get("offset").and_then(serde_json::Value::as_u64);
-        let length = extent.get("length").and_then(serde_json::Value::as_u64);
+        let Some(length) = extent.get("length").and_then(serde_json::Value::as_u64) else {
+            continue;
+        };
 
-        // QEMU documents data=false plus a present offset as a preallocated
-        // extent that is not currently in use. Missing fields are not guessed.
-        if is_data == Some(false) {
-            if let (Some(_), Some(length)) = (offset, length) {
-                analysis.preallocated_bytes = analysis.preallocated_bytes.saturating_add(length);
-                analysis.preallocated_extents = analysis.preallocated_extents.saturating_add(1);
-            }
+        if is_data == Some(true) {
+            analysis.data_bytes = analysis.data_bytes.saturating_add(length);
+            analysis.data_extents = analysis.data_extents.saturating_add(1);
+        }
+
+        if is_zero == Some(true) {
+            analysis.zero_bytes = analysis.zero_bytes.saturating_add(length);
+            analysis.zero_extents = analysis.zero_extents.saturating_add(1);
+        }
+
+        if depth.is_some_and(|value| value > 0) {
+            analysis.backing_chain_bytes = analysis.backing_chain_bytes.saturating_add(length);
+            analysis.backing_chain_extents = analysis.backing_chain_extents.saturating_add(1);
+        }
+
+        // A data=false extent with a host offset is preallocated in the image.
+        // This is a review indicator, not a prediction of reclaimable host space.
+        if is_data == Some(false) && offset.is_some() {
+            analysis.preallocated_bytes = analysis.preallocated_bytes.saturating_add(length);
+            analysis.preallocated_extents = analysis.preallocated_extents.saturating_add(1);
         }
     }
 
     Ok(analysis)
 }
-
 fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> ImageDetails {
     let object = metadata.as_object();
     let number = |key: &str| {
