@@ -546,16 +546,48 @@ fn update_discovery_view(
 
 fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageDetails) -> String {
     let mut parts = Vec::new();
-    if let Some(size) = details.virtual_size { parts.push(format!("Virtual: {}", format_size(size))); }
-    if let Some(size) = details.allocated_size { parts.push(format!("QEMU allocated: {}", format_size(size))); }
-    if let Some(backing) = &details.backing_file { parts.push(format!("Backing file: {backing}")); }
-    if let Some(qcow2) = &details.qcow2 {
-        if let Some(compatibility) = &qcow2.compatibility { parts.push(format!("QCOW2 compat: {compatibility}")); }
-        if let Some(compression) = &qcow2.compression_type { parts.push(format!("Compression: {compression}")); }
-        if qcow2.corrupt == Some(true) { parts.push("WARNING: QEMU reports this image as corrupt".to_owned()); }
-        if qcow2.lazy_refcounts == Some(true) { parts.push("Lazy refcounts: enabled".to_owned()); }
+
+    if let Some(size) = details.virtual_size {
+        parts.push(format!("Virtual: {}", format_size(size)));
     }
-    if parts.is_empty() { "Additional metadata not provided by QEMU".to_owned() } else { parts.join(" · ") }
+    if let Some(size) = details.allocated_size {
+        parts.push(format!("QEMU allocated: {}", format_size(size)));
+    }
+    if let Some(backing) = &details.backing_file {
+        parts.push(format!("Backing file: {backing}"));
+    }
+    if let Some(qcow2) = &details.qcow2 {
+        if let Some(compatibility) = &qcow2.compatibility {
+            parts.push(format!("QCOW2 compat: {compatibility}"));
+        }
+        if let Some(compression) = &qcow2.compression_type {
+            parts.push(format!("Compression: {compression}"));
+        }
+        if let Some(bits) = qcow2.refcount_bits {
+            parts.push(format!("Refcount bits: {bits}"));
+        }
+        if let Some(lazy_refcounts) = qcow2.lazy_refcounts {
+            parts.push(format!(
+                "Lazy refcounts: {}",
+                if lazy_refcounts { "enabled" } else { "disabled" }
+            ));
+        }
+        if let Some(extended_l2) = qcow2.extended_l2 {
+            parts.push(format!(
+                "Extended L2: {}",
+                if extended_l2 { "enabled" } else { "disabled" }
+            ));
+        }
+        if qcow2.corrupt == Some(true) {
+            parts.push("WARNING: QEMU reports this image as corrupt".to_owned());
+        }
+    }
+
+    if parts.is_empty() {
+        "Additional metadata not provided by QEMU".to_owned()
+    } else {
+        parts.join(" · ")
+    }
 }
 
 fn append_result_message(results_list: &gtk::ListBox, message: &str) {
