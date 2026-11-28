@@ -511,8 +511,15 @@ fn update_discovery_view(
                 .ellipsize(gtk::pango::EllipsizeMode::Middle)
                 .css_classes(["dim-label"])
                 .build();
+            let metadata_label = gtk::Label::builder()
+                .label(&format_image_details(&candidate.details))
+                .halign(gtk::Align::Start)
+                .wrap(true)
+                .css_classes(["dim-label"])
+                .build();
             details.append(&name_label);
             details.append(&path_label);
+            details.append(&metadata_label);
 
             let format_label = gtk::Label::new(Some(candidate.format.as_str()));
             format_label.add_css_class("dim-label");
@@ -535,6 +542,20 @@ fn update_discovery_view(
             &format!("Could not scan {}: {}", issue.path.display(), issue.message),
         );
     }
+}
+
+fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageDetails) -> String {
+    let mut parts = Vec::new();
+    if let Some(size) = details.virtual_size { parts.push(format!("Virtual: {}", format_size(size))); }
+    if let Some(size) = details.allocated_size { parts.push(format!("QEMU allocated: {}", format_size(size))); }
+    if let Some(backing) = &details.backing_file { parts.push(format!("Backing file: {backing}")); }
+    if let Some(qcow2) = &details.qcow2 {
+        if let Some(compatibility) = &qcow2.compatibility { parts.push(format!("QCOW2 compat: {compatibility}")); }
+        if let Some(compression) = &qcow2.compression_type { parts.push(format!("Compression: {compression}")); }
+        if qcow2.corrupt == Some(true) { parts.push("WARNING: QEMU reports this image as corrupt".to_owned()); }
+        if qcow2.lazy_refcounts == Some(true) { parts.push("Lazy refcounts: enabled".to_owned()); }
+    }
+    if parts.is_empty() { "Additional metadata not provided by QEMU".to_owned() } else { parts.join(" · ") }
 }
 
 fn append_result_message(results_list: &gtk::ListBox, message: &str) {
