@@ -192,24 +192,16 @@ fn parse_space_map(map: &serde_json::Value) -> Result<SpaceAnalysis, String> {
 
     let mut analysis = SpaceAnalysis::default();
     for extent in extents {
-        let is_data = extent
-            .get("data")
-            .and_then(serde_json::Value::as_bool);
-        let offset = extent
-            .get("offset")
-            .and_then(serde_json::Value::as_u64);
-        let length = extent
-            .get("length")
-            .and_then(serde_json::Value::as_u64);
+        let is_data = extent.get("data").and_then(serde_json::Value::as_bool);
+        let offset = extent.get("offset").and_then(serde_json::Value::as_u64);
+        let length = extent.get("length").and_then(serde_json::Value::as_u64);
 
         // QEMU documents data=false plus a present offset as a preallocated
         // extent that is not currently in use. Missing fields are not guessed.
         if is_data == Some(false) {
             if let (Some(_), Some(length)) = (offset, length) {
-                analysis.preallocated_bytes =
-                    analysis.preallocated_bytes.saturating_add(length);
-                analysis.preallocated_extents =
-                    analysis.preallocated_extents.saturating_add(1);
+                analysis.preallocated_bytes = analysis.preallocated_bytes.saturating_add(length);
+                analysis.preallocated_extents = analysis.preallocated_extents.saturating_add(1);
             }
         }
     }
