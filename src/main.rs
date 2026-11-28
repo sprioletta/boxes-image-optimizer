@@ -478,7 +478,10 @@ fn update_discovery_view(
     ));
 
     if report.candidates.is_empty() {
-        append_result_message(results_list, "No supported virtual disk images were identified. Files with unknown formats and ambiguous RAW files are skipped.");
+        append_result_message(
+            results_list,
+            "No supported virtual disk images were identified. Files with unknown formats and ambiguous RAW files are skipped.",
+        );
     } else {
         for candidate in report.candidates {
             let row_content = gtk::Box::builder()
