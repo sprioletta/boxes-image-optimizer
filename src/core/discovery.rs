@@ -143,8 +143,12 @@ where
         scan_path(root, 0, max_depth, &mut seen, &mut inspector, &mut report);
     }
 
-    report.candidates.sort_by(|left, right| left.path.cmp(&right.path));
-    report.issues.sort_by(|left, right| left.path.cmp(&right.path));
+    report
+        .candidates
+        .sort_by(|left, right| left.path.cmp(&right.path));
+    report
+        .issues
+        .sort_by(|left, right| left.path.cmp(&right.path));
     report
 }
 
@@ -241,7 +245,7 @@ fn record_io_issue(path: &Path, error: io::Error, report: &mut DiscoveryReport) 
 
 #[cfg(test)]
 mod tests {
-    use super::{discover_images_with_inspector, ImageFormat};
+    use super::{ImageFormat, discover_images_with_inspector};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -274,7 +278,10 @@ mod tests {
 
     #[test]
     fn maps_qemu_formats() {
-        assert_eq!(ImageFormat::from_qemu_format("qcow2"), Some(ImageFormat::Qcow2));
+        assert_eq!(
+            ImageFormat::from_qemu_format("qcow2"),
+            Some(ImageFormat::Qcow2)
+        );
         assert_eq!(ImageFormat::from_qemu_format("vdi"), Some(ImageFormat::Vdi));
         assert_eq!(ImageFormat::from_qemu_format("vpc"), Some(ImageFormat::Vhd));
         assert_eq!(ImageFormat::from_qemu_format("unknown"), None);
@@ -290,17 +297,13 @@ mod tests {
         fs::write(&backup, b"qcow backup").expect("write backup");
         fs::write(&ordinary, b"text").expect("write text");
 
-        let report = discover_images_with_inspector(
-            &[temp.path().to_path_buf()],
-            4,
-            |path| {
-                if path == extensionless || path == backup {
-                    Ok(Some(ImageFormat::Qcow2))
-                } else {
-                    Ok(None)
-                }
-            },
-        );
+        let report = discover_images_with_inspector(&[temp.path().to_path_buf()], 4, |path| {
+            if path == extensionless || path == backup {
+                Ok(Some(ImageFormat::Qcow2))
+            } else {
+                Ok(None)
+            }
+        });
 
         assert_eq!(report.candidates.len(), 2);
         assert_eq!(report.candidates[0].format, ImageFormat::Qcow2);
@@ -313,11 +316,8 @@ mod tests {
             "boxes-image-optimizer-missing-{}",
             std::process::id()
         ));
-        let report = discover_images_with_inspector(
-            std::slice::from_ref(&missing),
-            2,
-            |_| Ok(None),
-        );
+        let report =
+            discover_images_with_inspector(std::slice::from_ref(&missing), 2, |_| Ok(None));
 
         assert!(report.candidates.is_empty());
         assert_eq!(report.issues.len(), 1);
@@ -333,11 +333,9 @@ mod tests {
         fs::write(temp.path().join("one").join("one.qcow2"), b"one").expect("write image");
         fs::write(nested.join("two.qcow2"), b"two").expect("write image");
 
-        let report = discover_images_with_inspector(
-            &[temp.path().to_path_buf()],
-            1,
-            |_| Ok(Some(ImageFormat::Qcow2)),
-        );
+        let report = discover_images_with_inspector(&[temp.path().to_path_buf()], 1, |_| {
+            Ok(Some(ImageFormat::Qcow2))
+        });
 
         assert_eq!(report.candidates.len(), 2);
         assert!(
