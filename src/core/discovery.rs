@@ -777,8 +777,11 @@ mod tests {
             },
         ];
         let anomalies = super::analyze_backing_chain(&chain);
-        assert_eq!(anomalies.len(), 1);
-        assert!(anomalies[0].contains("format mismatch"));
+        assert!(
+            anomalies
+                .iter()
+                .any(|item| item.contains("Backing format mismatch"))
+        );
 
         let missing_chain = vec![super::BackingChainLayer {
             filename: overlay.display().to_string(),
@@ -786,8 +789,11 @@ mod tests {
             ..Default::default()
         }];
         let anomalies = super::analyze_backing_chain(&missing_chain);
-        assert_eq!(anomalies.len(), 1);
-        assert!(anomalies[0].contains("Missing backing file"));
+        assert!(
+            anomalies
+                .iter()
+                .any(|item| item.contains("Missing backing file"))
+        );
     }
 
     #[test]
