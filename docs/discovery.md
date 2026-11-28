@@ -13,7 +13,8 @@ The discovery module is a UI-independent, read-only filesystem enumerator and QE
 - Captures QEMU virtual size, reported allocated size, and backing-file metadata when available.
 - Captures QCOW2 compatibility, compression type, lazy-refcount, refcount-bit, corruption, and extended-L2 fields when reported.
 - Reads the optional `snapshots` array from `qemu-img info --output=json` and displays internal snapshot IDs, names, VM-state sizes, and UTC epoch timestamps when provided.
-- Runs `qemu-img info --backing-chain --output=json` for QCOW2 images and lists each layer's filename, format, virtual size, allocated size, and next backing reference when reported.
+- Runs `qemu-img info --backing-chain --output=json` for QCOW2 images and lists each layer's filename, format, virtual size, allocated size, next backing reference, and declared backing format when reported.
+- Validates reported backing-chain paths read-only, warning about missing backing files, unresolved references, repeated/circular paths, path mismatches, and declared-versus-detected backing-format mismatches. A warning is a review finding, not an automatic repair attempt.
 - Runs `qemu-img map --output=json` for QCOW2 images and classifies map extents using QEMU's `data`, `zero`, `depth`, `length`, and optional `offset` fields.
 - Reports guest-visible bytes and extent counts for data extents (`data=true`), known-zero extents (`zero=true`), explicit top-level unallocated extents (`data=false`, `zero=false`, `depth=0`, no `offset`), and extents resolved from a backing image (`depth>0`).
 - Counts extents where QEMU reports `data=false` with a file offset as preallocated but not currently in use.
