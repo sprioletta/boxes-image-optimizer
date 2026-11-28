@@ -153,18 +153,46 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>,
 
 fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> ImageDetails {
     let object = metadata.as_object();
-    let number = |key: &str| object.and_then(|value| value.get(key)).and_then(serde_json::Value::as_u64);
-    let string = |key: &str| object.and_then(|value| value.get(key)).and_then(serde_json::Value::as_str).map(str::to_owned);
+    let number = |key: &str| {
+        object
+            .and_then(|value| value.get(key))
+            .and_then(serde_json::Value::as_u64)
+    };
+    let string = |key: &str| {
+        object
+            .and_then(|value| value.get(key))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+
     let qcow2 = if format == ImageFormat::Qcow2 {
-        metadata.get("format-specific").and_then(|value| value.get("data")).map(|data| Qcow2Details {
-            compatibility: data.get("compat").and_then(serde_json::Value::as_str).map(str::to_owned),
-            compression_type: data.get("compression-type").and_then(serde_json::Value::as_str).map(str::to_owned),
-            lazy_refcounts: data.get("lazy-refcounts").and_then(serde_json::Value::as_bool),
-            refcount_bits: data.get("refcount-bits").and_then(serde_json::Value::as_u64),
-            corrupt: data.get("corrupt").and_then(serde_json::Value::as_bool),
-            extended_l2: data.get("extended-l2").and_then(serde_json::Value::as_bool),
-        })
-    } else { None };
+        metadata
+            .get("format-specific")
+            .and_then(|value| value.get("data"))
+            .map(|data| Qcow2Details {
+                compatibility: data
+                    .get("compat")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+                compression_type: data
+                    .get("compression-type")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+                lazy_refcounts: data
+                    .get("lazy-refcounts")
+                    .and_then(serde_json::Value::as_bool),
+                refcount_bits: data
+                    .get("refcount-bits")
+                    .and_then(serde_json::Value::as_u64),
+                corrupt: data.get("corrupt").and_then(serde_json::Value::as_bool),
+                extended_l2: data
+                    .get("extended-l2")
+                    .and_then(serde_json::Value::as_bool),
+            })
+    } else {
+        None
+    };
+
     ImageDetails {
         virtual_size: number("virtual-size"),
         allocated_size: number("actual-size"),
