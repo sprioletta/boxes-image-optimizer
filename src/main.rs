@@ -595,6 +595,22 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
     }
 
     if let Some(analysis) = &details.space_analysis {
+        parts.push(format!(
+            "Data extents: {} across {} extent(s)",
+            format_size(analysis.data_bytes),
+            analysis.data_extents
+        ));
+        parts.push(format!(
+            "Known-zero extents: {} across {} extent(s)",
+            format_size(analysis.zero_bytes),
+            analysis.zero_extents
+        ));
+        parts.push(format!(
+            "Backing-chain extents: {} across {} extent(s)",
+            format_size(analysis.backing_chain_bytes),
+            analysis.backing_chain_extents
+        ));
+
         if analysis.preallocated_bytes > 0 {
             parts.push(format!(
                 "Preallocated unused extents: {} across {} extent(s) — review only, not guaranteed savings",
