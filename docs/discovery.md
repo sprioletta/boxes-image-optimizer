@@ -12,6 +12,9 @@ The discovery module is a UI-independent, read-only filesystem enumerator and QE
 - Records path, verified format, and file length reported by filesystem metadata.
 - Captures QEMU virtual size, reported allocated size, and backing-file metadata when available.
 - Captures QCOW2 compatibility, compression type, lazy-refcount, refcount-bit, corruption, and extended-L2 fields when reported.
+- Runs `qemu-img map --output=json` for QCOW2 images and counts extents where QEMU reports `data=false` with a file offset, which QEMU documents as preallocated but not currently in use.
+- Displays the preallocated extent count and guest-visible byte total as a review indicator; this is not a prediction of reclaimable host storage or guaranteed savings.
+- Displays map-inspection failures separately from image-discovery failures; missing map fields are never inferred.
 - Displays available metadata alongside each image in the Images page; missing optional fields remain unspecified.
 - Skips symbolic links.
 - Returns filesystem and QEMU execution problems as non-fatal issues.
@@ -30,4 +33,4 @@ The application does not scan the entire home directory, query libvirt, inspect 
 
 ## Important limitations
 
-QEMU metadata inspection does not prove that an image is safe to modify or inactive. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
+QEMU metadata inspection does not prove that an image is safe to modify or inactive. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. The allocation map identifies preallocated extents that QEMU reports as not currently in use; the byte total is a guest-visible extent size, not a prediction of reclaimable host storage. Query results may be inconsistent if another process modifies an image during inspection. No savings estimate is presented. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
