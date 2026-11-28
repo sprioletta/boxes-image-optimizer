@@ -826,33 +826,14 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         .wrap(true)
         .css_classes(["title-2"])
         .build();
-    let format_label = gtk::Label::new(Some(candidate.format.as_str()));
-    format_label.add_css_class("dim-label");
-    format_label.add_css_class("caption");
     header.append(&heading);
-    header.append(&format_label);
-    header.append(&make_health_badge(candidate));
     details_panel.append(&header);
-
-    let path_label = gtk::Label::builder()
-        .label(candidate.path.display().to_string())
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .selectable(true)
-        .css_classes(["dim-label", "caption"])
-        .build();
-    path_label.set_tooltip_text(Some("Full image path"));
-    details_panel.append(&path_label);
 
     let metrics = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
         .homogeneous(true)
         .build();
-    metrics.append(&make_detail_metric(
-        "File size",
-        &format_size(candidate.file_size),
-    ));
     if let Some(size) = candidate.details.virtual_size {
         metrics.append(&make_detail_metric("Virtual capacity", &format_size(size)));
     }
