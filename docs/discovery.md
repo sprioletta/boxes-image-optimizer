@@ -12,7 +12,7 @@ The discovery module is a UI-independent, read-only filesystem enumerator and QE
 - Records path, verified format, and file length reported by filesystem metadata.
 - Captures QEMU virtual size, reported allocated size, and backing-file metadata when available.
 - Captures QCOW2 compatibility, compression type, lazy-refcount, refcount-bit, corruption, and extended-L2 fields when reported.
-- Reads the optional `snapshots` array from `qemu-img info --output=json` and displays internal snapshot IDs, names, VM-state sizes, and UTC epoch timestamps when provided.
+- Reads the optional `snapshots` array from `qemu-img info --output=json` and displays internal snapshot IDs, names, VM-state sizes, and UTC epoch timestamps when provided. Validates snapshot metadata read-only, reporting duplicate IDs, missing IDs or names, and nanosecond fields outside the valid range; incomplete snapshot entries are retained so missing identifiers remain visible.
 - Runs `qemu-img info --backing-chain --output=json` for QCOW2 images and lists each layer's filename, format, virtual size, allocated size, next backing reference, and declared backing format when reported.
 - Validates reported backing-chain paths and metadata read-only, warning about missing backing files, unresolved references, repeated/circular paths, path mismatches, declared-versus-detected backing-format mismatches, missing format/virtual-size metadata, and differing virtual sizes between overlay and backing layers. Size differences are review findings rather than automatic proof of corruption or invalidity.
 - Runs `qemu-img map --output=json` for QCOW2 images and classifies map extents using QEMU's `data`, `zero`, `depth`, `length`, and optional `offset` fields.
