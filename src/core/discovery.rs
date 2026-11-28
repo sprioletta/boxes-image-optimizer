@@ -176,7 +176,7 @@ fn record_io_issue(path: &Path, error: io::Error, report: &mut DiscoveryReport) 
 mod tests {
     use super::{discover_images, ImageFormat};
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
@@ -194,7 +194,7 @@ mod tests {
             Self(path)
         }
 
-        fn path(&self) -> &PathBuf {
+        fn path(&self) -> &Path {
             &self.0
         }
     }
@@ -207,9 +207,18 @@ mod tests {
 
     #[test]
     fn recognizes_supported_extensions_case_insensitively() {
-        assert_eq!(ImageFormat::from_path(&PathBuf::from("disk.QCOW2")), Some(ImageFormat::Qcow2));
-        assert_eq!(ImageFormat::from_path(&PathBuf::from("disk.img")), Some(ImageFormat::Raw));
-        assert_eq!(ImageFormat::from_path(&PathBuf::from("disk.vhdx")), Some(ImageFormat::Vhdx));
+        assert_eq!(
+            ImageFormat::from_path(&PathBuf::from("disk.QCOW2")),
+            Some(ImageFormat::Qcow2)
+        );
+        assert_eq!(
+            ImageFormat::from_path(&PathBuf::from("disk.img")),
+            Some(ImageFormat::Raw)
+        );
+        assert_eq!(
+            ImageFormat::from_path(&PathBuf::from("disk.vhdx")),
+            Some(ImageFormat::Vhdx)
+        );
         assert_eq!(ImageFormat::from_path(&PathBuf::from("notes.txt")), None);
     }
 
@@ -222,7 +231,7 @@ mod tests {
         fs::write(nested.join("windows.vdi"), b"vdi").expect("write image");
         fs::write(temp.path().join("readme.txt"), b"not an image").expect("write text");
 
-        let report = discover_images(std::slice::from_ref(temp.path()), 4);
+        let report = discover_images(&[temp.path().to_path_buf()], 4);
 
         assert_eq!(report.candidates.len(), 2);
         assert!(report.issues.is_empty());
@@ -252,9 +261,14 @@ mod tests {
         fs::write(temp.path().join("one").join("one.qcow2"), b"one").expect("write image");
         fs::write(nested.join("two.qcow2"), b"two").expect("write image");
 
-        let report = discover_images(std::slice::from_ref(temp.path()), 1);
+        let report = discover_images(&[temp.path().to_path_buf()], 1);
 
         assert_eq!(report.candidates.len(), 2);
-        assert!(report.candidates.iter().all(|item| !item.path.ends_with("two.qcow2")));
+        assert!(
+            report
+                .candidates
+                .iter()
+                .all(|item| !item.path.ends_with("two.qcow2"))
+        );
     }
 }
