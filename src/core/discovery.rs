@@ -544,7 +544,11 @@ fn parse_consistency_check(
 
 fn parse_consistency_diagnostics(stderr: &str) -> Vec<ConsistencyDiagnostic> {
     let mut grouped: HashMap<String, ConsistencyDiagnostic> = HashMap::new();
-    for line in stderr.lines().map(str::trim).filter(|line| !line.is_empty()) {
+    for line in stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
         if !line.starts_with("ERROR") && !line.starts_with("WARNING") {
             continue;
         }
@@ -552,17 +556,23 @@ fn parse_consistency_diagnostics(stderr: &str) -> Vec<ConsistencyDiagnostic> {
             .split_once(':')
             .map(|(category, _)| category.trim())
             .unwrap_or(line);
-        let diagnostic = grouped.entry(category.to_owned()).or_insert_with(|| {
-            ConsistencyDiagnostic {
-                category: category.to_owned(),
-                count: 0,
-                example: line.to_owned(),
-            }
-        });
+        let diagnostic =
+            grouped
+                .entry(category.to_owned())
+                .or_insert_with(|| ConsistencyDiagnostic {
+                    category: category.to_owned(),
+                    count: 0,
+                    example: line.to_owned(),
+                });
         diagnostic.count = diagnostic.count.saturating_add(1);
     }
     let mut diagnostics: Vec<_> = grouped.into_values().collect();
-    diagnostics.sort_by(|left, right| right.count.cmp(&left.count).then_with(|| left.category.cmp(&right.category)));
+    diagnostics.sort_by(|left, right| {
+        right
+            .count
+            .cmp(&left.count)
+            .then_with(|| left.category.cmp(&right.category))
+    });
     diagnostics
 }
 
