@@ -1042,9 +1042,6 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
     }
 
     if let Some(chain) = &details.backing_chain {
-        if chain.len() > 1 {
-            parts.push(format!("Backing files: {}", chain.len() - 1));
-        }
         for (index, layer) in chain.iter().enumerate().skip(1) {
             let mut description = format!("Backing file {}: {}", index, layer.filename);
             if let Some(format) = &layer.format {
@@ -1069,7 +1066,6 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
     }
 
     if let Some(snapshots) = &details.snapshots {
-        parts.push(format!("Internal snapshots: {}", snapshots.len()));
         for snapshot in snapshots {
             let mut snapshot_details = format!("Snapshot {} — {}", snapshot.id, snapshot.name);
             if let Some(size) = snapshot.vm_state_size {
