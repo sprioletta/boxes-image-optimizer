@@ -234,7 +234,7 @@ fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, g
         .build();
     let start_description = gtk::Label::builder()
         .label(
-            "Inspect files in the standard GNOME Boxes folders with qemu-img. The scan runs in the background and never changes image files.",
+            "Inspect standard GNOME Boxes folders and your additional configured folders with qemu-img. The scan runs in the background and never changes image files.",
         )
         .halign(gtk::Align::Start)
         .wrap(true)
@@ -323,7 +323,7 @@ fn make_images_page() -> (
         .css_classes(["title-1"])
         .build();
     let description = gtk::Label::builder()
-        .label("Identify virtual disk formats from file contents in the standard GNOME Boxes locations.")
+        .label("Identify virtual disk formats from file contents in standard GNOME Boxes locations and any custom folders you add.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
