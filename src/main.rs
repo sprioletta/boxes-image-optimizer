@@ -759,12 +759,10 @@ fn health_label(health: ImageHealth) -> (&'static str, &'static str) {
     }
 }
 
-fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
+fn make_health_badge(candidate: &ImageCandidate) -> gtk::Button {
     let health = image_health(candidate);
     let (label, css_class) = health_label(health);
-    let badge = gtk::Label::new(Some(label));
-    badge.add_css_class("caption");
-    badge.add_css_class(css_class);
+    let badge = make_compact_tag(label, css_class);
     badge.set_tooltip_text(Some(match health {
         ImageHealth::Critical => "QEMU reported corruption or consistency-check errors.",
         ImageHealth::Warning => {
@@ -781,8 +779,8 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
 fn install_compact_tag_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
-        "button.compact-tag.pill { padding: 0px 4px; min-height: 0px; min-width: 0px; }\
-         button.compact-tag label { font-size: 0.65em; padding: 0px; margin: 0px; }",
+        "button.compact-tag.pill { font-size: 0.8em; padding: 0.12em 0.45em; min-height: 0; min-width: 0; }\\
+         button.compact-tag label { padding: 0; margin: 0; }",
     );
 
     if let Some(display) = gtk::gdk::Display::default() {
@@ -794,7 +792,7 @@ fn install_compact_tag_css() {
     }
 }
 
-fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
+fn make_compact_tag(value: &str, style_class: &str) -> gtk::Button {
     let label = gtk::Label::new(Some(value));
     label.add_css_class("caption");
 
@@ -810,6 +808,10 @@ fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
     badge.set_can_target(false);
     badge.set_focusable(false);
     badge
+}
+
+fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
+    make_compact_tag(value, style_class)
 }
 
 fn make_detail_metric(title: &str, value: &str) -> gtk::Widget {
