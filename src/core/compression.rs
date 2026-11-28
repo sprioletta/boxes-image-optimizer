@@ -111,6 +111,7 @@ pub struct AlgorithmEstimate {
     pub sampled_bytes: u64,
     pub compressed_sample_bytes: u64,
     pub estimated_savings_bytes: u64,
+    pub estimated_compressed_bytes: u64,
     pub estimated_savings_percent: f64,
 }
 
@@ -296,9 +297,7 @@ fn qemu_dd_read_parameters(offset: u64, sample_size: u64) -> Result<(u64, u64, u
         .checked_add(sample_size)
         .ok_or_else(|| "Guest-data sample size overflowed.".to_owned())?;
     let read_blocks = bytes_to_read.div_ceil(QEMU_DD_BLOCK_SIZE);
-    let count = skip_blocks
-        .checked_add(read_blocks)
-        .ok_or_else(|| "Guest-data sample block count overflowed.".to_owned())?;
+    let count = read_blocks;
     let read_size = read_blocks
         .checked_mul(QEMU_DD_BLOCK_SIZE)
         .ok_or_else(|| "Guest-data sample read size overflowed.".to_owned())?;
@@ -451,6 +450,7 @@ fn build_algorithm_estimate(
         sampled_bytes,
         compressed_sample_bytes,
         estimated_savings_bytes,
+        estimated_compressed_bytes: data_bytes.saturating_sub(estimated_savings_bytes),
         estimated_savings_percent,
     }
 }
@@ -527,7 +527,7 @@ mod tests {
             super::qemu_dd_read_parameters(2_832_662_528, super::COMPRESSION_SAMPLE_SIZE)
                 .expect("valid qemu dd parameters");
         assert_eq!(skip, 5_532_544);
-        assert_eq!(count - skip, 512);
+        assert_eq!(count, 512);
         assert_eq!(leading, 0);
         assert_eq!(read_size, super::COMPRESSION_SAMPLE_SIZE);
 
@@ -535,7 +535,7 @@ mod tests {
             super::qemu_dd_read_parameters(513, super::COMPRESSION_SAMPLE_SIZE)
                 .expect("valid unaligned qemu dd parameters");
         assert_eq!(skip, 1);
-        assert_eq!(count - skip, 513);
+        assert_eq!(count, 513);
         assert_eq!(leading, 1);
         assert_eq!(read_size, 513 * super::QEMU_DD_BLOCK_SIZE);
     }
