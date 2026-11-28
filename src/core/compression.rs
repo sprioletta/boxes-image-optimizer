@@ -130,8 +130,9 @@ struct DataExtent {
     length: u64,
 }
 
-const COMPRESSION_SAMPLE_SIZE: u64 = 64 * 1024;
-const MAX_COMPRESSION_SAMPLES: usize = 16;
+const COMPRESSION_SAMPLE_SIZE: u64 = 256 * 1024;
+const MAX_COMPRESSION_SAMPLES: usize = 4;
+const QEMU_DD_BLOCK_SIZE: u64 = 512;
 
 /// Estimate current-format compression from up to 1 MiB of read-only guest-data samples.
 ///
@@ -181,8 +182,9 @@ pub fn estimate_current_format_compression(
         return Err("Not enough contiguous allocated guest data for a 64 KiB sample.".to_owned());
     }
 
-    let mut deflate_compressed = 0_u64;
-    let mut zstd_compressed = 0_u64;
+    let mut sampled_data = Vec::with_capacity(
+        offsets.len().saturating_mul(COMPRESSION_SAMPLE_SIZE as usize),
+    );
     let mut zstd_available = format == ImageFormat::Qcow2
         && details
             .qcow2
@@ -192,34 +194,35 @@ pub fn estimate_current_format_compression(
 
     for offset in &offsets {
         let sample = read_guest_sample(path, *offset)?;
-        let deflate_size = compress_sample_with_program("gzip", &["-n", "-c"], &sample)?;
-        deflate_compressed =
-            deflate_compressed.saturating_add(deflate_size.min(COMPRESSION_SAMPLE_SIZE));
-
-        if zstd_available {
-            match compress_sample_with_program("zstd", &["-q", "-c"], &sample) {
-                Ok(size) => {
-                    zstd_compressed =
-                        zstd_compressed.saturating_add(size.min(COMPRESSION_SAMPLE_SIZE));
-                }
-                Err(error) if error.starts_with("Compression utility not found:") => {
-                    zstd_available = false;
-                    zstd_compressed = 0;
-                }
-                Err(error) => return Err(error),
-            }
-        }
+        sampled_data.extend_from_slice(&sample);
     }
 
-    let sampled_bytes = (offsets.len() as u64).saturating_mul(COMPRESSION_SAMPLE_SIZE);
+    let sampled_bytes = sampled_data.len() as u64;
+    let deflate_compressed =
+        compress_sample_with_program("gzip", &["-n", "-c"], &sampled_data)?
+            .min(sampled_bytes);
+    let zstd_compressed = if zstd_available {
+        match compress_sample_with_program("zstd", &["-q", "-c"], &sampled_data) {
+            Ok(size) => Some(size.min(sampled_bytes)),
+            Err(error) if error.starts_with("Compression utility not found:") => {
+                zstd_available = false;
+                None
+            }
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
+
     let deflate = build_algorithm_estimate(
         "DEFLATE (gzip proxy)",
         sampled_bytes,
         deflate_compressed,
         data_bytes,
     );
-    let zstd = zstd_available
-        .then(|| build_algorithm_estimate("Zstandard", sampled_bytes, zstd_compressed, data_bytes));
+    let zstd = zstd_compressed.map(|compressed| {
+        build_algorithm_estimate("Zstandard", sampled_bytes, compressed, data_bytes)
+    });
 
     Ok(CompressionEstimate {
         data_bytes,
@@ -288,21 +291,37 @@ fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
         .collect()
 }
 
+fn qemu_dd_read_parameters(
+    offset: u64,
+    sample_size: u64,
+) -> Result<(u64, u64, u64, u64), String> {
+    let skip_blocks = offset / QEMU_DD_BLOCK_SIZE;
+    let leading_bytes = offset % QEMU_DD_BLOCK_SIZE;
+    let bytes_to_read = leading_bytes
+        .checked_add(sample_size)
+        .ok_or_else(|| "Guest-data sample size overflowed.".to_owned())?;
+    let read_blocks = bytes_to_read.div_ceil(QEMU_DD_BLOCK_SIZE);
+    let count = skip_blocks
+        .checked_add(read_blocks)
+        .ok_or_else(|| "Guest-data sample block count overflowed.".to_owned())?;
+    let read_size = read_blocks
+        .checked_mul(QEMU_DD_BLOCK_SIZE)
+        .ok_or_else(|| "Guest-data sample read size overflowed.".to_owned())?;
+
+    Ok((skip_blocks, count, leading_bytes, read_size))
+}
+
 fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, String> {
     let temporary_directory = TemporarySampleDirectory::create()?;
     let sample_path = temporary_directory.0.join("sample.bin");
-
-    // qemu-img dd applies count to the input length before subtracting skip.
-    // Include the skipped prefix so the output contains the requested sample.
-    let count = offset
-        .checked_add(COMPRESSION_SAMPLE_SIZE)
-        .ok_or_else(|| "Guest-data sample offset overflowed.".to_owned())?;
+    let (skip_blocks, count, leading_bytes, read_size) =
+        qemu_dd_read_parameters(offset, COMPRESSION_SAMPLE_SIZE)?;
 
     let output = Command::new("qemu-img")
         .arg("dd")
-        .arg("bs=1")
+        .arg(format!("bs={QEMU_DD_BLOCK_SIZE}"))
         .arg(format!("count={count}"))
-        .arg(format!("skip={offset}"))
+        .arg(format!("skip={skip_blocks}"))
         .arg(format!("if={}", path.display()))
         .arg(format!("of={}", sample_path.display()))
         .output()
@@ -316,14 +335,17 @@ fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, Str
 
     let sample = std::fs::read(&sample_path)
         .map_err(|error| format!("Could not read temporary guest-data sample: {error}"))?;
-    if sample.len() as u64 != COMPRESSION_SAMPLE_SIZE {
+    if sample.len() as u64 != read_size {
         return Err(format!(
             "qemu-img dd returned an incomplete sample at byte {offset} ({} of {} bytes).",
             sample.len(),
-            COMPRESSION_SAMPLE_SIZE
+            read_size
         ));
     }
-    Ok(sample)
+
+    let start = leading_bytes as usize;
+    let end = start + COMPRESSION_SAMPLE_SIZE as usize;
+    Ok(sample[start..end].to_vec())
 }
 
 struct TemporarySampleDirectory(std::path::PathBuf);
@@ -502,6 +524,25 @@ mod tests {
         assert_eq!(offsets.len(), 8);
         assert_eq!(offsets.first(), Some(&0));
         assert_eq!(offsets.last(), Some(&(13 * super::COMPRESSION_SAMPLE_SIZE)));
+    }
+
+    #[test]
+    fn qemu_dd_uses_sector_sized_reads_and_preserves_unaligned_offsets() {
+        let (skip, count, leading, read_size) =
+            super::qemu_dd_read_parameters(2_832_662_528, super::COMPRESSION_SAMPLE_SIZE)
+                .expect("valid qemu dd parameters");
+        assert_eq!(skip, 5_532_544);
+        assert_eq!(count - skip, 512);
+        assert_eq!(leading, 0);
+        assert_eq!(read_size, super::COMPRESSION_SAMPLE_SIZE);
+
+        let (skip, count, leading, read_size) =
+            super::qemu_dd_read_parameters(513, super::COMPRESSION_SAMPLE_SIZE)
+                .expect("valid unaligned qemu dd parameters");
+        assert_eq!(skip, 1);
+        assert_eq!(count - skip, 513);
+        assert_eq!(leading, 1);
+        assert_eq!(read_size, 513 * super::QEMU_DD_BLOCK_SIZE);
     }
 
     #[test]
