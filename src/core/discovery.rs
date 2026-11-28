@@ -228,39 +228,30 @@ fn inspect_backing_chain(path: &Path) -> Result<Vec<BackingChainLayer>, String> 
 }
 
 fn parse_backing_chain(metadata: &serde_json::Value) -> Result<Vec<BackingChainLayer>, String> {
-    let layers = metadata
-        .as_array()
-        .ok_or_else(|| "qemu-img backing-chain output had an unexpected JSON structure".to_owned())?;
+    let layers = metadata.as_array().ok_or_else(|| {
+        "qemu-img backing-chain output had an unexpected JSON structure".to_owned()
+    })?;
 
     Ok(layers
         .iter()
         .filter_map(|layer| {
             Some(BackingChainLayer {
                 filename: layer.get("filename")?.as_str()?.to_owned(),
-                format: layer.get("format").and_then(serde_json::Value::as_str).map(str::to_owned),
-                virtual_size: layer.get("virtual-size").and_then(serde_json::Value::as_u64),
+                format: layer
+                    .get("format")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+                virtual_size: layer
+                    .get("virtual-size")
+                    .and_then(serde_json::Value::as_u64),
                 allocated_size: layer.get("actual-size").and_then(serde_json::Value::as_u64),
-                backing_file: layer.get("backing-filename").and_then(serde_json::Value::as_str).map(str::to_owned),
+                backing_file: layer
+                    .get("backing-filename")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
             })
         })
         .collect())
-}
-
-fn inspect_space_map(path: &Path) -> Result<SpaceAnalysis, String> {
-    let output = Command::new("qemu-img")
-        .arg("map")
-        .arg("--output=json")
-        .arg(path)
-        .output()
-        .map_err(|error| format!("could not start qemu-img map: {error}"))?;
-
-    if !output.status.success() {
-        return Err("qemu-img map could not read the allocation map".to_owned());
-    }
-
-    let map: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("qemu-img map returned invalid JSON: {error}"))?;
-    parse_space_map(&map)
 }
 
 fn parse_space_map(map: &serde_json::Value) -> Result<SpaceAnalysis, String> {
