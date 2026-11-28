@@ -181,7 +181,7 @@ fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, g
     let (count_card, count_value) = make_metric_card("Images discovered", "0", "No scan performed");
     let (storage_card, storage_value) =
         make_metric_card("Image file size", "—", "Total size of discovered files");
-    let (savings_card, _) = make_metric_card("Potential savings", "—", "Available after analysis");
+    let (savings_card, _) = make_metric_card("Potential savings", "—", "Not estimated: a copy-based conversion test is required");
     metrics.append(&count_card);
     metrics.append(&storage_card);
     metrics.append(&savings_card);
@@ -588,6 +588,20 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
         if qcow2.corrupt == Some(true) {
             parts.push("WARNING: QEMU reports this image as corrupt".to_owned());
         }
+    }
+
+    if let Some(analysis) = &details.space_analysis {
+        if analysis.preallocated_bytes > 0 {
+            parts.push(format!(
+                "Preallocated unused extents: {} across {} extent(s) — review only, not guaranteed savings",
+                format_size(analysis.preallocated_bytes),
+                analysis.preallocated_extents
+            ));
+        } else {
+            parts.push("No preallocated unused extents reported by qemu-img map".to_owned());
+        }
+    } else if let Some(issue) = &details.space_analysis_issue {
+        parts.push(format!("Allocation map unavailable: {issue}"));
     }
 
     if parts.is_empty() {
