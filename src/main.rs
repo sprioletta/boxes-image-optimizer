@@ -781,8 +781,8 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
 fn install_compact_tag_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
-        "button.compact-tag.pill { padding: 1px 5px; min-height: 0; min-width: 0; }\
-         button.compact-tag label { font-size: 0.72em; }",
+        "button.compact-tag.pill { padding: 0px 4px; min-height: 0px; min-width: 0px; }\
+         button.compact-tag label { font-size: 0.65em; padding: 0px; margin: 0px; }",
     );
 
     if let Some(display) = gtk::gdk::Display::default() {
@@ -803,7 +803,6 @@ fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
     badge.add_css_class("pill");
     badge.add_css_class("compact-tag");
     badge.add_css_class(style_class);
-    badge.set_height_request(16);
     badge.set_margin_top(0);
     badge.set_margin_bottom(0);
     badge.set_margin_start(2);
