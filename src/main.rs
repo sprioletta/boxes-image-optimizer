@@ -819,7 +819,9 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         .homogeneous(true)
         .build();
     if let Some(size) = candidate.details.virtual_size {
-        metrics.append(&make_detail_metric("Virtual capacity", &format_size(size)));
+        if size != candidate.file_size {
+            metrics.append(&make_detail_metric("Virtual capacity", &format_size(size)));
+        }
     }
     if let Some(size) = candidate.details.allocated_size {
         if size != candidate.file_size {
@@ -832,7 +834,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
 
     let sections = [
         (
-            "Format details",
+            "Image configuration",
             "dialog-information-symbolic",
             Vec::<String>::new(),
         ),
@@ -861,14 +863,14 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
 
         let index = if line.starts_with("Backing file:") {
             2
-        } else if line.starts_with("QCOW2 compat:")
+        } else if line.starts_with("Compatibility:")
             || line.starts_with("Compression:")
             || line.starts_with("Refcount bits:")
             || line.starts_with("Lazy refcounts:")
             || line.starts_with("Extended L2:")
         {
             0
-        } else if line.starts_with("QCOW2 consistency check:")
+        } else if line.starts_with("Consistency check:")
             || line.starts_with("Checked clusters:")
             || line.starts_with("Allocated clusters:")
             || line.starts_with("Fragmented clusters:")
@@ -876,7 +878,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("Check errors:")
             || line.starts_with("Corruptions:")
             || line.starts_with("Cluster leaks:")
-            || line.starts_with("QCOW2 consistency check unavailable:")
+            || line.starts_with("Consistency check unavailable:")
             || line.starts_with("WARNING:")
         {
             1
@@ -974,7 +976,7 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
     }
     if let Some(qcow2) = &details.qcow2 {
         if let Some(compatibility) = &qcow2.compatibility {
-            parts.push(format!("QCOW2 compat: {compatibility}"));
+            parts.push(format!("Compatibility: {compatibility}"));
         }
         if let Some(compression) = &qcow2.compression_type {
             parts.push(format!("Compression: {compression}"));
@@ -1011,7 +1013,7 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
             _ => "unknown status",
         };
         parts.push(format!(
-            "QCOW2 consistency check: {status} (qemu-img exit {})",
+            "Consistency check: {status} (qemu-img exit {})",
             check.exit_code
         ));
         if let Some(value) = check.total_clusters {
@@ -1036,13 +1038,15 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
             parts.push(format!("Cluster leaks: {value}"));
         }
     } else if let Some(issue) = &details.consistency_check_issue {
-        parts.push(format!("QCOW2 consistency check unavailable: {issue}"));
+        parts.push(format!("Consistency check unavailable: {issue}"));
     }
 
     if let Some(chain) = &details.backing_chain {
-        parts.push(format!("Backing-chain layers: {}", chain.len()));
-        for (index, layer) in chain.iter().enumerate() {
-            let mut description = format!("Layer {}: {}", index + 1, layer.filename);
+        if chain.len() > 1 {
+            parts.push(format!("Backing files: {}", chain.len() - 1));
+        }
+        for (index, layer) in chain.iter().enumerate().skip(1) {
+            let mut description = format!("Backing file {}: {}", index, layer.filename);
             if let Some(format) = &layer.format {
                 description.push_str(&format!(" · {format}"));
             }
