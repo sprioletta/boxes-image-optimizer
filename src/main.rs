@@ -293,7 +293,7 @@ fn make_images_page() -> (
         .css_classes(["title-1"])
         .build();
     let description = gtk::Label::builder()
-        .label("Identify virtual disk formats from file contents in the standard GNOME Boxes locations.")
+        .label("Identify virtual disk formats from file contents in the standard GNOME Boxes locations. For reliable results, close VMs using these images first; read-only queries may be inconsistent while an image is being modified.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
