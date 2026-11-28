@@ -185,7 +185,7 @@ pub fn estimate_current_format_compression(
     let mut sampled_data = Vec::with_capacity(
         offsets.len().saturating_mul(COMPRESSION_SAMPLE_SIZE as usize),
     );
-    let mut zstd_available = format == ImageFormat::Qcow2
+    let zstd_available = format == ImageFormat::Qcow2
         && details
             .qcow2
             .as_ref()
@@ -205,7 +205,6 @@ pub fn estimate_current_format_compression(
         match compress_sample_with_program("zstd", &["-q", "-c"], &sampled_data) {
             Ok(size) => Some(size.min(sampled_bytes)),
             Err(error) if error.starts_with("Compression utility not found:") => {
-                zstd_available = false;
                 None
             }
             Err(error) => return Err(error),
