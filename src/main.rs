@@ -69,7 +69,7 @@ fn build_ui(application: &adw::Application) {
         ("history", "History", "document-open-recent-symbolic"),
     ];
 
-    for (index, (name, label, icon_name)) in pages.iter().enumerate() {
+    for (name, label, icon_name) in pages {
         let row = gtk::ListBoxRow::new();
         let row_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -81,7 +81,7 @@ fn build_ui(application: &adw::Application) {
             .build();
         let icon = gtk::Image::from_icon_name(icon_name);
         let text = gtk::Label::builder()
-            .label(*label)
+            .label(label)
             .halign(gtk::Align::Start)
             .build();
         row_box.append(&icon);
@@ -89,10 +89,10 @@ fn build_ui(application: &adw::Application) {
         row.set_child(Some(&row_box));
         nav_list.append(&row);
 
-        if *name == "tasks" || *name == "history" {
+        if name == "tasks" || name == "history" {
             let page = make_page(
                 label,
-                if *name == "tasks" {
+                if name == "tasks" {
                     "Optimization tasks and progress will be displayed here."
                 } else {
                     "Completed operations and reports will be recorded here."
@@ -100,8 +100,6 @@ fn build_ui(application: &adw::Application) {
             );
             stack.add_named(&page, Some(name));
         }
-
-        let _ = index;
     }
 
     nav_list.connect_row_selected({
@@ -186,7 +184,7 @@ fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, g
     let (count_card, count_value) =
         make_metric_card("Images discovered", "0", "No scan performed");
     let (storage_card, storage_value) =
-        make_metric_card("Storage scanned", "—", "Available after discovery");
+        make_metric_card("Image file size", "—", "Total size of discovered files");
     let (savings_card, _) =
         make_metric_card("Potential savings", "—", "Available after analysis");
     metrics.append(&count_card);
@@ -443,7 +441,7 @@ fn update_discovery_view(
         .candidates
         .iter()
         .map(|candidate| candidate.file_size)
-        .sum::<u64>();
+        .fold(0_u64, |total, size| total.saturating_add(size));
 
     dashboard_count.set_label(&image_count.to_string());
     dashboard_storage.set_label(&format_size(total_bytes));
