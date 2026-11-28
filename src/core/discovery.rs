@@ -221,10 +221,7 @@ fn parse_space_map(map: &serde_json::Value) -> Result<SpaceAnalysis, String> {
         // Count only explicit top-level holes: QEMU reports no data, does not
         // know the range to be zero, no backing-chain depth, and no host offset.
         // Missing map fields are deliberately not interpreted as unallocated.
-        if is_data == Some(false)
-            && is_zero == Some(false)
-            && depth == Some(0)
-            && offset.is_none()
+        if is_data == Some(false) && is_zero == Some(false) && depth == Some(0) && offset.is_none()
         {
             analysis.unallocated_bytes = analysis.unallocated_bytes.saturating_add(length);
             analysis.unallocated_extents = analysis.unallocated_extents.saturating_add(1);
