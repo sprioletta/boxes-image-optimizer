@@ -778,9 +778,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("Backing-chain inspection unavailable:")
         {
             3
-        } else if line.starts_with("Internal snapshots:")
-            || line.starts_with("Snapshot ")
-        {
+        } else if line.starts_with("Internal snapshots:") || line.starts_with("Snapshot ") {
             4
         } else if line.starts_with("Data extents:")
             || line.starts_with("Known-zero extents:")
