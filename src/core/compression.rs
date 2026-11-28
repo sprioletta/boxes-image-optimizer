@@ -544,10 +544,12 @@ mod tests {
     fn calculates_sampled_savings_without_exceeding_data_size() {
         let estimate = super::build_algorithm_estimate("test", 100, 40, 1_000);
         assert_eq!(estimate.estimated_savings_bytes, 600);
+        assert_eq!(estimate.estimated_compressed_bytes, 400);
         assert_eq!(estimate.estimated_savings_percent, 60.0);
 
         let incompressible = super::build_algorithm_estimate("test", 100, 120, 1_000);
         assert_eq!(incompressible.estimated_savings_bytes, 0);
+        assert_eq!(incompressible.estimated_compressed_bytes, 1_000);
         assert_eq!(incompressible.estimated_savings_percent, 0.0);
     }
 
