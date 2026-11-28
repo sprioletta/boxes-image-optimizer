@@ -71,6 +71,8 @@ pub struct ImageDetails {
     pub allocated_size: Option<u64>,
     pub backing_file: Option<String>,
     pub qcow2: Option<Qcow2Details>,
+    /// Format-specific VMDK metadata reported by qemu-img info.
+    pub vmdk: Option<VmdkDetails>,
     /// Internal QCOW2 snapshots reported by qemu-img info.
     /// None means QEMU did not provide a snapshot list.
     pub snapshots: Option<Vec<InternalSnapshot>>,
@@ -143,6 +145,12 @@ pub struct InternalSnapshot {
     pub date_nsec: Option<u64>,
     pub vm_clock_sec: Option<u64>,
     pub vm_clock_nsec: Option<u64>,
+}
+
+/// Format-specific VMDK metadata, when QEMU provides it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VmdkDetails {
+    pub create_type: Option<String>,
 }
 
 /// Format-specific QCOW2 metadata, when QEMU provides it.
@@ -635,10 +643,23 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
         None
     };
 
+    let format_data = metadata
+        .get("format-specific")
+        .and_then(|value| value.get("data"));
+
+    let vmdk = if format == ImageFormat::Vmdk {
+        format_data.map(|data| VmdkDetails {
+            create_type: data
+                .get("create-type")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+        })
+    } else {
+        None
+    };
+
     let qcow2 = if format == ImageFormat::Qcow2 {
-        metadata
-            .get("format-specific")
-            .and_then(|value| value.get("data"))
+        format_data
             .map(|data| Qcow2Details {
                 compatibility: data
                     .get("compat")
@@ -666,6 +687,7 @@ fn parse_image_details(metadata: &serde_json::Value, format: ImageFormat) -> Ima
         allocated_size: number("actual-size"),
         backing_file: string("backing-filename"),
         qcow2,
+        vmdk,
         snapshots,
         snapshot_anomalies: Vec::new(),
         consistency_check: None,
@@ -879,6 +901,21 @@ mod tests {
         assert_eq!(qcow2.lazy_refcounts, Some(true));
         assert_eq!(qcow2.refcount_bits, Some(16));
         assert_eq!(qcow2.corrupt, Some(false));
+    }
+
+    #[test]
+    fn parses_vmdk_create_type_for_compression_assessment() {
+        let metadata = serde_json::json!({
+            "format-specific": {
+                "type": "vmdk",
+                "data": { "create-type": "streamOptimized" }
+            }
+        });
+        let details = super::parse_image_details(&metadata, ImageFormat::Vmdk);
+        assert_eq!(
+            details.vmdk.and_then(|vmdk| vmdk.create_type).as_deref(),
+            Some("streamOptimized")
+        );
     }
 
     #[test]
