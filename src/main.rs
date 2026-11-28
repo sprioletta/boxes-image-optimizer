@@ -594,6 +594,28 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
         }
     }
 
+    if let Some(chain) = &details.backing_chain {
+        parts.push(format!("Backing-chain layers: {}", chain.len()));
+        for (index, layer) in chain.iter().enumerate() {
+            let mut description = format!("Layer {}: {}", index + 1, layer.filename);
+            if let Some(format) = &layer.format {
+                description.push_str(&format!(" · {format}"));
+            }
+            if let Some(size) = layer.virtual_size {
+                description.push_str(&format!(" · virtual: {}", format_size(size)));
+            }
+            if let Some(size) = layer.allocated_size {
+                description.push_str(&format!(" · allocated: {}", format_size(size)));
+            }
+            if let Some(backing) = &layer.backing_file {
+                description.push_str(&format!(" · backing: {backing}"));
+            }
+            parts.push(description);
+        }
+    } else if let Some(issue) = &details.backing_chain_issue {
+        parts.push(format!("Backing-chain inspection unavailable: {issue}"));
+    }
+
     if let Some(snapshots) = &details.snapshots {
         parts.push(format!("Internal snapshots: {}", snapshots.len()));
         for snapshot in snapshots {
