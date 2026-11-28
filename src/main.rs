@@ -388,6 +388,17 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let roots = default_discovery_roots();
             let no_roots = roots.is_empty();
 
+            // Clone GTK handles for this invocation. The clicked signal is an
+            // Fn callback and may run more than once, so its captured handles
+            // must remain available for subsequent clicks.
+            let images_button = images_button.clone();
+            let dashboard_button = dashboard_button.clone();
+            let status_label = status_label.clone();
+            let results_list = results_list.clone();
+            let dashboard_count = dashboard_count.clone();
+            let dashboard_storage = dashboard_storage.clone();
+            let images_count = images_count.clone();
+
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
                     discover_images(&roots, DEFAULT_MAX_DEPTH)
