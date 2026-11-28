@@ -777,15 +777,21 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Label {
     badge
 }
 
-fn make_tag_badge(value: &str, style_class: &str) -> gtk::Label {
-    let badge = gtk::Label::new(Some(value));
-    badge.add_css_class("caption");
+fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
+    let label = gtk::Label::new(Some(value));
+    label.add_css_class("caption");
+
+    let badge = gtk::Button::new();
+    badge.set_child(Some(&label));
     badge.add_css_class("pill");
     badge.add_css_class(style_class);
-    badge.set_margin_top(2);
-    badge.set_margin_bottom(2);
-    badge.set_margin_start(6);
-    badge.set_margin_end(6);
+    badge.set_height_request(24);
+    badge.set_margin_top(1);
+    badge.set_margin_bottom(1);
+    badge.set_margin_start(3);
+    badge.set_margin_end(3);
+    badge.set_can_target(false);
+    badge.set_focusable(false);
     badge
 }
 
