@@ -2,18 +2,21 @@
 
 ## Phase 0 — foundation
 - [x] Establish repository and architecture baseline
-- [ ] Compile-ready application skeleton and CI
-- [ ] Documentation and safety constraints
+- [x] Compile-ready application skeleton and CI
+- [x] Documentation and safety constraints
 
 ## Phase 1 — GNOME application shell
-- Adwaita navigation and page structure
-- Dashboard and empty states
-- Keyboard/accessibility and responsive layout
+- [x] Adwaita navigation and page structure
+- [x] Dashboard and explicit empty states
+- [ ] Keyboard/accessibility and responsive layout
 
 ## Phase 2 — discovery
-- Find Boxes/QEMU images and user-configured locations
-- File classification and metadata collection
-- Safe handling of inaccessible paths
+- [x] Read-only filesystem discovery engine
+- [x] Initial extension-based candidate classification
+- [x] Unit tests for formats, recursion, and missing roots
+- [ ] GNOME Boxes default locations and user-configured locations
+- [ ] File signature and QEMU metadata verification
+- [ ] Safe handling/reporting of inaccessible paths in the UI
 
 ## Phase 3 — analysis
 - Storage and virtual-capacity reporting
