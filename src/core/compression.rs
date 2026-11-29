@@ -529,7 +529,7 @@ mod tests {
             },
         ];
         let offsets = super::select_compression_sample_offsets(&extents);
-        assert_eq!(offsets.len(), super::MAX_COMPRESSION_SAMPLES);
+        assert_eq!(offsets.len(), 8);
         assert_eq!(
             offsets,
             vec![
@@ -543,6 +543,22 @@ mod tests {
                 13 * super::COMPRESSION_SAMPLE_SIZE,
             ]
         );
+    }
+
+    #[test]
+    fn caps_sampling_at_sixteen_evenly_distributed_windows() {
+        let extents = [super::DataExtent {
+            start: 0,
+            length: 64 * super::COMPRESSION_SAMPLE_SIZE,
+        }];
+        let offsets = super::select_compression_sample_offsets(&extents);
+        assert_eq!(offsets.len(), 16);
+        assert_eq!(offsets.first(), Some(&0));
+        assert_eq!(
+            offsets.last(),
+            Some(&(63 * super::COMPRESSION_SAMPLE_SIZE))
+        );
+        assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     #[test]
@@ -565,12 +581,12 @@ mod tests {
     #[test]
     fn estimates_final_file_size_and_overall_compression_rate() {
         let estimate = super::build_algorithm_estimate("test", 100, 40, 1_000, 200, 2_000);
-        assert_eq!(estimate.estimated_final_file_bytes, 1_400);
-        assert_eq!(estimate.estimated_savings_percent, 30.0);
+        assert_eq!(estimate.estimated_final_file_bytes, 1_200);
+        assert_eq!(estimate.estimated_savings_percent, 40.0);
 
         let incompressible = super::build_algorithm_estimate("test", 100, 120, 1_000, 200, 2_000);
-        assert_eq!(incompressible.estimated_final_file_bytes, 2_000);
-        assert_eq!(incompressible.estimated_savings_percent, 0.0);
+        assert_eq!(incompressible.estimated_final_file_bytes, 1_800);
+        assert_eq!(incompressible.estimated_savings_percent, 10.0);
 
         let capped = super::build_algorithm_estimate("test", 100, 0, 5_000, 0, 2_000);
         assert_eq!(capped.estimated_final_file_bytes, 0);
