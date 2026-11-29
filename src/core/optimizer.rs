@@ -172,7 +172,10 @@ fn compress_image_in_place_with_operations(
             );
             Some(estimate.deflate.estimated_savings_percent)
         }
-        Err(_) => None,
+        Err(error) => {
+            stage_timings.push(format!("Compression estimate unavailable: {error}"));
+            None
+        }
     };
     stage_timings.push(format!(
         "Compression estimate (including analysis): {:.2} s",
