@@ -1719,16 +1719,7 @@ fn show_image_details(
 
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
-    details_panel.append(&make_compression_estimator(
-        candidate,
-        context.estimate_manager,
-        context.compression_status,
-        context.compression_progress,
-        context.compression_busy,
-        context.keep_backup_setting,
-        context.window,
-        context.optimize_action_area,
-    ));
+    details_panel.append(&make_compression_estimator(candidate, context));
 
     let sections = [
         (
@@ -2049,14 +2040,18 @@ fn show_image_details(
 
 fn make_compression_estimator(
     candidate: &ImageCandidate,
-    estimate_manager: &EstimateManager,
-    persistent_status: &gtk::Label,
-    persistent_progress: &gtk::ProgressBar,
-    compression_busy: &Rc<Cell<bool>>,
-    keep_backup_setting: &Rc<Cell<bool>>,
-    window: &adw::ApplicationWindow,
-    optimize_action_area: &gtk::Box,
+    context: ImageDetailsContext<'_>,
 ) -> gtk::Widget {
+    let ImageDetailsContext {
+        estimate_manager,
+        compression_status: persistent_status,
+        compression_progress: persistent_progress,
+        compression_busy,
+        keep_backup_setting,
+        window,
+        optimize_action_area,
+    } = context;
+
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(10)
