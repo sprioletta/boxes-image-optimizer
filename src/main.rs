@@ -1363,7 +1363,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         .build();
     let icon = gtk::Image::from_icon_name("weather-clear-symbolic");
     let title = gtk::Label::builder()
-        .label("Compression estimate and test")
+        .label("Compression estimate")
         .halign(gtk::Align::Start)
         .hexpand(true)
         .css_classes(["heading"])
@@ -1377,20 +1377,15 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
             .any(|method| {
                 method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported
             });
-    let estimate_button = gtk::Button::with_label("Estimate compression");
-    estimate_button.set_halign(gtk::Align::Start);
-    estimate_button.add_css_class("suggested-action");
-    estimate_button.set_sensitive(can_estimate);
-
     let estimate_progress = gtk::ProgressBar::builder()
         .show_text(false)
         .pulse_step(0.08)
-        .visible(false)
+        .visible(can_estimate)
         .build();
     let estimate_status_text = if image_health(candidate) == ImageHealth::Critical {
         "Unavailable: QEMU reported corruption."
     } else if can_estimate {
-        "Estimates final file size and compression rate. Read-only; the image is not modified."
+        "Estimating final file size and compression rate…"
     } else {
         "No native compression estimate is available for this format or subformat."
     };
@@ -1406,80 +1401,6 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         .spacing(8)
         .visible(false)
         .build();
-
-    estimate_button.connect_clicked({
-        let path = candidate.path.clone();
-        let format = candidate.format;
-        let details = candidate.details.clone();
-        let button = estimate_button.clone();
-        let progress = estimate_progress.clone();
-        let status = estimate_status.clone();
-        let results = estimate_results.clone();
-        move |_| {
-            button.set_sensitive(false);
-            progress.set_visible(true);
-            results.set_visible(false);
-            while let Some(child) = results.first_child() {
-                results.remove(&child);
-            }
-            status.set_label("Analyzing allocation map and sampling guest data…");
-
-            let pulse_progress = progress.clone();
-            let pulse_source =
-                gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-                    pulse_progress.pulse();
-                    gtk::glib::ControlFlow::Continue
-                });
-
-            let path = path.clone();
-            let details = details.clone();
-            let button = button.clone();
-            let progress = progress.clone();
-            let status = status.clone();
-            let results = results.clone();
-            gtk::glib::MainContext::default().spawn_local(async move {
-                let result = gtk::gio::spawn_blocking(move || {
-                    estimate_current_format_compression(&path, format, &details)
-                })
-                .await;
-
-                pulse_source.remove();
-                progress.set_visible(false);
-
-                match result {
-                    Ok(Ok(estimate)) => {
-                        status.set_label("Estimated final image size and compression rate.");
-
-                        let algorithm_cards = gtk::Box::builder()
-                            .orientation(gtk::Orientation::Horizontal)
-                            .spacing(8)
-                            .homogeneous(true)
-                            .build();
-                        algorithm_cards.append(&make_compression_result_card(
-                            &estimate.deflate,
-                            estimate.original_file_bytes,
-                        ));
-                        if let Some(zstd) = &estimate.zstd {
-                            algorithm_cards.append(&make_compression_result_card(
-                                zstd,
-                                estimate.original_file_bytes,
-                            ));
-                        }
-                        results.append(&algorithm_cards);
-                        results.set_visible(true);
-                    }
-                    Ok(Err(error)) => {
-                        status.set_label(&format!("Estimate unavailable: {error}"));
-                    }
-                    Err(error) => {
-                        status.set_label(&format!("Compression worker failed: {error:?}"));
-                    }
-                }
-
-                button.set_sensitive(can_estimate);
-            });
-        }
-    });
 
     let has_backing = candidate
         .details
@@ -1721,7 +1642,6 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     });
 
     content.append(&heading);
-    content.append(&estimate_button);
     content.append(&estimate_progress);
     content.append(&estimate_status);
     content.append(&estimate_results);
@@ -1733,6 +1653,61 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     content.append(&operation_progress);
     content.append(&operation_status);
     content.append(&operation_results);
+    if can_estimate {
+        let path = candidate.path.clone();
+        let format = candidate.format;
+        let details = candidate.details.clone();
+        let progress = estimate_progress.clone();
+        let status = estimate_status.clone();
+        let results = estimate_results.clone();
+        let pulse_progress = progress.clone();
+        let pulse_source =
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+                pulse_progress.pulse();
+                gtk::glib::ControlFlow::Continue
+            });
+
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let result = gtk::gio::spawn_blocking(move || {
+                estimate_current_format_compression(&path, format, &details)
+            })
+            .await;
+
+            pulse_source.remove();
+            progress.set_visible(false);
+
+            match result {
+                Ok(Ok(estimate)) => {
+                    status.set_label("Estimated final image size and compression rate.");
+
+                    let algorithm_cards = gtk::Box::builder()
+                        .orientation(gtk::Orientation::Horizontal)
+                        .spacing(8)
+                        .homogeneous(true)
+                        .build();
+                    algorithm_cards.append(&make_compression_result_card(
+                        &estimate.deflate,
+                        estimate.original_file_bytes,
+                    ));
+                    if let Some(zstd) = &estimate.zstd {
+                        algorithm_cards.append(&make_compression_result_card(
+                            zstd,
+                            estimate.original_file_bytes,
+                        ));
+                    }
+                    results.append(&algorithm_cards);
+                    results.set_visible(true);
+                }
+                Ok(Err(error)) => {
+                    status.set_label(&format!("Estimate unavailable: {error}"));
+                }
+                Err(error) => {
+                    status.set_label(&format!("Compression worker failed: {error:?}"));
+                }
+            }
+        });
+    }
+
     container.append(&content);
     container.upcast()
 }
