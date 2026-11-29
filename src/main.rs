@@ -1242,6 +1242,7 @@ fn make_images_page(
     let selected_window = window.clone();
     let selected_optimize_action_area = optimize_action_area.clone();
     let selected_technical_popover = active_technical_popover.clone();
+    let selected_scan_button = scan_button.clone();
     results_list.connect_row_selected(move |_, row| {
         if let Some(popover) = selected_technical_popover.borrow_mut().take() {
             popover.popdown();
@@ -1273,6 +1274,7 @@ fn make_images_page(
                     keep_backup_setting: &selected_keep_backup_setting,
                     window: &selected_window,
                     optimize_action_area: &selected_optimize_action_area,
+                    scan_button: &selected_scan_button,
                 },
             );
         } else {
@@ -2166,6 +2168,7 @@ struct ImageDetailsContext<'a> {
     keep_backup_setting: &'a Rc<Cell<bool>>,
     window: &'a adw::ApplicationWindow,
     optimize_action_area: &'a gtk::Box,
+    scan_button: &'a gtk::Button,
 }
 
 fn show_image_details(
