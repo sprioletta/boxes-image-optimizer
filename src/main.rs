@@ -27,6 +27,7 @@ struct DiscoveryUi {
     candidates: Rc<RefCell<Vec<ImageCandidate>>>,
     dashboard_count: gtk::Label,
     dashboard_storage: gtk::Label,
+    dashboard_savings_button: gtk::Button,
     images_count: gtk::Label,
 }
 
@@ -78,7 +79,16 @@ fn build_ui(application: &adw::Application) {
         .vexpand(true)
         .build();
 
-    let (dashboard, dashboard_count, dashboard_storage) = make_dashboard_page();
+    let (
+        dashboard,
+        dashboard_count,
+        dashboard_storage,
+        dashboard_savings_value,
+        dashboard_savings_detail,
+        dashboard_savings_button,
+        dashboard_savings_progress,
+        dashboard_savings_status,
+    ) = make_dashboard_page();
     stack.add_named(&dashboard, Some("dashboard"));
 
     let images_page = make_images_page();
@@ -173,9 +183,18 @@ fn build_ui(application: &adw::Application) {
         candidates,
         dashboard_count,
         dashboard_storage,
+        dashboard_savings_button: dashboard_savings_button.clone(),
         images_count,
     };
     connect_discovery(&discovery_ui);
+    connect_dashboard_estimator(
+        &discovery_ui.candidates,
+        &dashboard_savings_button,
+        &dashboard_savings_value,
+        &dashboard_savings_detail,
+        &dashboard_savings_progress,
+        &dashboard_savings_status,
+    );
 
     let initial_scan_started = Rc::new(Cell::new(false));
     stack.connect_visible_child_notify({
@@ -195,7 +214,16 @@ fn build_ui(application: &adw::Application) {
     window.present();
 }
 
-fn make_dashboard_page() -> (gtk::Widget, gtk::Label, gtk::Label) {
+fn make_dashboard_page() -> (
+    gtk::Widget,
+    gtk::Label,
+    gtk::Label,
+    gtk::Label,
+    gtk::Label,
+    gtk::Button,
+    gtk::ProgressBar,
+    gtk::Label,
+) {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(24)
@@ -228,11 +256,38 @@ fn make_dashboard_page() -> (gtk::Widget, gtk::Label, gtk::Label) {
     let (count_card, count_value) = make_metric_card("Images discovered", "0", "No scan performed");
     let (storage_card, storage_value) =
         make_metric_card("Image file size", "—", "Total size of discovered files");
-    let (savings_card, _) = make_metric_card(
+    let (savings_card, savings_value) = make_metric_card(
         "Potential savings",
         "—",
-        "Not estimated: a copy-based conversion test is required",
+        "Run an estimate across supported images",
     );
+    let savings_detail = gtk::Label::builder()
+        .label("Estimated savings are based on sampled data, not a guaranteed result.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .build();
+    let savings_button = gtk::Button::with_label("Estimate potential savings");
+    savings_button.add_css_class("suggested-action");
+    savings_button.set_halign(gtk::Align::Start);
+    let savings_progress = gtk::ProgressBar::builder()
+        .show_text(true)
+        .visible(false)
+        .build();
+    let savings_status = gtk::Label::builder()
+        .label("Estimate all compatible images on demand.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .build();
+    if let Some(frame) = savings_card.downcast_ref::<gtk::Frame>() {
+        if let Some(card_content) = frame.child().and_downcast::<gtk::Box>() {
+            card_content.append(&savings_detail);
+            card_content.append(&savings_button);
+            card_content.append(&savings_progress);
+            card_content.append(&savings_status);
+        }
+    }
     metrics.append(&count_card);
     metrics.append(&storage_card);
     metrics.append(&savings_card);
@@ -280,7 +335,141 @@ fn make_dashboard_page() -> (gtk::Widget, gtk::Label, gtk::Label) {
         .build();
     content.append(&safety_note);
 
-    (content.upcast(), count_value, storage_value)
+    (
+        content.upcast(),
+        count_value,
+        storage_value,
+        savings_value,
+        savings_detail,
+        savings_button,
+        savings_progress,
+        savings_status,
+    )
+}
+
+fn connect_dashboard_estimator(
+    candidates: &Rc<RefCell<Vec<ImageCandidate>>>,
+    button: &gtk::Button,
+    savings_value: &gtk::Label,
+    savings_detail: &gtk::Label,
+    progress: &gtk::ProgressBar,
+    status: &gtk::Label,
+) {
+    let click_button = button.clone();
+    click_button.connect_clicked({
+        let candidates = candidates.clone();
+        let button = button.clone();
+        let savings_value = savings_value.clone();
+        let savings_detail = savings_detail.clone();
+        let progress = progress.clone();
+        let status = status.clone();
+        move |_| {
+            let all_candidates = candidates.borrow().clone();
+            if all_candidates.is_empty() {
+                status.set_label("Discover images first in the Images tab.");
+                return;
+            }
+
+            let eligible: Vec<_> = all_candidates
+                .into_iter()
+                .filter(|candidate| {
+                    image_health(candidate) != ImageHealth::Critical
+                        && current_format_compression(candidate.format, &candidate.details)
+                            .iter()
+                            .any(|method| {
+                                method.support
+                                    == boxes_image_optimizer::core::compression::SupportLevel::Supported
+                            })
+                })
+                .collect();
+
+            if eligible.is_empty() {
+                savings_value.set_label("—");
+                savings_detail.set_label("No images with supported native compression were found.");
+                status.set_label("No eligible images to estimate.");
+                return;
+            }
+
+            button.set_sensitive(false);
+            progress.set_visible(true);
+            progress.set_fraction(0.0);
+            progress.set_text(Some(&format!("0 / {} images", eligible.len())));
+            savings_value.set_label("Estimating…");
+            savings_detail.set_label("Calculating a combined estimate using the same per-image estimator.");
+            status.set_label("Estimating images sequentially. This may take a few minutes.");
+
+            let button = button.clone();
+            let savings_value = savings_value.clone();
+            let savings_detail = savings_detail.clone();
+            let progress = progress.clone();
+            let status = status.clone();
+            gtk::glib::MainContext::default().spawn_local(async move {
+                let total_eligible = eligible.len();
+                let total_discovered = total_eligible;
+                let mut original_bytes = 0_u64;
+                let mut estimated_final_bytes = 0_u64;
+                let mut estimated_count = 0_usize;
+                let mut failed_count = 0_usize;
+
+                for (index, candidate) in eligible.into_iter().enumerate() {
+                    let path = candidate.path.clone();
+                    let format = candidate.format;
+                    let details = candidate.details.clone();
+                    let result = gtk::gio::spawn_blocking(move || {
+                        estimate_current_format_compression(&path, format, &details)
+                    })
+                    .await;
+
+                    match result {
+                        Ok(Ok(estimate)) => {
+                            original_bytes =
+                                original_bytes.saturating_add(estimate.original_file_bytes);
+                            estimated_final_bytes = estimated_final_bytes
+                                .saturating_add(estimate.deflate.estimated_final_file_bytes);
+                            estimated_count += 1;
+                        }
+                        Ok(Err(_)) | Err(_) => failed_count += 1,
+                    }
+
+                    let completed = index + 1;
+                    progress.set_fraction(completed as f64 / total_eligible as f64);
+                    progress.set_text(Some(&format!(
+                        "{completed} / {total_eligible} images"
+                    )));
+                    status.set_label(&format!(
+                        "Estimated {estimated_count}; unavailable {failed_count}; remaining {}.",
+                        total_eligible - completed
+                    ));
+                }
+
+                if estimated_count == 0 {
+                    savings_value.set_label("—");
+                    savings_detail.set_label("No usable estimates were returned.");
+                    status.set_label(&format!(
+                        "Estimation finished: no successful result across {total_discovered} eligible images."
+                    ));
+                } else {
+                    let saved_bytes = original_bytes.saturating_sub(estimated_final_bytes);
+                    let savings_percent = if original_bytes == 0 {
+                        0.0
+                    } else {
+                        saved_bytes as f64 * 100.0 / original_bytes as f64
+                    };
+                    savings_value.set_label(&format_size(saved_bytes));
+                    savings_detail.set_label(&format!(
+                        "{savings_percent:.1}% estimated reduction · {estimated_count} images analyzed"
+                    ));
+                    status.set_label(&format!(
+                        "Combined estimate complete. {} image(s) unavailable; actual results may differ.",
+                        failed_count
+                    ));
+                }
+
+                progress.set_visible(false);
+                button.set_sensitive(true);
+            });
+        }
+    });
 }
 
 fn make_metric_card(title: &str, value: &str, detail: &str) -> (gtk::Widget, gtk::Label) {
@@ -503,6 +692,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.candidates.clone(),
         ui.dashboard_count.clone(),
         ui.dashboard_storage.clone(),
+        ui.dashboard_savings_button.clone(),
         ui.images_count.clone(),
     );
 
@@ -515,12 +705,14 @@ fn connect_discovery(ui: &DiscoveryUi) {
             candidates,
             dashboard_count,
             dashboard_storage,
+            dashboard_savings_button,
             images_count,
         ) = scan_ui.clone();
 
         let click_button = images_button.clone();
         click_button.connect_clicked(move |_| {
             images_button.set_sensitive(false);
+            dashboard_savings_button.set_sensitive(false);
             status_label.set_label("Inspecting GNOME Boxes files with qemu-img… ");
 
             while let Some(child) = results_list.first_child() {
@@ -542,6 +734,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let candidates = candidates.clone();
             let dashboard_count = dashboard_count.clone();
             let dashboard_storage = dashboard_storage.clone();
+            let dashboard_savings_button = dashboard_savings_button.clone();
             let images_count = images_count.clone();
 
             gtk::glib::MainContext::default().spawn_local(async move {
@@ -576,6 +769,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
                 }
 
                 images_button.set_sensitive(true);
+                dashboard_savings_button.set_sensitive(true);
             });
         });
     }
