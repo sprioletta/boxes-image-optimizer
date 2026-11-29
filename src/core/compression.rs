@@ -2,6 +2,7 @@
 
 use super::discovery::{ImageDetails, ImageFormat};
 use std::process::Command;
+use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SupportLevel {
@@ -120,6 +121,7 @@ pub struct CompressionEstimate {
     pub sample_count: usize,
     pub sample_size: u64,
     pub preallocated_bytes: u64,
+    pub stage_timings: Vec<String>,
     pub deflate: AlgorithmEstimate,
     pub zstd: Option<AlgorithmEstimate>,
 }
@@ -145,6 +147,8 @@ pub fn estimate_current_format_compression(
     format: ImageFormat,
     details: &ImageDetails,
 ) -> Result<CompressionEstimate, String> {
+    let total_started = Instant::now();
+    let mut stage_timings = Vec::new();
     let methods = current_format_compression(format, details);
     if !methods
         .iter()
@@ -153,12 +157,15 @@ pub fn estimate_current_format_compression(
         return Err("Native compression is not confirmed for this image format.".to_owned());
     }
 
+    let metadata_started = Instant::now();
     let metadata = std::fs::symlink_metadata(path)
         .map_err(|error| format!("Could not inspect image file: {error}"))?;
+    stage_timings.push(format!("Image metadata inspection: {:.3} s", metadata_started.elapsed().as_secs_f64()));
     if !metadata.file_type().is_file() {
         return Err("The selected path is no longer a regular file.".to_owned());
     }
 
+    let map_started = Instant::now();
     let map_output = Command::new("qemu-img")
         .arg("map")
         .arg("--output=json")
@@ -172,6 +179,8 @@ pub fn estimate_current_format_compression(
         ));
     }
 
+    stage_timings.push(format!("QEMU allocation map: {:.3} s", map_started.elapsed().as_secs_f64()));
+    let parse_started = Instant::now();
     let original_file_bytes = metadata.len();
     let map: serde_json::Value = serde_json::from_slice(&map_output.stdout)
         .map_err(|error| format!("qemu-img map returned invalid JSON: {error}"))?;
@@ -181,9 +190,14 @@ pub fn estimate_current_format_compression(
         .iter()
         .map(|extent| extent.length)
         .fold(0_u64, u64::saturating_add);
+    stage_timings.push(format!("Allocation map parsing: {:.3} s", parse_started.elapsed().as_secs_f64()));
+    let measure_started = Instant::now();
     let required_bytes = measure_required_output_bytes(path, format, details)?;
+    stage_timings.push(format!("QEMU output-size baseline: {:.3} s", measure_started.elapsed().as_secs_f64()));
+    let sampling_started = Instant::now();
     let sample_size = compression_sample_size(path, format)?;
     let offsets = select_compression_sample_offsets(&extents, sample_size);
+    stage_timings.push(format!("Sample selection: {:.3} s ({} samples, {} each)", sampling_started.elapsed().as_secs_f64(), offsets.len(), sample_size));
     if offsets.is_empty() {
         return Err(
             "Not enough contiguous allocated guest data for one compression sample.".to_owned(),
@@ -198,13 +212,18 @@ pub fn estimate_current_format_compression(
             .and_then(|qcow2| qcow2.compatibility.as_deref())
             .is_some_and(|compatibility| compatibility != "0.10");
 
+    let reading_started = Instant::now();
     for offset in &offsets {
         samples.push(read_guest_sample(path, *offset, sample_size)?);
     }
+    stage_timings.push(format!("Guest sample reads: {:.3} s", reading_started.elapsed().as_secs_f64()));
 
     let sampled_bytes = (samples.len() as u64).saturating_mul(sample_size);
+    let deflate_started = Instant::now();
     let deflate_compressed =
         compress_samples_independently("gzip", &["-n", "-c"], &samples)?.min(sampled_bytes);
+    stage_timings.push(format!("zlib sample compression: {:.3} s", deflate_started.elapsed().as_secs_f64()));
+    let zstd_started = Instant::now();
     let zstd_compressed = if zstd_available {
         match compress_samples_independently("zstd", &["-q", "-c"], &samples) {
             Ok(size) => Some(size.min(sampled_bytes)),
@@ -214,7 +233,11 @@ pub fn estimate_current_format_compression(
     } else {
         None
     };
+    if zstd_available {
+        stage_timings.push(format!("zstd sample compression: {:.3} s", zstd_started.elapsed().as_secs_f64()));
+    }
 
+    let calculation_started = Instant::now();
     let deflate = build_algorithm_estimate(
         "zlib",
         sampled_bytes,
@@ -240,6 +263,11 @@ pub fn estimate_current_format_compression(
         sample_count: offsets.len(),
         sample_size,
         preallocated_bytes,
+        stage_timings: {
+            stage_timings.push(format!("Estimate calculation: {:.3} s", calculation_started.elapsed().as_secs_f64()));
+            stage_timings.push(format!("Total estimate analysis: {:.3} s", total_started.elapsed().as_secs_f64()));
+            stage_timings
+        },
         deflate,
         zstd,
     })
