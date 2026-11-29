@@ -1730,74 +1730,97 @@ fn make_compression_estimator(
 
                 match result {
                     Ok(Ok(compression)) => {
-                        let savings_description = if compression.savings_bytes() >= 0 {
-                            format!(
-                                "Saved {} ({:.1}% smaller)",
-                                format_size(compression.savings_bytes() as u64),
-                                compression.actual_savings_percent
+                        let savings_bytes = compression.savings_bytes();
+                        let (change_title, change_value, change_detail) = if savings_bytes >= 0 {
+                            (
+                                "Space recovered",
+                                format_size(savings_bytes as u64),
+                                format!("{:.1}% smaller", compression.actual_savings_percent),
                             )
                         } else {
-                            format!(
-                                "Image grew by {} ({:.1}%)",
-                                format_size(compression.savings_bytes().unsigned_abs() as u64),
-                                compression.actual_savings_percent.abs()
+                            (
+                                "Additional space used",
+                                format_size(savings_bytes.unsigned_abs() as u64),
+                                format!("{:.1}% larger", compression.actual_savings_percent.abs()),
                             )
                         };
                         status.set_label("Compression completed and content verification passed.");
 
+                        let summary = gtk::Box::builder()
+                            .orientation(gtk::Orientation::Horizontal)
+                            .spacing(8)
+                            .homogeneous(true)
+                            .build();
+                        let (final_card, _) = make_metric_card(
+                            "Final image size",
+                            &format_size(compression.compressed_bytes),
+                            "Verified result",
+                        );
+                        let (change_card, _) =
+                            make_metric_card(change_title, &change_value, &change_detail);
+                        let (method_card, _) =
+                            make_metric_card("Compression method", compression.algorithm, "Applied");
+                        summary.append(&final_card);
+                        summary.append(&change_card);
+                        summary.append(&method_card);
+                        results.append(&summary);
+
+                        let details = gtk::Box::builder()
+                            .orientation(gtk::Orientation::Vertical)
+                            .spacing(6)
+                            .build();
                         append_compression_result(
-                            &results,
+                            &details,
                             "Original file size",
                             &format_size(compression.original_bytes),
                         );
-                        append_compression_result(
-                            &results,
-                            "Compressed file size",
-                            &format_size(compression.compressed_bytes),
-                        );
-                        append_compression_result(&results, "Compression algorithm", compression.algorithm);
-                        append_compression_result(&results, "Actual result", &savings_description);
                         if let Some(estimate) = compression.estimated_deflate_savings_percent {
                             append_compression_result(
-                                &results,
-                                "Sampled DEFLATE estimate",
-                                &format!("{estimate:.1}% payload reduction"),
+                                &details,
+                                "Estimated savings",
+                                &format!("{estimate:.1}%"),
                             );
                             append_compression_result(
-                                &results,
-                                "Difference",
+                                &details,
+                                "Difference from actual result",
                                 &format!(
-                                    "{:.1} percentage points (actual file-size change minus estimated payload reduction)",
+                                    "{:.1} percentage points",
                                     compression.actual_savings_percent - estimate
                                 ),
                             );
                         } else {
                             append_compression_result(
-                                &results,
-                                "Sampled estimate",
-                                "Unavailable; the actual compression result is still measured.",
+                                &details,
+                                "Estimated savings",
+                                "Unavailable; the actual result was measured.",
                             );
                         }
                         if let Some(backup_path) = compression.backup_path {
                             append_compression_result(
-                                &results,
+                                &details,
                                 "Original backup",
                                 &backup_path.display().to_string(),
                             );
                         } else {
                             append_compression_result(
-                                &results,
+                                &details,
                                 "Original backup",
-                                "Not retained (backup option was disabled).",
+                                "Not retained.",
                             );
                         }
                         let caveat = gtk::Label::builder()
-                            .label("The estimate measures sampled guest-data payload. The actual result measures the whole image file and also reflects sparse zero-block handling and metadata, so the percentages are useful to compare but are not identical metrics. Run Analyze images again to refresh the inventory.")
+                            .label("The estimate is based on sampled guest-data payload. The actual result measures the complete image file, including metadata and sparse zero-block handling; the two percentages are therefore not identical metrics.")
                             .halign(gtk::Align::Start)
                             .wrap(true)
                             .css_classes(["dim-label", "caption"])
                             .build();
-                        results.append(&caveat);
+                        details.append(&caveat);
+                        let details_expander = gtk::Expander::builder()
+                            .label("Technical details")
+                            .expanded(false)
+                            .child(&details)
+                            .build();
+                        results.append(&details_expander);
                         results.set_visible(true);
                     }
                     Ok(Err(error)) => {
@@ -1844,7 +1867,10 @@ fn make_compression_estimator(
             progress.set_visible(false);
             match result {
                 Ok(estimate) => {
-                    status.set_label("Estimated final image size and compression rate.");
+                    status.set_label(&format!(
+                        "Current image size: {}",
+                        format_size(estimate.original_file_bytes)
+                    ));
                     let algorithm_cards = gtk::Box::builder()
                         .orientation(gtk::Orientation::Horizontal)
                         .spacing(8)
@@ -1895,7 +1921,7 @@ fn append_compression_result(results: &gtk::Box, title: &str, value: &str) {
 
 fn make_compression_result_card(
     estimate: &boxes_image_optimizer::core::compression::AlgorithmEstimate,
-    original_file_bytes: u64,
+    _original_file_bytes: u64,
 ) -> gtk::Widget {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -1922,27 +1948,15 @@ fn make_compression_result_card(
         .css_classes(["dim-label", "caption"])
         .build();
     let rate = gtk::Label::builder()
-        .label(format!(
-            "{:.1}% estimated savings",
-            estimate.estimated_savings_percent
-        ))
+        .label(format!("{:.1}% smaller", estimate.estimated_savings_percent))
         .halign(gtk::Align::Start)
         .css_classes(["heading"])
-        .build();
-    let original = gtk::Label::builder()
-        .label(format!(
-            "Current size: {}",
-            format_size(original_file_bytes)
-        ))
-        .halign(gtk::Align::Start)
-        .css_classes(["dim-label", "caption"])
         .build();
 
     content.append(&algorithm);
     content.append(&final_size);
     content.append(&final_size_caption);
     content.append(&rate);
-    content.append(&original);
 
     let frame = gtk::Frame::new(None);
     frame.add_css_class("card");
