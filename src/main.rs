@@ -2566,6 +2566,9 @@ fn make_compression_estimator(
                                     "Not retained.",
                                 );
                             }
+                            for timing in &compression.stage_timings {
+                                append_compression_result(&technical_details, "Timing", timing);
+                            }
                             let caveat = gtk::Label::builder()
                                 .label("The estimate is based on sampled guest-data payload. The actual result measures the complete image file, including metadata and sparse zero-block handling; the two percentages are therefore not identical metrics.")
                                 .halign(gtk::Align::Start)
