@@ -1321,7 +1321,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
     } else {
         for candidate in &report.candidates {
             view.results_list
-                .append(&make_image_inventory_row(candidate));
+                .append(&make_image_inventory_row(candidate, view.results_list));
         }
         view.results_list.invalidate_sort();
 
@@ -1408,24 +1408,24 @@ fn update_inventory_result_count(
 fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     let popover = gtk::Popover::new();
     popover.set_position(gtk::PositionType::Right);
-    popover.set_autohide(true);
     popover.set_has_arrow(true);
+    popover.set_autohide(false);
 
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(14)
-        .margin_bottom(14)
-        .margin_start(14)
-        .margin_end(14)
+        .spacing(8)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
         .build();
 
-    let title = gtk::Label::builder()
+    let heading = gtk::Label::builder()
         .label("Technical details")
         .halign(gtk::Align::Start)
         .css_classes(["title-3"])
         .build();
-    content.append(&title);
+    content.append(&heading);
 
     let mut sections: Vec<(&str, Vec<String>)> = vec![
         ("Image configuration", Vec::new()),
@@ -1441,9 +1441,7 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
             || line.starts_with("Layer ")
         {
             2
-        } else if line.starts_with("Internal snapshots")
-            || line.starts_with("Snapshot ")
-        {
+        } else if line.starts_with("Internal snapshots") || line.starts_with("Snapshot ") {
             3
         } else if line.starts_with("Data extents")
             || line.starts_with("Known-zero extents")
@@ -1475,13 +1473,11 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
 
     let compression_methods = current_format_compression(candidate.format, &candidate.details);
     if !compression_methods.is_empty() {
-        let mut lines = Vec::new();
-        for method in compression_methods {
-            lines.push(format!("{}: {}", method.name, method.support.label()));
-            lines.push(format!("Explanation: {}", method.explanation));
-        }
         sections[0].1.push("Compression methods:".to_owned());
-        sections[0].1.extend(lines);
+        for method in compression_methods {
+            sections[0].1.push(format!("{}: {}", method.name, method.support.label()));
+            sections[0].1.push(format!("Explanation: {}", method.explanation));
+        }
     }
 
     let mut has_content = false;
@@ -1489,77 +1485,70 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
         if lines.is_empty() {
             continue;
         }
-        if has_content {
-            content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        }
-        has_content = true;
 
-        let section_heading = gtk::Label::builder()
-            .label(section_title)
-            .halign(gtk::Align::Start)
-            .css_classes(["heading"])
-            .build();
-        content.append(&section_heading);
+        let group = adw::PreferencesGroup::new();
+        group.set_title(section_title);
 
         for line in lines {
+            if line == "Compression methods:" {
+                let label = gtk::Label::builder()
+                    .label("Compression methods")
+                    .halign(gtk::Align::Start)
+                    .css_classes(["heading"])
+                    .margin_top(6)
+                    .build();
+                group.add(&adw::ActionRow::builder().title(" ").build());
+                content.append(&label);
+                continue;
+            }
+
             let (field, value) = line
                 .split_once(':')
                 .map(|(field, value)| (field.trim(), value.trim()))
                 .unwrap_or(("Details", line.as_str()));
 
-            let row = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(3)
+            let row = adw::ActionRow::builder()
+                .title(field)
+                .subtitle(value)
+                .subtitle_selectable(true)
                 .build();
-            let field_label = gtk::Label::builder()
-                .label(field)
-                .halign(gtk::Align::Start)
-                .css_classes(["caption", "dim-label"])
-                .build();
-            let value_label = gtk::Label::builder()
-                .label(value)
-                .halign(gtk::Align::Start)
-                .wrap(true)
-                .selectable(true)
-                .max_width_chars(64)
-                .css_classes(["body"])
-                .build();
+            row.add_css_class("property");
 
             if line.starts_with("WARNING:")
                 || value.contains("CORRUPTED")
                 || value.to_lowercase().contains("corrupt")
             {
-                value_label.add_css_class("error");
+                row.add_css_class("error");
             }
-
-            row.append(&field_label);
-            row.append(&value_label);
-            content.append(&row);
+            group.add(&row);
         }
+
+        content.append(&group);
+        has_content = true;
     }
 
     if !has_content {
-        let empty_label = gtk::Label::builder()
-            .label("No additional technical information is available for this image.")
-            .halign(gtk::Align::Start)
-            .wrap(true)
-            .css_classes(["dim-label"])
+        let empty = adw::StatusPage::builder()
+            .icon_name("dialog-information-symbolic")
+            .title("No additional details")
+            .description("QEMU did not provide additional technical information for this image.")
             .build();
-        content.append(&empty_label);
+        content.append(&empty);
     }
 
     let scrolled = gtk::ScrolledWindow::new();
-    scrolled.set_min_content_width(380);
-    scrolled.set_max_content_width(520);
-    scrolled.set_min_content_height(160);
-    scrolled.set_max_content_height(480);
-    scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+    scrolled.set_min_content_width(320);
+    scrolled.set_max_content_width(420);
+    scrolled.set_min_content_height(120);
+    scrolled.set_max_content_height(360);
+    scrolled.set_propagate_natural_width(true);
+    scrolled.set_policy(gtk::PolicyType::NEVER, gtk::PolicyType::AUTOMATIC);
     scrolled.set_child(Some(&content));
     popover.set_child(Some(&scrolled));
     popover
 }
 
-fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
+fn make_image_inventory_row(candidate: &ImageCandidate, results_list: &gtk::ListBox) -> gtk::ListBoxRow {
     let health = image_health(candidate);
     let is_critical = health == ImageHealth::Critical;
 
@@ -1607,14 +1596,30 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     technical_button.set_tooltip_text(Some("Show additional technical details"));
     let technical_popover = make_technical_details_popover(candidate);
     technical_popover.set_parent(&technical_button);
-    technical_button.connect_clicked({
-        let technical_popover = technical_popover.clone();
-        move |_| {
-            if technical_popover.is_visible() {
-                technical_popover.popdown();
-            } else {
-                technical_popover.popup();
-            }
+    technical_popover.set_autohide(false);
+
+    let row_for_button = row.clone();
+    let list_for_button = results_list.clone();
+    let popover_for_button = technical_popover.clone();
+    technical_button.connect_clicked(move |_| {
+        let was_open = popover_for_button.is_visible();
+        // Selecting the row explicitly keeps the information action and the
+        // inventory selection in sync, including when the popover is open.
+        list_for_button.select_row(Some(&row_for_button));
+        if was_open {
+            popover_for_button.popdown();
+        } else {
+            popover_for_button.popup();
+        }
+    });
+
+    // A selection change closes this row's popover. Disabling autohide above
+    // lets the click reach GtkListBox instead of being consumed by the popup.
+    let row_for_selection = row.clone();
+    let popover_for_selection = technical_popover.clone();
+    results_list.connect_row_selected(move |_, selected_row| {
+        if selected_row.is_none_or(|selected| selected != &row_for_selection) {
+            popover_for_selection.popdown();
         }
     });
     metadata.append(&technical_button);
