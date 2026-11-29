@@ -1276,9 +1276,8 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
         .iter()
         .filter(|candidate| image_health(candidate) == ImageHealth::Partial)
         .count();
-    let clear_count = image_count.saturating_sub(
-        critical_count + review_count + partial_count + in_use_count,
-    );
+    let clear_count =
+        image_count.saturating_sub(critical_count + review_count + partial_count + in_use_count);
 
     view.dashboard_count.set_label(&image_count.to_string());
     view.dashboard_storage.set_label(&format_size(total_bytes));
