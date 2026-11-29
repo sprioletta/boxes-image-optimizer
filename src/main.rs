@@ -1256,6 +1256,11 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
         .map(|candidate| candidate.file_size)
         .fold(0_u64, |total, size| total.saturating_add(size));
 
+    let in_use_count = report
+        .candidates
+        .iter()
+        .filter(|candidate| image_health(candidate) == ImageHealth::InUse)
+        .count();
     let critical_count = report
         .candidates
         .iter()
@@ -1271,7 +1276,9 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
         .iter()
         .filter(|candidate| image_health(candidate) == ImageHealth::Partial)
         .count();
-    let clear_count = image_count.saturating_sub(critical_count + review_count + partial_count);
+    let clear_count = image_count.saturating_sub(
+        critical_count + review_count + partial_count + in_use_count,
+    );
 
     view.dashboard_count.set_label(&image_count.to_string());
     view.dashboard_storage.set_label(&format_size(total_bytes));
@@ -1303,7 +1310,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
     }
 
     view.status_label.set_label(&format!(
-        "{image_count} images · {clear_count} no anomaly · {review_count} review · {partial_count} partial · {critical_count} critical · {} scan issue(s). Read-only scan.",
+        "{image_count} images · {clear_count} no issue reported · {in_use_count} in use · {review_count} review · {partial_count} partial · {critical_count} critical · {} scan issue(s). Read-only scan.",
         report.issues.len()
     ));
 
@@ -1468,9 +1475,6 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     format_size_row.append(&size_label);
 
     metadata.append(&make_health_badge(candidate));
-    if in_use {
-        metadata.append(&make_tag_badge("In use", "warning"));
-    }
     metadata.append(&format_size_row);
 
     row_content.append(&icon);
@@ -1517,6 +1521,7 @@ enum ImageHealth {
     Critical,
     Warning,
     Partial,
+    InUse,
     NoAnomalyReported,
 }
 
@@ -1553,6 +1558,12 @@ fn image_health(candidate: &ImageCandidate) -> ImageHealth {
         return ImageHealth::Partial;
     }
 
+    // A live image is not a clean bill of health: deeper diagnostics are
+    // intentionally skipped while another process owns the image.
+    if ensure_image_not_in_use(&candidate.path, None).is_err() {
+        return ImageHealth::InUse;
+    }
+
     ImageHealth::NoAnomalyReported
 }
 
@@ -1561,6 +1572,7 @@ fn health_label(health: ImageHealth) -> (&'static str, &'static str) {
         ImageHealth::Critical => ("Critical", "error"),
         ImageHealth::Warning => ("Review", "warning"),
         ImageHealth::Partial => ("Partial", "warning"),
+        ImageHealth::InUse => ("In use", "warning"),
         ImageHealth::NoAnomalyReported => ("No issue reported", "success"),
     }
 }
@@ -1575,6 +1587,7 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Button {
             "Anomalies were found in the backing chain, snapshots or consistency check."
         }
         ImageHealth::Partial => "One or more diagnostic checks could not be completed.",
+        ImageHealth::InUse => "The image is open by another process; full diagnostics and estimates are skipped.",
         ImageHealth::NoAnomalyReported => {
             "The available checks did not report an issue. This is not a guarantee that the image is free of all faults."
         }
@@ -1713,6 +1726,10 @@ fn show_image_details(
             ),
             ImageHealth::Partial => (
                 "Partial inspection: some diagnostic checks were unavailable.",
+                "warning",
+            ),
+            ImageHealth::InUse => (
+                "Image is currently in use. Full diagnostics and compression estimates are skipped.",
                 "warning",
             ),
             ImageHealth::NoAnomalyReported => {
