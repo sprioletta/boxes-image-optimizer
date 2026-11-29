@@ -2240,7 +2240,7 @@ fn make_compression_estimator(
         keep_backup_setting,
         window,
         optimize_action_area,
-        .. 
+        ..
     } = context;
 
     let container = gtk::Box::builder()
