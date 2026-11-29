@@ -329,7 +329,7 @@ fn make_images_page() -> ImagesPage {
         .css_classes(["title-1"])
         .build();
     let description = gtk::Label::builder()
-        .label("Inspect virtual disk images found in the standard GNOME Boxes locations. Close VMs using these images first; read-only queries may be inconsistent while an image is being modified.")
+        .label("Find and inspect virtual disks managed by GNOME Boxes. Close their VMs before scanning for the most reliable results.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -359,7 +359,7 @@ fn make_images_page() -> ImagesPage {
     ));
 
     let status_label = gtk::Label::builder()
-        .label("No scan performed. Select Analyze images to begin.")
+        .label("Ready to scan. Close running VMs, then select Analyze images. The scan is read-only.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -423,12 +423,19 @@ fn make_images_page() -> ImagesPage {
     let selected_details_panel = details_panel.clone();
     results_list.connect_row_selected(move |_, row| {
         let Some(row) = row else {
+            reset_details_panel(&selected_details_panel);
             return;
         };
         let index = row.index() as usize;
         let candidate = selected_candidates.borrow().get(index).cloned();
         if let Some(candidate) = candidate {
-            show_image_details(&selected_details_panel, &candidate);
+            if image_health(&candidate) == ImageHealth::Critical {
+                reset_details_panel(&selected_details_panel);
+            } else {
+                show_image_details(&selected_details_panel, &candidate);
+            }
+        } else {
+            reset_details_panel(&selected_details_panel);
         }
     });
 
@@ -582,6 +589,23 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
         .map(|candidate| candidate.file_size)
         .fold(0_u64, |total, size| total.saturating_add(size));
 
+    let critical_count = report
+        .candidates
+        .iter()
+        .filter(|candidate| image_health(candidate) == ImageHealth::Critical)
+        .count();
+    let review_count = report
+        .candidates
+        .iter()
+        .filter(|candidate| image_health(candidate) == ImageHealth::Warning)
+        .count();
+    let partial_count = report
+        .candidates
+        .iter()
+        .filter(|candidate| image_health(candidate) == ImageHealth::Partial)
+        .count();
+    let clear_count = image_count.saturating_sub(critical_count + review_count + partial_count);
+
     view.dashboard_count.set_label(&image_count.to_string());
     view.dashboard_storage.set_label(&format_size(total_bytes));
     view.images_count
@@ -589,7 +613,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
 
     if no_roots {
         view.status_label.set_label(
-            "No standard GNOME Boxes image folder was found. The scan did not search outside those locations.",
+            "No GNOME Boxes image folder found. Only the two standard GNOME Boxes locations are scanned.",
         );
         append_result_message(
             view.results_list,
@@ -600,98 +624,20 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
     }
 
     view.status_label.set_label(&format!(
-        "Inspection complete. {} issue(s) reported. No files were changed.",
+        "{image_count} images · {clear_count} no anomaly · {review_count} review · {partial_count} partial · {critical_count} critical · {} scan issue(s). Read-only scan.",
         report.issues.len()
     ));
 
     if report.candidates.is_empty() {
         append_result_message(
             view.results_list,
-            "No supported virtual disk images were identified. Files with unknown formats and ambiguous RAW files are skipped.",
+            "No supported virtual disk images were identified. Unknown formats and ambiguous RAW files are skipped.",
         );
     } else {
         *view.candidates.borrow_mut() = report.candidates.clone();
 
         for candidate in &report.candidates {
-            let row_content = gtk::Box::builder()
-                .orientation(gtk::Orientation::Horizontal)
-                .spacing(10)
-                .margin_top(9)
-                .margin_bottom(9)
-                .margin_start(12)
-                .margin_end(12)
-                .build();
-
-            let icon = gtk::Image::from_icon_name("drive-harddisk-symbolic");
-            icon.add_css_class("dim-label");
-
-            let summary = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(3)
-                .hexpand(true)
-                .build();
-            let filename = candidate
-                .path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| candidate.path.display().to_string());
-            let name_label = gtk::Label::builder()
-                .label(filename)
-                .halign(gtk::Align::Start)
-                .ellipsize(gtk::pango::EllipsizeMode::Middle)
-                .build();
-            let location = candidate
-                .path
-                .parent()
-                .map(|path| path.display().to_string())
-                .unwrap_or_default();
-            let path_label = gtk::Label::builder()
-                .label(location)
-                .halign(gtk::Align::Start)
-                .ellipsize(gtk::pango::EllipsizeMode::Middle)
-                .css_classes(["dim-label", "caption"])
-                .build();
-            summary.append(&name_label);
-            summary.append(&path_label);
-
-            let metadata = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(3)
-                .halign(gtk::Align::End)
-                .build();
-            let format_badge =
-                make_tag_badge(&candidate.format.as_str().to_ascii_lowercase(), "accent");
-            let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
-            size_label.add_css_class("numeric");
-            metadata.append(&make_health_badge(candidate));
-            metadata.append(&format_badge);
-            metadata.append(&size_label);
-
-            row_content.append(&icon);
-            row_content.append(&summary);
-            row_content.append(&metadata);
-
-            let row = gtk::ListBoxRow::new();
-            let is_critical = image_health(candidate) == ImageHealth::Critical;
-            let tooltip = if is_critical {
-                format!(
-                    "{} {} — unavailable: QEMU reported image corruption",
-                    candidate.path.display(),
-                    candidate.format.as_str()
-                )
-            } else {
-                format!("{} {}", candidate.path.display(), candidate.format.as_str())
-            };
-            row.set_tooltip_text(Some(&tooltip));
-            row.set_child(Some(&row_content));
-
-            if is_critical {
-                row.set_selectable(false);
-                row.set_activatable(false);
-                row.set_opacity(0.45);
-            }
-
-            view.results_list.append(&row);
+            view.results_list.append(&make_image_inventory_row(candidate));
         }
 
         let first_usable_row = view
@@ -717,6 +663,86 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
     }
 }
 
+fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
+    let health = image_health(candidate);
+    let is_critical = health == ImageHealth::Critical;
+    let (health_text, _) = health_label(health);
+
+    let row_content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(10)
+        .margin_top(9)
+        .margin_bottom(9)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+
+    let icon = gtk::Image::from_icon_name("drive-harddisk-symbolic");
+    icon.add_css_class("dim-label");
+
+    let summary = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(3)
+        .hexpand(true)
+        .build();
+    let filename = candidate
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| candidate.path.display().to_string());
+    let name_label = gtk::Label::builder()
+        .label(filename)
+        .halign(gtk::Align::Start)
+        .ellipsize(gtk::pango::EllipsizeMode::Middle)
+        .build();
+    let location = candidate
+        .path
+        .parent()
+        .map(|path| path.display().to_string())
+        .unwrap_or_default();
+    let path_label = gtk::Label::builder()
+        .label(location)
+        .halign(gtk::Align::Start)
+        .ellipsize(gtk::pango::EllipsizeMode::Middle)
+        .css_classes(["dim-label", "caption"])
+        .build();
+    summary.append(&name_label);
+    summary.append(&path_label);
+
+    let metadata = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(3)
+        .halign(gtk::Align::End)
+        .build();
+    let format_badge =
+        make_tag_badge(&candidate.format.as_str().to_ascii_lowercase(), "accent");
+    let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
+    size_label.add_css_class("numeric");
+    metadata.append(&make_health_badge(candidate));
+    metadata.append(&format_badge);
+    metadata.append(&size_label);
+
+    row_content.append(&icon);
+    row_content.append(&summary);
+    row_content.append(&metadata);
+
+    let row = gtk::ListBoxRow::new();
+    row.set_tooltip_text(Some(&format!(
+        "{} {} {}",
+        candidate.path.display(),
+        candidate.format.as_str(),
+        health_text
+    )));
+    row.set_child(Some(&row_content));
+
+    if is_critical {
+        row.set_selectable(false);
+        row.set_activatable(false);
+        row.set_opacity(0.45);
+    }
+
+    row
+}
 fn reset_details_panel(details_panel: &gtk::Box) {
     while let Some(child) = details_panel.first_child() {
         details_panel.remove(&child);
@@ -900,8 +926,8 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
 
     let sections = [
         (
-            "Image configuration",
-            "dialog-information-symbolic",
+            "Integrity and diagnostics",
+            "security-high-symbolic",
             Vec::<String>::new(),
         ),
         (
@@ -910,8 +936,8 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             Vec::<String>::new(),
         ),
         (
-            "Integrity and diagnostics",
-            "security-high-symbolic",
+            "Image configuration",
+            "dialog-information-symbolic",
             Vec::<String>::new(),
         ),
         ("Backing chain", "folder-symbolic", Vec::<String>::new()),
@@ -940,7 +966,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("Lazy refcounts:")
             || line.starts_with("Extended L2:")
         {
-            0
+            2
         } else if line.starts_with("Consistency check:")
             || line.starts_with("Checked clusters:")
             || line.starts_with("Allocated clusters:")
@@ -954,7 +980,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             || line.starts_with("Consistency check unavailable:")
             || line.starts_with("WARNING:")
         {
-            2
+            0
         } else if line.starts_with("Backing-chain")
             || line.starts_with("Layer ")
             || line.starts_with("Backing-chain inspection unavailable:")
@@ -972,7 +998,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         {
             5
         } else {
-            1
+            2
         };
         section_lines[index].2.push(line.to_owned());
     }
@@ -1075,11 +1101,13 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     let button = gtk::Button::with_label("Estimate compression");
     button.set_halign(gtk::Align::Start);
     button.add_css_class("pill");
-    let can_estimate = current_format_compression(candidate.format, &candidate.details)
-        .iter()
-        .any(|method| {
-            method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported
-        });
+    let can_estimate = image_health(candidate) != ImageHealth::Critical
+        && current_format_compression(candidate.format, &candidate.details)
+            .iter()
+            .any(|method| {
+                method.support
+                    == boxes_image_optimizer::core::compression::SupportLevel::Supported
+            });
     button.set_sensitive(can_estimate);
 
     let progress = gtk::ProgressBar::builder()
