@@ -1459,7 +1459,7 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
         .valign(gtk::Align::Center)
         .build();
     let format_badge = make_tag_badge(&candidate.format.as_str().to_ascii_lowercase(), "accent");
-    let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
+    let size_label = gtk::Label::new(Some(&format!("File size: {}", format_size(candidate.file_size))));
     size_label.add_css_class("numeric");
     size_label.add_css_class("caption");
     size_label.add_css_class("dim-label");
@@ -2478,10 +2478,7 @@ fn make_compression_estimator(
             progress.set_visible(false);
             match result {
                 Ok(estimate) => {
-                    status.set_label(&format!(
-                        "Current image size: {}",
-                        format_size(estimate.original_file_bytes)
-                    ));
+                    status.set_label("Compression estimate completed.");
                     status.remove_css_class("dim-label");
                     status.add_css_class("success");
                     let algorithm_cards = gtk::Box::builder()
