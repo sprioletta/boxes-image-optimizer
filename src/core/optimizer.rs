@@ -620,7 +620,10 @@ mod tests {
             .expect("create next backup");
 
         assert_eq!(backup, root.join("disk.qcow2.bak.2"));
-        assert_eq!(fs::read(&first_backup).expect("read existing backup"), b"keep this backup");
+        assert_eq!(
+            fs::read(&first_backup).expect("read existing backup"),
+            b"keep this backup"
+        );
         assert_eq!(fs::read(&backup).expect("read new backup"), b"original image");
         assert!(fs::symlink_metadata(&symlink_backup)
             .expect("inspect symlink")
