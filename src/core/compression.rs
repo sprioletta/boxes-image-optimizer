@@ -1,6 +1,8 @@
 //! Read-only compression capabilities for the image's existing format.
 
 use super::discovery::{ImageDetails, ImageFormat};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
@@ -114,6 +116,41 @@ pub struct AlgorithmEstimate {
 }
 
 /// Read-only estimate of final file size and overall compression rate.
+/// Filesystem identity used to decide whether a sampled estimate is still reusable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageFingerprint {
+    device: u64,
+    inode: u64,
+    file_size: u64,
+    modified_seconds: i64,
+    modified_nanoseconds: i64,
+    changed_seconds: i64,
+    changed_nanoseconds: i64,
+}
+
+impl ImageFingerprint {
+    pub fn from_path(path: &Path) -> Result<Self, String> {
+        let metadata = std::fs::symlink_metadata(path)
+            .map_err(|error| format!("Could not inspect image file: {error}"))?;
+        if !metadata.file_type().is_file() {
+            return Err("The selected path is no longer a regular file.".to_owned());
+        }
+        Ok(Self::from_metadata(&metadata))
+    }
+
+    pub fn from_metadata(metadata: &std::fs::Metadata) -> Self {
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            file_size: metadata.len(),
+            modified_seconds: metadata.mtime(),
+            modified_nanoseconds: metadata.mtime_nsec(),
+            changed_seconds: metadata.ctime(),
+            changed_nanoseconds: metadata.ctime_nsec(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CompressionEstimate {
     pub original_file_bytes: u64,
@@ -795,6 +832,24 @@ mod tests {
             super::build_algorithm_estimate("test", 100, 100, 1_000, 2_500, 2_000);
         assert_eq!(larger_than_original.estimated_final_file_bytes, 2_500);
         assert_eq!(larger_than_original.estimated_savings_percent, -25.0);
+    }
+
+    #[test]
+    fn image_fingerprint_detects_same_size_content_rewrites() {
+        let path = std::env::temp_dir().join(format!(
+            "boxes-image-optimizer-fingerprint-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock after epoch")
+                .as_nanos()
+        ));
+        std::fs::write(&path, b"original-data").expect("write original image");
+        let original = super::ImageFingerprint::from_path(&path).expect("fingerprint original");
+        std::fs::write(&path, b"changed-data!").expect("rewrite image with same length");
+        let changed = super::ImageFingerprint::from_path(&path).expect("fingerprint changed");
+        assert_ne!(original, changed);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
