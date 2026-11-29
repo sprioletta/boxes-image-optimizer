@@ -535,12 +535,8 @@ mod tests {
         let image = root.join("disk.qcow2");
         fs::write(&image, b"original image bytes").expect("create source image");
         let metadata = fs::metadata(&image).expect("source metadata");
-        let backup = super::create_backup_copy(
-            &image,
-            metadata.len(),
-            metadata.permissions(),
-        )
-        .expect("create independent backup");
+        let backup = super::create_backup_copy(&image, metadata.len(), metadata.permissions())
+            .expect("create independent backup");
 
         assert_eq!(
             fs::read(&backup).expect("read backup"),
