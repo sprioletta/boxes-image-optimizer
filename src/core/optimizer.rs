@@ -182,14 +182,27 @@ fn compress_image_in_place_with_operations_and_estimate(
     if let Some(cluster_size) = info.get("cluster-size").and_then(serde_json::Value::as_u64) {
         technical_details.push(format!("QCOW cluster size: {cluster_size} bytes"));
     }
-    if let Some(backing) = info.get("backing-filename").and_then(serde_json::Value::as_str) {
+    if let Some(backing) = info
+        .get("backing-filename")
+        .and_then(serde_json::Value::as_str)
+    {
         technical_details.push(format!("Backing file: {backing}"));
     }
     if let Some(snapshots) = info.get("snapshots").and_then(serde_json::Value::as_array) {
         technical_details.push(format!("Internal snapshot count: {}", snapshots.len()));
     }
-    if let Some(data) = info.get("format-specific").and_then(|value| value.get("data")) {
-        for key in ["compat", "compression-type", "lazy-refcounts", "refcount-bits", "extended-l2", "create-type"] {
+    if let Some(data) = info
+        .get("format-specific")
+        .and_then(|value| value.get("data"))
+    {
+        for key in [
+            "compat",
+            "compression-type",
+            "lazy-refcounts",
+            "refcount-bits",
+            "extended-l2",
+            "create-type",
+        ] {
             if let Some(value) = data.get(key) {
                 technical_details.push(format!("Source {key}: {value}"));
             }
@@ -266,12 +279,27 @@ fn compress_image_in_place_with_operations_and_estimate(
                 "Estimated savings (zlib/DEFLATE): {:.2}%",
                 estimate.deflate.estimated_savings_percent
             ));
-            technical_details.push(format!("Estimator sampled {} data blocks of {} bytes", estimate.sample_count, estimate.sample_size));
-            technical_details.push(format!("Logical data bytes included in estimate: {}", estimate.data_bytes));
-            technical_details.push(format!("Preallocated unused bytes detected: {}", estimate.preallocated_bytes));
+            technical_details.push(format!(
+                "Estimator sampled {} data blocks of {} bytes",
+                estimate.sample_count, estimate.sample_size
+            ));
+            technical_details.push(format!(
+                "Logical data bytes included in estimate: {}",
+                estimate.data_bytes
+            ));
+            technical_details.push(format!(
+                "Preallocated unused bytes detected: {}",
+                estimate.preallocated_bytes
+            ));
             if let Some(zstd) = estimate.zstd.as_ref() {
-                technical_details.push(format!("Estimated final file size (zstd): {} bytes", zstd.estimated_final_file_bytes));
-                technical_details.push(format!("Estimated savings (zstd): {:.2}%", zstd.estimated_savings_percent));
+                technical_details.push(format!(
+                    "Estimated final file size (zstd): {} bytes",
+                    zstd.estimated_final_file_bytes
+                ));
+                technical_details.push(format!(
+                    "Estimated savings (zstd): {:.2}%",
+                    zstd.estimated_savings_percent
+                ));
             }
             Some(estimate.deflate.estimated_savings_percent)
         }
@@ -296,11 +324,22 @@ fn compress_image_in_place_with_operations_and_estimate(
     technical_details.push(format!("Temporary output path: {}", temp_output.display()));
     technical_details.push(format!(
         "QEMU conversion command: qemu-img convert{} -p -c -f {} -O {}{} {} {}",
-        if format == ImageFormat::Qcow2 { " --bitmaps" } else { "" },
+        if format == ImageFormat::Qcow2 {
+            " --bitmaps"
+        } else {
+            ""
+        },
         qemu_format_name(format),
         qemu_format_name(format),
         match format {
-            ImageFormat::Qcow2 => format!(" -o compat={},compression_type=zlib", details.qcow2.as_ref().and_then(|value| value.compatibility.as_deref()).unwrap_or("1.1")),
+            ImageFormat::Qcow2 => format!(
+                " -o compat={},compression_type=zlib",
+                details
+                    .qcow2
+                    .as_ref()
+                    .and_then(|value| value.compatibility.as_deref())
+                    .unwrap_or("1.1")
+            ),
             ImageFormat::Vmdk => " -o subformat=streamOptimized".to_owned(),
             _ => String::new(),
         },
@@ -391,10 +430,15 @@ fn compress_image_in_place_with_operations_and_estimate(
         ));
     }
 
-    technical_details.push("QEMU content comparison: passed; source and converted guest data are identical".to_owned());
+    technical_details.push(
+        "QEMU content comparison: passed; source and converted guest data are identical".to_owned(),
+    );
     technical_details.push(format!(
         "QEMU comparison command: qemu-img compare -f {} -F {} {} {}",
-        qemu_format_name(format), qemu_format_name(format), path.display(), temp_output.display()
+        qemu_format_name(format),
+        qemu_format_name(format),
+        path.display(),
+        temp_output.display()
     ));
     stage_timings.push(format!(
         "Content comparison: {:.2} s",
@@ -461,7 +505,8 @@ fn compress_image_in_place_with_operations_and_estimate(
         );
     }
 
-    technical_details.push("Source identity and metadata recheck before replacement: passed".to_owned());
+    technical_details
+        .push("Source identity and metadata recheck before replacement: passed".to_owned());
     if let Err(error) = copy_file_metadata(path, &temp_output) {
         let _ = fs::remove_dir_all(&temp_dir);
         return Err(format!(
@@ -654,7 +699,8 @@ fn compress_image_in_place_with_operations_and_estimate(
 
     let _ = fs::remove_dir_all(&temp_dir);
     let _ = sync_directory(parent);
-    technical_details.push("Atomic replacement and directory synchronization: completed".to_owned());
+    technical_details
+        .push("Atomic replacement and directory synchronization: completed".to_owned());
     stage_timings.push(format!(
         "Installation and synchronization: {:.2} s",
         replacement_started.elapsed().as_secs_f64()
@@ -677,9 +723,17 @@ fn compress_image_in_place_with_operations_and_estimate(
         backup_path,
         technical_details: {
             let mut details = technical_details;
-            details.push(format!("Final physical file size: {compressed_bytes} bytes"));
-            details.push(format!("Actual space savings: {:.2}%", actual_savings_percent));
-            details.push(format!("Actual space change: {} bytes", original_bytes as i128 - compressed_bytes as i128));
+            details.push(format!(
+                "Final physical file size: {compressed_bytes} bytes"
+            ));
+            details.push(format!(
+                "Actual space savings: {:.2}%",
+                actual_savings_percent
+            ));
+            details.push(format!(
+                "Actual space change: {} bytes",
+                original_bytes as i128 - compressed_bytes as i128
+            ));
             details.push("Final image verification: passed".to_owned());
             details
         },
@@ -1011,7 +1065,9 @@ pub fn delete_image_file(path: &Path, allowed_roots: &[PathBuf]) -> Result<(), S
     }
     ensure_single_link(&metadata)?;
 
-    let parent = path.parent().ok_or_else(|| "The image has no parent directory.".to_owned())?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "The image has no parent directory.".to_owned())?;
     let canonical_parent = fs::canonicalize(parent)
         .map_err(|error| format!("Could not resolve the image directory: {error}"))?;
     let allowed = allowed_roots.iter().any(|root| {
@@ -1038,10 +1094,10 @@ pub fn delete_image_file(path: &Path, allowed_roots: &[PathBuf]) -> Result<(), S
         return Err("The image changed after confirmation. Deletion was cancelled.".to_owned());
     }
 
-    fs::remove_file(path)
-        .map_err(|error| format!("Could not delete the image file: {error}"))?;
-    sync_directory(&canonical_parent)
-        .map_err(|error| format!("The image was deleted, but its directory could not be synchronized: {error}"))?;
+    fs::remove_file(path).map_err(|error| format!("Could not delete the image file: {error}"))?;
+    sync_directory(&canonical_parent).map_err(|error| {
+        format!("The image was deleted, but its directory could not be synchronized: {error}")
+    })?;
     Ok(())
 }
 
@@ -1264,7 +1320,10 @@ mod tests {
             .expect("delete image below the allowed root");
 
         assert!(!image.exists());
-        assert_eq!(fs::read(&backup).expect("read preserved backup"), b"backup data");
+        assert_eq!(
+            fs::read(&backup).expect("read preserved backup"),
+            b"backup data"
+        );
         let _ = fs::remove_dir_all(root);
     }
 
