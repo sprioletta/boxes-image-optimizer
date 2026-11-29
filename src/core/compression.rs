@@ -686,10 +686,8 @@ mod tests {
             start: 0,
             length: 128 * super::COMPRESSION_SAMPLE_SIZE,
         }];
-        let offsets = super::select_compression_sample_offsets(
-            &extents,
-            super::COMPRESSION_SAMPLE_SIZE,
-        );
+        let offsets =
+            super::select_compression_sample_offsets(&extents, super::COMPRESSION_SAMPLE_SIZE);
         assert_eq!(offsets.len(), 64);
         assert_eq!(offsets.first(), Some(&0));
         assert_eq!(
