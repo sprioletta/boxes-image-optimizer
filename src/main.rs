@@ -392,7 +392,13 @@ fn make_images_page() -> ImagesPage {
     });
     search_entry.connect_search_changed({
         let results_list = results_list.clone();
-        move |_| results_list.invalidate_filter()
+        let details_panel = details_panel.clone();
+        move |_| {
+            results_list.invalidate_filter();
+            if results_list.selected_row().is_none() {
+                reset_details_panel(&details_panel);
+            }
+        }
     });
 
     let list_scrolled = gtk::ScrolledWindow::builder()
@@ -1491,6 +1497,8 @@ fn append_result_message(results_list: &gtk::ListBox, message: &str) {
         .margin_end(12)
         .build();
     let row = gtk::ListBoxRow::new();
+    row.set_selectable(false);
+    row.set_activatable(false);
     row.set_child(Some(&label));
     results_list.append(&row);
 }
