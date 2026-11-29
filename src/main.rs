@@ -2166,4 +2166,3 @@ fn format_size(bytes: u64) -> String {
         format!("{size:.1} {}", UNITS[unit])
     }
 }
-
