@@ -98,6 +98,7 @@ fn compress_image_in_place_with_operations(
     if !source_metadata.file_type().is_file() {
         return Err("The selected path is no longer a regular file.".to_owned());
     }
+    ensure_single_link(&source_metadata)?;
     let original_bytes = source_metadata.len();
     let original_modified = source_metadata.modified().ok();
 
@@ -263,6 +264,7 @@ fn compress_image_in_place_with_operations(
     if !current_metadata.file_type().is_file()
         || current_metadata.dev() != source_metadata.dev()
         || current_metadata.ino() != source_metadata.ino()
+        || current_metadata.nlink() != source_metadata.nlink()
         || current_metadata.len() != original_bytes
         || (original_modified.is_some() && current_metadata.modified().ok() != original_modified)
     {
@@ -336,6 +338,7 @@ fn compress_image_in_place_with_operations(
     if !source_after_backup.file_type().is_file()
         || source_after_backup.dev() != source_metadata.dev()
         || source_after_backup.ino() != source_metadata.ino()
+        || source_after_backup.nlink() != source_metadata.nlink()
         || source_after_backup.len() != original_bytes
         || (original_modified.is_some() && source_after_backup.modified().ok() != original_modified)
     {
@@ -664,6 +667,17 @@ fn read_chunk(reader: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
     Ok(total)
 }
 
+/// Refuse files with multiple hard links because atomic path replacement would
+/// leave the other names pointing at the old image contents.
+fn ensure_single_link(metadata: &fs::Metadata) -> Result<(), String> {
+    if metadata.nlink() != 1 {
+        return Err(
+            "This image has multiple hard links. Compression is blocked because replacing one path would leave the other links pointing to the original image.".to_owned(),
+        );
+    }
+    Ok(())
+}
+
 /// Acquire QEMU-compatible exclusive OFD locking for the complete image.
 ///
 /// QEMU uses Linux OFD byte-range locks by default. Locking the complete file
@@ -811,7 +825,7 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 mod tests {
     use super::{
         acquire_exclusive_image_lock, create_backup_copy, create_temp_directory,
-        ensure_image_not_in_use, next_backup_path, qemu_format_name,
+        ensure_image_not_in_use, ensure_single_link, next_backup_path, qemu_format_name,
     };
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
     use std::ffi::OsString;
@@ -867,6 +881,22 @@ mod tests {
 
         drop(first_lock);
         acquire_exclusive_image_lock(&image).expect("lock is available after release");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn refuses_images_with_multiple_hard_links() {
+        let root = test_directory("multiple-hard-links");
+        let image = root.join("disk.qcow2");
+        let second_name = root.join("disk-alias.qcow2");
+        fs::write(&image, b"virtual disk").expect("create image");
+        fs::hard_link(&image, &second_name).expect("create hard link");
+
+        let metadata = fs::symlink_metadata(&image).expect("read image metadata");
+        assert_eq!(metadata.nlink(), 2);
+        let error = ensure_single_link(&metadata).expect_err("hard-linked image must be refused");
+        assert!(error.contains("multiple hard links"));
+
         let _ = fs::remove_dir_all(root);
     }
 
