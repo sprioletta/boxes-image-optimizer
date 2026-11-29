@@ -664,7 +664,6 @@ fn read_chunk(reader: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
     Ok(total)
 }
 
-
 /// Acquire QEMU-compatible exclusive OFD locking for the complete image.
 ///
 /// QEMU uses Linux OFD byte-range locks by default. Locking the complete file
@@ -681,6 +680,7 @@ fn acquire_exclusive_image_lock(path: &Path) -> Result<File, String> {
             )
         })?;
 
+    // SAFETY: `libc::flock` contains only integer fields; zero is a valid initial value.
     let mut lock: libc::flock = unsafe { std::mem::zeroed() };
     lock.l_type = libc::F_WRLCK as libc::c_short;
     lock.l_whence = libc::SEEK_SET as libc::c_short;
@@ -688,6 +688,7 @@ fn acquire_exclusive_image_lock(path: &Path) -> Result<File, String> {
     lock.l_len = 0;
     lock.l_pid = 0;
 
+    // SAFETY: `file` owns a valid descriptor and `lock` points to a valid flock structure.
     let result = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) };
     if result == -1 {
         let error = io::Error::last_os_error();
@@ -871,7 +872,8 @@ mod tests {
         fs::write(&image, b"virtual disk").expect("create image");
         let open_handle = fs::File::open(&image).expect("open image");
 
-        let error = ensure_image_not_in_use(&image, None).expect_err("open image must be detected");
+        let error = ensure_image_not_in_use(&image, None)
+            .expect_err("open image must be detected");
         assert!(error.contains("PID"));
         assert!(error.contains("not modified"));
 
