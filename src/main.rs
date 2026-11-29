@@ -776,9 +776,13 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     compression_monitor_content.append(&compression_status);
     compression_monitor_content.append(&compression_progress);
 
-    let compression_monitor = gtk::Frame::new(None);
+    let compression_monitor = gtk::Frame::builder()
+        .hexpand(true)
+        .halign(gtk::Align::Fill)
+        .child(&compression_monitor_content)
+        .build();
     compression_monitor.add_css_class("card");
-    compression_monitor.set_child(Some(&compression_monitor_content));
+    compression_monitor_content.set_hexpand(true);
 
     let search_entry = gtk::SearchEntry::builder()
         .placeholder_text("Search images by name, location or format")
