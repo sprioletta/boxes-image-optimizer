@@ -9,5 +9,12 @@
     <p>A native GNOME application for discovering, analyzing and safely optimizing virtual disk images.</p>
   </description>
   <developer_name>Boxes Image Optimizer contributors</developer_name>
+  <releases>
+    <release version="0.3.1" date="2026-11-29">
+      <description>
+        <p>Improves the safety and reliability of in-place image optimization with stronger protection against concurrent access, verified backups, metadata preservation, and more robust recovery handling.</p>
+      </description>
+    </release>
+  </releases>
   <launchable type="desktop-id">io.github.sprioletta.BoxesImageOptimizer.desktop</launchable>
 </component>
