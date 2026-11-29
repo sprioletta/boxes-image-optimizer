@@ -1428,7 +1428,7 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     // Open toward the image list, not over the main details panel.
     popover.set_position(gtk::PositionType::Left);
     popover.set_has_arrow(true);
-    popover.set_autohide(false);
+    popover.set_autohide(true);
 
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -1626,21 +1626,8 @@ fn make_image_inventory_row(
     technical_button.set_tooltip_text(Some("Show additional technical details"));
     let technical_popover = make_technical_details_popover(candidate);
     technical_popover.set_parent(&technical_button);
-    technical_popover.set_autohide(false);
-
-    // Keep Escape dismissal available while allowing inventory clicks to
-    // reach GtkListBox (the non-modal popover does not grab pointer input).
-    let escape_popover = technical_popover.clone();
-    let key_controller = gtk::EventControllerKey::new();
-    key_controller.connect_key_pressed(move |_, key, _, _| {
-        if key == gtk::gdk::Key::Escape {
-            escape_popover.popdown();
-            gtk::glib::Propagation::Stop
-        } else {
-            gtk::glib::Propagation::Proceed
-        }
-    });
-    technical_popover.add_controller(key_controller);
+    // Let GTK dismiss the popover on outside click and Escape.
+    technical_popover.set_autohide(true);
 
     let row_for_button = row.clone();
     let list_for_button = results_list.clone();
