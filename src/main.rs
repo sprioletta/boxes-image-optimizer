@@ -1,6 +1,9 @@
 use adw::prelude::*;
 use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::fs;
 use std::path::PathBuf;
+use std::time::SystemTime;
 use std::rc::Rc;
 
 use boxes_image_optimizer::core::compression::{
@@ -10,6 +13,161 @@ use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
 use boxes_image_optimizer::core::optimizer::compress_image_in_place;
+
+use boxes_image_optimizer::core::compression::CompressionEstimate;
+
+type EstimateCallback = Box<dyn FnOnce(Result<CompressionEstimate, String>)>;
+
+#[derive(Clone)]
+struct EstimateManager {
+    state: Rc<RefCell<EstimateQueue>>,
+}
+
+struct EstimateQueue {
+    cache: HashMap<PathBuf, CachedEstimate>,
+    pending: VecDeque<EstimateJob>,
+    in_flight: HashMap<PathBuf, Vec<EstimateCallback>>,
+    active: bool,
+}
+
+struct CachedEstimate {
+    file_size: u64,
+    modified: Option<SystemTime>,
+    estimate: CompressionEstimate,
+}
+
+struct EstimateJob {
+    candidate: ImageCandidate,
+    file_size: u64,
+    modified: Option<SystemTime>,
+    callbacks: Vec<EstimateCallback>,
+}
+
+impl Default for EstimateManager {
+    fn default() -> Self {
+        Self {
+            state: Rc::new(RefCell::new(EstimateQueue {
+                cache: HashMap::new(),
+                pending: VecDeque::new(),
+                in_flight: HashMap::new(),
+                active: false,
+            })),
+        }
+    }
+}
+
+impl EstimateManager {
+    fn request(
+        &self,
+        candidate: ImageCandidate,
+        priority: bool,
+        callback: impl FnOnce(Result<CompressionEstimate, String>) + 'static,
+    ) {
+        let path = candidate.path.clone();
+        let metadata = match fs::metadata(&path) {
+            Ok(metadata) if metadata.is_file() => metadata,
+            Ok(_) => {
+                callback(Err("The selected path is no longer a regular file.".to_owned()));
+                return;
+            }
+            Err(error) => {
+                callback(Err(format!("Could not inspect image file: {error}")));
+                return;
+            }
+        };
+        let file_size = metadata.len();
+        let modified = metadata.modified().ok();
+        let mut callback: Option<EstimateCallback> = Some(Box::new(callback));
+
+        {
+            let mut state = self.state.borrow_mut();
+            if let Some(cached) = state.cache.get(&path) {
+                if cached.file_size == file_size && cached.modified == modified {
+                    callback.take().expect("callback is present")(Ok(cached.estimate.clone()));
+                    return;
+                }
+            }
+
+            if let Some(callbacks) = state.in_flight.get_mut(&path) {
+                callbacks.push(callback.take().expect("callback is present"));
+                return;
+            }
+
+            if let Some(index) = state.pending.iter().position(|job| job.candidate.path == path) {
+                let mut job = state.pending.remove(index).expect("queued job exists");
+                job.callbacks.push(callback.take().expect("callback is present"));
+                if priority {
+                    state.pending.push_front(job);
+                } else {
+                    state.pending.insert(index, job);
+                }
+                return;
+            }
+
+            let job = EstimateJob {
+                candidate,
+                file_size,
+                modified,
+                callbacks: vec![callback.take().expect("callback is present")],
+            };
+            if priority {
+                state.pending.push_front(job);
+            } else {
+                state.pending.push_back(job);
+            }
+        }
+        self.pump();
+    }
+
+    fn pump(&self) {
+        let job = {
+            let mut state = self.state.borrow_mut();
+            if state.active {
+                return;
+            }
+            let Some(job) = state.pending.pop_front() else {
+                return;
+            };
+            state.active = true;
+            state.in_flight.insert(job.candidate.path.clone(), job.callbacks);
+            job
+        };
+
+        let manager = self.clone();
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let path = job.candidate.path.clone();
+            let format = job.candidate.format;
+            let details = job.candidate.details.clone();
+            let result = gtk::gio::spawn_blocking(move || {
+                estimate_current_format_compression(&path, format, &details)
+            })
+            .await
+            .map_err(|error| format!("Compression worker failed: {error:?}"))
+            .and_then(|result| result);
+
+            let callbacks = {
+                let mut state = manager.state.borrow_mut();
+                if let Ok(estimate) = &result {
+                    state.cache.insert(
+                        job.candidate.path.clone(),
+                        CachedEstimate {
+                            file_size: job.file_size,
+                            modified: job.modified,
+                            estimate: estimate.clone(),
+                        },
+                    );
+                }
+                state.active = false;
+                state.in_flight.remove(&job.candidate.path).unwrap_or_default()
+            };
+
+            for callback in callbacks {
+                callback(result.clone());
+            }
+            manager.pump();
+        });
+    }
+}
 
 fn main() {
     let application = adw::Application::builder()
@@ -32,6 +190,7 @@ struct DiscoveryUi {
     dashboard_savings_progress: gtk::ProgressBar,
     dashboard_savings_status: gtk::Label,
     images_count: gtk::Label,
+    estimate_manager: EstimateManager,
 }
 
 struct ImagesPage {
@@ -42,6 +201,7 @@ struct ImagesPage {
     details_panel: gtk::Box,
     candidates: Rc<RefCell<Vec<ImageCandidate>>>,
     images_count: gtk::Label,
+    estimate_manager: EstimateManager,
 }
 
 struct DiscoveryView<'a> {
@@ -56,6 +216,7 @@ struct DiscoveryView<'a> {
     dashboard_savings_detail: &'a gtk::Label,
     dashboard_savings_progress: &'a gtk::ProgressBar,
     dashboard_savings_status: &'a gtk::Label,
+    estimate_manager: &'a EstimateManager,
 }
 
 fn build_ui(application: &adw::Application) {
@@ -97,7 +258,8 @@ fn build_ui(application: &adw::Application) {
     ) = make_dashboard_page();
     stack.add_named(&dashboard, Some("dashboard"));
 
-    let images_page = make_images_page();
+    let estimate_manager = EstimateManager::default();
+    let images_page = make_images_page(estimate_manager.clone());
     stack.add_named(&images_page.widget, Some("images"));
     let scan_button = images_page.scan_button.clone();
     let status_label = images_page.status_label.clone();
@@ -194,6 +356,7 @@ fn build_ui(application: &adw::Application) {
         dashboard_savings_progress,
         dashboard_savings_status,
         images_count,
+        estimate_manager,
     };
     connect_discovery(&discovery_ui);
     window.present();
@@ -327,21 +490,16 @@ fn make_dashboard_page() -> (
     )
 }
 
+
 fn start_dashboard_estimator(
     candidates: Vec<ImageCandidate>,
+    manager: &EstimateManager,
     savings_value: &gtk::Label,
     savings_detail: &gtk::Label,
     progress: &gtk::ProgressBar,
     status: &gtk::Label,
 ) {
-    if candidates.is_empty() {
-        savings_value.set_label("—");
-        savings_detail.set_label("No images discovered.");
-        progress.set_visible(false);
-        status.set_label("No images available for estimation.");
-        return;
-    }
-
+    let discovered = candidates.len();
     let eligible: Vec<_> = candidates
         .into_iter()
         .filter(|candidate| {
@@ -357,85 +515,69 @@ fn start_dashboard_estimator(
 
     if eligible.is_empty() {
         savings_value.set_label("—");
-        savings_detail.set_label("No images with supported native compression were found.");
+        savings_detail.set_label(if discovered == 0 {
+            "No images discovered."
+        } else {
+            "No images with supported native compression were found."
+        });
         progress.set_visible(false);
         status.set_label("No eligible images to estimate.");
         return;
     }
 
+    let total = eligible.len();
     progress.set_visible(true);
     progress.set_fraction(0.0);
-    progress.set_text(Some(&format!("0 / {} images", eligible.len())));
+    progress.set_text(Some(&format!("0 / {total} images")));
     savings_value.set_label("Estimating…");
-    savings_detail
-        .set_label("Estimated savings are based on sampled data, not a guaranteed result.");
-    status.set_label("Estimating images sequentially in the background.");
+    savings_detail.set_label("Estimated savings are based on sampled data, not a guaranteed result.");
+    status.set_label("Estimates are shared with the selected-image view; calculations run one at a time.");
 
-    let savings_value = savings_value.clone();
-    let savings_detail = savings_detail.clone();
-    let progress = progress.clone();
-    let status = status.clone();
-    gtk::glib::MainContext::default().spawn_local(async move {
-        let total_eligible = eligible.len();
-        let total_discovered = total_eligible;
-        let mut original_bytes = 0_u64;
-        let mut estimated_final_bytes = 0_u64;
-        let mut estimated_count = 0_usize;
-        let mut failed_count = 0_usize;
-
-        for (index, candidate) in eligible.into_iter().enumerate() {
-            let path = candidate.path.clone();
-            let format = candidate.format;
-            let details = candidate.details.clone();
-            let result = gtk::gio::spawn_blocking(move || {
-                estimate_current_format_compression(&path, format, &details)
-            })
-            .await;
-
-            match result {
-                Ok(Ok(estimate)) => {
-                    original_bytes = original_bytes.saturating_add(estimate.original_file_bytes);
-                    estimated_final_bytes = estimated_final_bytes
-                        .saturating_add(estimate.deflate.estimated_final_file_bytes);
-                    estimated_count += 1;
-                }
-                Ok(Err(_)) | Err(_) => failed_count += 1,
+    let totals = Rc::new(RefCell::new((0_usize, 0_usize, 0_u64, 0_u64)));
+    for candidate in eligible {
+        let totals = totals.clone();
+        let savings_value = savings_value.clone();
+        let savings_detail = savings_detail.clone();
+        let progress = progress.clone();
+        let status = status.clone();
+        manager.request(candidate, false, move |result| {
+            let mut state = totals.borrow_mut();
+            state.0 += 1;
+            if let Ok(estimate) = result {
+                state.1 += 1;
+                state.2 = state.2.saturating_add(estimate.original_file_bytes);
+                state.3 = state.3.saturating_add(estimate.deflate.estimated_final_file_bytes);
             }
-
-            let completed = index + 1;
-            progress.set_fraction(completed as f64 / total_eligible as f64);
-            progress.set_text(Some(&format!("{completed} / {total_eligible} images")));
+            let (done, successful, original, final_size) = *state;
+            progress.set_fraction(done as f64 / total as f64);
+            progress.set_text(Some(&format!("{done} / {total} images")));
             status.set_label(&format!(
-                "Estimated {estimated_count}; unavailable {failed_count}; remaining {}.",
-                total_eligible - completed
+                "Estimated {successful}; unavailable {}; remaining {}.",
+                done - successful,
+                total - done
             ));
-        }
 
-        if estimated_count == 0 {
-            savings_value.set_label("—");
-            savings_detail.set_label("No usable estimates were returned.");
-            status.set_label(&format!(
-                "Estimation finished: no successful result across {total_discovered} eligible images."
-            ));
-        } else {
-            let saved_bytes = original_bytes.saturating_sub(estimated_final_bytes);
-            let savings_percent = if original_bytes == 0 {
-                0.0
-            } else {
-                saved_bytes as f64 * 100.0 / original_bytes as f64
-            };
-            savings_value.set_label(&format_size(saved_bytes));
-            savings_detail.set_label(&format!(
-                "{savings_percent:.1}% estimated reduction · {estimated_count} images analyzed"
-            ));
-            status.set_label(&format!(
-                "Combined estimate complete. {} image(s) unavailable; actual results may differ.",
-                failed_count
-            ));
-        }
-
-        progress.set_visible(false);
-    });
+            if done == total {
+                if successful == 0 {
+                    savings_value.set_label("—");
+                    savings_detail.set_label("No usable estimates were returned.");
+                    status.set_label(&format!("Estimation finished: no successful result across {total} eligible images."));
+                } else {
+                    let saved = original.saturating_sub(final_size);
+                    let percent = if original == 0 { 0.0 } else { saved as f64 * 100.0 / original as f64 };
+                    savings_value.set_label(&format_size(saved));
+                    savings_detail.set_label(&format!(
+                        "{percent:.1}% estimated reduction · {successful} images analyzed"
+                    ));
+                    status.set_label(&format!(
+                        "Combined estimate complete. {} image(s) unavailable; actual results may differ.",
+                        total - successful
+                    ));
+                }
+                progress.set_visible(false);
+            }
+        });
+    }
 }
 
 fn make_metric_card(title: &str, value: &str, detail: &str) -> (gtk::Widget, gtk::Label) {
@@ -476,7 +618,7 @@ fn make_metric_card(title: &str, value: &str, detail: &str) -> (gtk::Widget, gtk
     (frame.upcast(), value_label)
 }
 
-fn make_images_page() -> ImagesPage {
+fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(16)
@@ -588,6 +730,7 @@ fn make_images_page() -> ImagesPage {
     let candidates = Rc::new(RefCell::new(Vec::<ImageCandidate>::new()));
     let selected_candidates = candidates.clone();
     let selected_details_panel = details_panel.clone();
+    let selected_estimate_manager = estimate_manager.clone();
     results_list.connect_row_selected(move |_, row| {
         let Some(row) = row else {
             reset_details_panel(&selected_details_panel);
@@ -605,7 +748,7 @@ fn make_images_page() -> ImagesPage {
             if image_health(&candidate) == ImageHealth::Critical {
                 reset_details_panel(&selected_details_panel);
             } else {
-                show_image_details(&selected_details_panel, &candidate);
+                show_image_details(&selected_details_panel, &candidate, &selected_estimate_manager);
             }
         } else {
             reset_details_panel(&selected_details_panel);
@@ -644,6 +787,7 @@ fn make_images_page() -> ImagesPage {
         details_panel,
         candidates,
         images_count,
+        estimate_manager,
     }
 }
 
@@ -802,6 +946,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
         );
         start_dashboard_estimator(
             Vec::new(),
+            view.estimate_manager,
             view.dashboard_savings_value,
             view.dashboard_savings_detail,
             view.dashboard_savings_progress,
@@ -850,6 +995,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
 
     start_dashboard_estimator(
         report.candidates,
+        view.estimate_manager,
         view.dashboard_savings_value,
         view.dashboard_savings_detail,
         view.dashboard_savings_progress,
@@ -1100,7 +1246,7 @@ fn make_detail_metric(title: &str, value: &str) -> gtk::Widget {
     frame.upcast()
 }
 
-fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
+fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate, estimate_manager: &EstimateManager) {
     while let Some(child) = details_panel.first_child() {
         details_panel.remove(&child);
     }
@@ -1154,7 +1300,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
 
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
-    details_panel.append(&make_compression_estimator(candidate));
+    details_panel.append(&make_compression_estimator(candidate, estimate_manager));
 
     let sections = [
         (
@@ -1337,7 +1483,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     }
 }
 
-fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
+fn make_compression_estimator(candidate: &ImageCandidate, estimate_manager: &EstimateManager) -> gtk::Widget {
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(10)
@@ -1653,10 +1799,8 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     content.append(&operation_progress);
     content.append(&operation_status);
     content.append(&operation_results);
+
     if can_estimate {
-        let path = candidate.path.clone();
-        let format = candidate.format;
-        let details = candidate.details.clone();
         let progress = estimate_progress.clone();
         let status = estimate_status.clone();
         let results = estimate_results.clone();
@@ -1667,19 +1811,12 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                 gtk::glib::ControlFlow::Continue
             });
 
-        gtk::glib::MainContext::default().spawn_local(async move {
-            let result = gtk::gio::spawn_blocking(move || {
-                estimate_current_format_compression(&path, format, &details)
-            })
-            .await;
-
+        estimate_manager.request(candidate.clone(), true, move |result| {
             pulse_source.remove();
             progress.set_visible(false);
-
             match result {
-                Ok(Ok(estimate)) => {
+                Ok(estimate) => {
                     status.set_label("Estimated final image size and compression rate.");
-
                     let algorithm_cards = gtk::Box::builder()
                         .orientation(gtk::Orientation::Horizontal)
                         .spacing(8)
@@ -1698,12 +1835,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                     results.append(&algorithm_cards);
                     results.set_visible(true);
                 }
-                Ok(Err(error)) => {
-                    status.set_label(&format!("Estimate unavailable: {error}"));
-                }
-                Err(error) => {
-                    status.set_label(&format!("Compression worker failed: {error:?}"));
-                }
+                Err(error) => status.set_label(&format!("Estimate unavailable: {error}")),
             }
         });
     }
