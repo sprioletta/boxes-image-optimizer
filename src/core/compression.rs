@@ -119,6 +119,7 @@ pub struct CompressionEstimate {
     pub data_bytes: u64,
     pub sample_count: usize,
     pub sample_size: u64,
+    pub preallocated_bytes: u64,
     pub deflate: AlgorithmEstimate,
     pub zstd: Option<AlgorithmEstimate>,
 }
@@ -130,7 +131,7 @@ struct DataExtent {
 }
 
 const COMPRESSION_SAMPLE_SIZE: u64 = 256 * 1024;
-const MAX_COMPRESSION_SAMPLES: usize = 4;
+const MAX_COMPRESSION_SAMPLES: usize = 16;
 
 /// Estimate final file size and overall reduction from read-only guest-data samples.
 ///
@@ -172,6 +173,7 @@ pub fn estimate_current_format_compression(
     let map: serde_json::Value = serde_json::from_slice(&map_output.stdout)
         .map_err(|error| format!("qemu-img map returned invalid JSON: {error}"))?;
     let extents = parse_compression_data_extents(&map);
+    let preallocated_bytes = estimate_preallocated_bytes(&map);
     let data_bytes = extents
         .iter()
         .map(|extent| extent.length)
@@ -216,6 +218,7 @@ pub fn estimate_current_format_compression(
         sampled_bytes,
         deflate_compressed,
         data_bytes,
+        preallocated_bytes,
         original_file_bytes,
     );
     let zstd = zstd_compressed.map(|compressed| {
@@ -224,6 +227,7 @@ pub fn estimate_current_format_compression(
             sampled_bytes,
             compressed,
             data_bytes,
+            preallocated_bytes,
             original_file_bytes,
         )
     });
@@ -233,6 +237,7 @@ pub fn estimate_current_format_compression(
         data_bytes,
         sample_count: offsets.len(),
         sample_size: COMPRESSION_SAMPLE_SIZE,
+        preallocated_bytes,
         deflate,
         zstd,
     })
@@ -257,8 +262,21 @@ fn parse_compression_data_extents(map: &serde_json::Value) -> Vec<DataExtent> {
                 length: extent.get("length")?.as_u64()?,
             })
         })
-        .filter(|extent| extent.length >= COMPRESSION_SAMPLE_SIZE)
         .collect()
+}
+
+/// Count sectors QEMU reports as preallocated but not yet in use. Such extents
+/// have `data=false` and an `offset`; unallocated extents have no offset.
+fn estimate_preallocated_bytes(map: &serde_json::Value) -> u64 {
+    map.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|extent| {
+            extent.get("data").and_then(serde_json::Value::as_bool) == Some(false)
+                && extent.get("offset").and_then(serde_json::Value::as_u64).is_some()
+        })
+        .filter_map(|extent| extent.get("length").and_then(serde_json::Value::as_u64))
+        .fold(0_u64, u64::saturating_add)
 }
 
 fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
@@ -411,6 +429,7 @@ fn build_algorithm_estimate(
     sampled_bytes: u64,
     compressed_sample_bytes: u64,
     uncompressed_data_bytes: u64,
+    preallocated_bytes: u64,
     original_file_bytes: u64,
 ) -> AlgorithmEstimate {
     let compressed_sample_bytes = compressed_sample_bytes.min(sampled_bytes);
@@ -420,7 +439,9 @@ fn build_algorithm_estimate(
         ((uncompressed_data_bytes as u128 * (sampled_bytes - compressed_sample_bytes) as u128)
             / sampled_bytes as u128) as u64
     };
-    let estimated_savings_bytes = estimated_payload_savings.min(original_file_bytes);
+    let estimated_savings_bytes = estimated_payload_savings
+        .saturating_add(preallocated_bytes)
+        .min(original_file_bytes);
     let estimated_final_file_bytes = original_file_bytes.saturating_sub(estimated_savings_bytes);
     let estimated_savings_percent = if original_file_bytes == 0 {
         0.0
@@ -513,11 +534,25 @@ mod tests {
             offsets,
             vec![
                 0,
+                super::COMPRESSION_SAMPLE_SIZE,
                 2 * super::COMPRESSION_SAMPLE_SIZE,
+                3 * super::COMPRESSION_SAMPLE_SIZE,
                 10 * super::COMPRESSION_SAMPLE_SIZE,
+                11 * super::COMPRESSION_SAMPLE_SIZE,
+                12 * super::COMPRESSION_SAMPLE_SIZE,
                 13 * super::COMPRESSION_SAMPLE_SIZE,
             ]
         );
+    }
+
+    #[test]
+    fn counts_only_preallocated_extents_with_a_file_offset() {
+        let map = serde_json::json!([
+            {"start": 0, "length": 4096, "data": false, "offset": 8192},
+            {"start": 4096, "length": 8192, "data": false},
+            {"start": 12288, "length": 16384, "data": true, "offset": 32768}
+        ]);
+        assert_eq!(super::estimate_preallocated_bytes(&map), 4096);
     }
 
     #[test]
@@ -529,15 +564,15 @@ mod tests {
 
     #[test]
     fn estimates_final_file_size_and_overall_compression_rate() {
-        let estimate = super::build_algorithm_estimate("test", 100, 40, 1_000, 2_000);
+        let estimate = super::build_algorithm_estimate("test", 100, 40, 1_000, 200, 2_000);
         assert_eq!(estimate.estimated_final_file_bytes, 1_400);
         assert_eq!(estimate.estimated_savings_percent, 30.0);
 
-        let incompressible = super::build_algorithm_estimate("test", 100, 120, 1_000, 2_000);
+        let incompressible = super::build_algorithm_estimate("test", 100, 120, 1_000, 200, 2_000);
         assert_eq!(incompressible.estimated_final_file_bytes, 2_000);
         assert_eq!(incompressible.estimated_savings_percent, 0.0);
 
-        let capped = super::build_algorithm_estimate("test", 100, 0, 5_000, 2_000);
+        let capped = super::build_algorithm_estimate("test", 100, 0, 5_000, 0, 2_000);
         assert_eq!(capped.estimated_final_file_bytes, 0);
         assert_eq!(capped.estimated_savings_percent, 100.0);
     }
