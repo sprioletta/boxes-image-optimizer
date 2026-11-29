@@ -261,6 +261,8 @@ fn compress_image_in_place_with_operations(
         }
     };
     if !current_metadata.file_type().is_file()
+        || current_metadata.dev() != source_metadata.dev()
+        || current_metadata.ino() != source_metadata.ino()
         || current_metadata.len() != original_bytes
         || (original_modified.is_some() && current_metadata.modified().ok() != original_modified)
     {
@@ -332,6 +334,8 @@ fn compress_image_in_place_with_operations(
         }
     };
     if !source_after_backup.file_type().is_file()
+        || source_after_backup.dev() != source_metadata.dev()
+        || source_after_backup.ino() != source_metadata.ino()
         || source_after_backup.len() != original_bytes
         || (original_modified.is_some() && source_after_backup.modified().ok() != original_modified)
     {
