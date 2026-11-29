@@ -381,7 +381,7 @@ fn make_images_page() -> ImagesPage {
             .icon_name("drive-harddisk-symbolic")
             .title("No images found")
             .description(
-                "Analyze the standard GNOME Boxes folders to discover virtual disk images.",
+                "The standard GNOME Boxes folders are checked automatically when you open this page.",
             )
             .build(),
     ));
