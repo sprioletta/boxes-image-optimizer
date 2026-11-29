@@ -135,9 +135,11 @@ const MAX_COMPRESSION_SAMPLES: usize = 16;
 
 /// Estimate final file size and overall reduction from read-only guest-data samples.
 ///
-/// QEMU's required output size is used as a conservative baseline. The sampled
-/// compression ratio is applied to all allocated logical data, including extents
-/// already compressed in the source. This remains an estimate, not a guarantee.
+/// QCOW/QCOW2 samples use the image's cluster size and are compressed independently,
+/// matching the per-cluster compression boundary more closely. QEMU's required
+/// output size remains a conservative baseline. The sampled compression ratio is
+/// applied to all allocated logical data, including already-compressed source extents.
+/// This remains an estimate, not a guarantee.
 pub fn estimate_current_format_compression(
     path: &std::path::Path,
     format: ImageFormat,
@@ -180,16 +182,13 @@ pub fn estimate_current_format_compression(
         .map(|extent| extent.length)
         .fold(0_u64, u64::saturating_add);
     let required_bytes = measure_required_output_bytes(path, format, details)?;
-    let offsets = select_compression_sample_offsets(&extents);
+    let sample_size = compression_sample_size(path, format)?;
+    let offsets = select_compression_sample_offsets(&extents, sample_size);
     if offsets.is_empty() {
         return Err("Not enough contiguous allocated guest data for a 256 KiB sample.".to_owned());
     }
 
-    let mut sampled_data = Vec::with_capacity(
-        offsets
-            .len()
-            .saturating_mul(COMPRESSION_SAMPLE_SIZE as usize),
-    );
+    let mut samples = Vec::with_capacity(offsets.len());
     let zstd_available = format == ImageFormat::Qcow2
         && details
             .qcow2
@@ -198,15 +197,14 @@ pub fn estimate_current_format_compression(
             .is_some_and(|compatibility| compatibility != "0.10");
 
     for offset in &offsets {
-        let sample = read_guest_sample(path, *offset)?;
-        sampled_data.extend_from_slice(&sample);
+        samples.push(read_guest_sample(path, *offset, sample_size)?);
     }
 
-    let sampled_bytes = sampled_data.len() as u64;
+    let sampled_bytes = (samples.len() as u64).saturating_mul(sample_size);
     let deflate_compressed =
-        compress_sample_with_program("gzip", &["-n", "-c"], &sampled_data)?.min(sampled_bytes);
+        compress_samples_independently("gzip", &["-n", "-c"], &samples)?.min(sampled_bytes);
     let zstd_compressed = if zstd_available {
-        match compress_sample_with_program("zstd", &["-q", "-c"], &sampled_data) {
+        match compress_samples_independently("zstd", &["-q", "-c"], &samples) {
             Ok(size) => Some(size.min(sampled_bytes)),
             Err(error) if error.starts_with("Compression utility not found:") => None,
             Err(error) => return Err(error),
@@ -238,7 +236,7 @@ pub fn estimate_current_format_compression(
         original_file_bytes,
         data_bytes,
         sample_count: offsets.len(),
-        sample_size: COMPRESSION_SAMPLE_SIZE,
+        sample_size,
         preallocated_bytes,
         deflate,
         zstd,
@@ -290,6 +288,36 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
         ImageFormat::Vhd => "vpc",
         ImageFormat::Vhdx => "vhdx",
     }
+}
+
+/// Use QCOW's actual cluster size as the independent sampling/compression unit.
+/// Other supported formats retain the generic 256 KiB sample size.
+fn compression_sample_size(path: &std::path::Path, format: ImageFormat) -> Result<u64, String> {
+    if !matches!(format, ImageFormat::Qcow | ImageFormat::Qcow2) {
+        return Ok(COMPRESSION_SAMPLE_SIZE);
+    }
+
+    let output = Command::new("qemu-img")
+        .arg("info")
+        .arg("--output=json")
+        .arg(path)
+        .output()
+        .map_err(|error| format!("Could not start qemu-img info for cluster size: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "Could not determine QCOW cluster size: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+
+    let info: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("qemu-img info returned invalid JSON: {error}"))?;
+    let cluster_size = info
+        .get("cluster-size")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|size| size.is_power_of_two() && (512..=2 * 1024 * 1024).contains(size))
+        .ok_or_else(|| "QEMU did not report a valid QCOW cluster size.".to_owned())?;
+    Ok(cluster_size)
 }
 
 /// Ask QEMU for a conservative output-size baseline using the destination options
@@ -348,11 +376,11 @@ fn measure_required_output_bytes(
         .ok_or_else(|| "qemu-img measure did not return a required output size.".to_owned())
 }
 
-fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
+fn select_compression_sample_offsets(extents: &[DataExtent], sample_size: u64) -> Vec<u64> {
     let windows: Vec<(DataExtent, u64, u64)> = extents
         .iter()
         .filter_map(|extent| {
-            let count = extent.length / COMPRESSION_SAMPLE_SIZE;
+            let count = extent.length / sample_size;
             (count > 0).then_some((*extent, count, 0))
         })
         .scan(0_u64, |total, (extent, count, _)| {
@@ -381,14 +409,18 @@ fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
             windows.iter().find_map(|(extent, count, start)| {
                 let end = start.saturating_add(*count);
                 (global_index >= *start && global_index < end)
-                    .then(|| extent.start + (global_index - start) * COMPRESSION_SAMPLE_SIZE)
+                    .then(|| extent.start + (global_index - start) * sample_size)
             })
         })
         .collect()
 }
 
-fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, String> {
-    let command = format!("read -v {offset} {COMPRESSION_SAMPLE_SIZE}");
+fn read_guest_sample(
+    path: &std::path::Path,
+    offset: u64,
+    sample_size: u64,
+) -> Result<Vec<u8>, String> {
+    let command = format!("read -v {offset} {sample_size}");
     let output = Command::new("qemu-io")
         .arg("-r")
         .arg("-c")
@@ -411,11 +443,11 @@ fn read_guest_sample(path: &std::path::Path, offset: u64) -> Result<Vec<u8>, Str
     }
 
     let sample = parse_qemu_io_hexdump(&output.stdout)?;
-    if sample.len() != COMPRESSION_SAMPLE_SIZE as usize {
+    if sample.len() != sample_size as usize {
         return Err(format!(
             "qemu-io returned an incomplete sample at byte {offset} ({} of {} bytes).",
             sample.len(),
-            COMPRESSION_SAMPLE_SIZE
+            sample_size
         ));
     }
     Ok(sample)
@@ -445,6 +477,19 @@ fn parse_qemu_io_hexdump(output: &[u8]) -> Result<Vec<u8>, String> {
         return Err("qemu-io did not return any readable sample data.".to_owned());
     }
     Ok(bytes)
+}
+
+/// Compress each sampled cluster as a separate stream so matches cannot cross
+/// cluster boundaries and artificially improve the estimated compression ratio.
+fn compress_samples_independently(
+    program: &str,
+    arguments: &[&str],
+    samples: &[Vec<u8>],
+) -> Result<u64, String> {
+    samples.iter().try_fold(0_u64, |total, sample| {
+        let compressed = compress_sample_with_program(program, arguments, sample)?;
+        Ok(total.saturating_add(compressed))
+    })
 }
 
 fn compress_sample_with_program(
@@ -599,7 +644,10 @@ mod tests {
                 length: 4 * super::COMPRESSION_SAMPLE_SIZE,
             },
         ];
-        let offsets = super::select_compression_sample_offsets(&extents);
+        let offsets = super::select_compression_sample_offsets(
+            &extents,
+            super::COMPRESSION_SAMPLE_SIZE,
+        );
         assert_eq!(offsets.len(), 8);
         assert_eq!(
             offsets,
@@ -625,7 +673,11 @@ mod tests {
         let extents = super::parse_compression_data_extents(&map);
         let total_data_bytes = extents.iter().map(|extent| extent.length).sum::<u64>();
         assert_eq!(total_data_bytes, 384 * 1024);
-        assert_eq!(super::select_compression_sample_offsets(&extents).len(), 1);
+        assert_eq!(
+            super::select_compression_sample_offsets(&extents, super::COMPRESSION_SAMPLE_SIZE)
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -634,7 +686,10 @@ mod tests {
             start: 0,
             length: 64 * super::COMPRESSION_SAMPLE_SIZE,
         }];
-        let offsets = super::select_compression_sample_offsets(&extents);
+        let offsets = super::select_compression_sample_offsets(
+            &extents,
+            super::COMPRESSION_SAMPLE_SIZE,
+        );
         assert_eq!(offsets.len(), 16);
         assert_eq!(offsets.first(), Some(&0));
         assert_eq!(offsets.last(), Some(&(63 * super::COMPRESSION_SAMPLE_SIZE)));
