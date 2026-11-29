@@ -1,5 +1,5 @@
 use adw::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
@@ -217,6 +217,9 @@ struct ImagesPage {
     details_panel: gtk::Box,
     candidates: Rc<RefCell<Vec<ImageCandidate>>>,
     images_count: gtk::Label,
+    compression_status: gtk::Label,
+    compression_progress: gtk::ProgressBar,
+    compression_busy: Rc<Cell<bool>>,
 }
 
 struct DiscoveryView<'a> {
@@ -745,6 +748,23 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     toolbar.append(&scan_button);
     toolbar.append(&images_count);
 
+    let compression_progress = gtk::ProgressBar::builder().pulse_step(0.08).visible(false).build();
+    let compression_status = gtk::Label::builder()
+        .label("No image optimization is currently running.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .build();
+    let compression_busy = Rc::new(Cell::new(false));
+    let compression_monitor = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .margin_bottom(8)
+        .build();
+    compression_monitor.add_css_class("card");
+    compression_monitor.append(&compression_status);
+    compression_monitor.append(&compression_progress);
+
     let search_entry = gtk::SearchEntry::builder()
         .placeholder_text("Search images by name, location or format")
         .hexpand(true)
@@ -821,6 +841,9 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     let selected_candidates = candidates.clone();
     let selected_details_panel = details_panel.clone();
     let selected_estimate_manager = estimate_manager.clone();
+    let selected_compression_status = compression_status.clone();
+    let selected_compression_progress = compression_progress.clone();
+    let selected_compression_busy = compression_busy.clone();
     results_list.connect_row_selected(move |_, row| {
         let Some(row) = row else {
             reset_details_panel(&selected_details_panel);
@@ -842,6 +865,9 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
                     &selected_details_panel,
                     &candidate,
                     &selected_estimate_manager,
+                    &selected_compression_status,
+                    &selected_compression_progress,
+                    &selected_compression_busy,
                 );
             }
         } else {
@@ -869,6 +895,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     content.append(&heading);
     content.append(&description);
     content.append(&toolbar);
+    content.append(&compression_monitor);
     content.append(&search_entry);
     content.append(&status_label);
     content.append(&split_view);
@@ -881,6 +908,9 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         details_panel,
         candidates,
         images_count,
+        compression_status,
+        compression_progress,
+        compression_busy,
     }
 }
 
@@ -1355,6 +1385,9 @@ fn show_image_details(
     details_panel: &gtk::Box,
     candidate: &ImageCandidate,
     estimate_manager: &EstimateManager,
+    compression_status: &gtk::Label,
+    compression_progress: &gtk::ProgressBar,
+    compression_busy: &Rc<Cell<bool>>,
 ) {
     while let Some(child) = details_panel.first_child() {
         details_panel.remove(&child);
@@ -1407,7 +1440,7 @@ fn show_image_details(
 
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
-    details_panel.append(&make_compression_estimator(candidate, estimate_manager));
+    details_panel.append(&make_compression_estimator(candidate, estimate_manager, compression_status, compression_progress, compression_busy));
 
     let sections = [
         (
@@ -1593,6 +1626,9 @@ fn show_image_details(
 fn make_compression_estimator(
     candidate: &ImageCandidate,
     estimate_manager: &EstimateManager,
+    persistent_status: &gtk::Label,
+    persistent_progress: &gtk::ProgressBar,
+    compression_busy: &Rc<Cell<bool>>,
 ) -> gtk::Widget {
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -1774,6 +1810,22 @@ fn make_compression_estimator(
         let status = operation_status.clone();
         let results = operation_results.clone();
         move |_| {
+            if compression_busy.get() {
+                persistent_status.set_label("Another image optimization is already running. Please wait until it finishes.");
+                return;
+            }
+            compression_busy.set(true);
+            persistent_status.set_label(&format!("Optimizing: {} — preparing conversion and verification…", path.display()));
+            persistent_progress.set_visible(true);
+            persistent_progress.pulse();
+            let persistent_pulse = persistent_progress.clone();
+            let persistent_pulse_source = gtk::glib::timeout_add_local(
+                std::time::Duration::from_millis(100),
+                move || {
+                    persistent_pulse.pulse();
+                    gtk::glib::ControlFlow::Continue
+                },
+            );
             button.set_sensitive(false);
             backup.set_sensitive(false);
             confirmation.set_sensitive(false);
@@ -1802,6 +1854,9 @@ fn make_compression_estimator(
             let progress = progress.clone();
             let status = status.clone();
             let results = results.clone();
+            let persistent_status = persistent_status.clone();
+            let persistent_progress = persistent_progress.clone();
+            let compression_busy = compression_busy.clone();
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
                     compress_image_in_place(&path, format, &details, keep_backup_value)
@@ -1809,7 +1864,9 @@ fn make_compression_estimator(
                 .await;
 
                 pulse_source.remove();
+                persistent_pulse_source.remove();
                 progress.set_visible(false);
+                persistent_progress.set_visible(false);
 
                 match result {
                     Ok(Ok(compression)) => {
@@ -1827,10 +1884,9 @@ fn make_compression_estimator(
                                 format!("{:.1}% larger", compression.actual_savings_percent.abs()),
                             )
                         };
-                        status.set_label(&format!(
-                            "Image optimization completed successfully. Content verification passed using {}.",
-                            compression.algorithm
-                        ));
+                        let completed_message = format!("Optimization completed: {} — content verification passed using {}.", path.display(), compression.algorithm);
+                        status.set_label(&completed_message);
+                        persistent_status.set_label(&completed_message);
 
                         let summary = gtk::Box::builder()
                             .orientation(gtk::Orientation::Horizontal)
@@ -1912,16 +1968,21 @@ fn make_compression_estimator(
                         results.set_visible(true);
                     }
                     Ok(Err(error)) => {
-                        status.set_label(&format!("Image optimization failed: {error}"));
+                        let message = format!("Optimization failed for {}: {error}", path.display());
+                        status.set_label(&message);
+                        persistent_status.set_label(&message);
                     }
                     Err(error) => {
-                        status.set_label(&format!("The image optimization process could not be completed: {error:?}"));
+                        let message = format!("Optimization process failed for {}: {error:?}", path.display());
+                        status.set_label(&message);
+                        persistent_status.set_label(&message);
                     }
                 }
 
+                compression_busy.set(false);
                 backup.set_sensitive(can_compress);
                 confirmation.set_sensitive(can_compress);
-                button.set_sensitive(can_compress && confirmation.is_active());
+                button.set_sensitive(can_compress && confirmation.is_active() && !compression_busy.get());
             });
         }
     });
