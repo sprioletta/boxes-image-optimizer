@@ -540,10 +540,11 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{create_backup_copy, create_temp_directory, next_backup_path, qemu_format_name};
-    use crate::core::discovery::ImageFormat;
+    use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{ExitStatusExt, PermissionsExt};
     use std::path::PathBuf;
+    use std::process::Output;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -655,6 +656,84 @@ mod tests {
         assert_eq!(temp_dir.parent(), Some(root.as_path()));
         assert_eq!(metadata.permissions().mode() & 0o777, 0o700);
 
+        let _ = fs::remove_dir_all(root);
+    }
+
+    fn mock_qemu_output(success: bool, stdout: &[u8]) -> Output {
+        Output {
+            status: std::process::ExitStatus::from_raw(if success { 0 } else { 1 }),
+            stdout: stdout.to_vec(),
+            stderr: if success { Vec::new() } else { b"simulated QEMU failure".to_vec() },
+        }
+    }
+
+    fn mock_vmdk_details() -> ImageDetails {
+        ImageDetails {
+            vmdk: Some(VmdkDetails {
+                create_type: Some("streamOptimized".to_owned()),
+            }),
+            ..ImageDetails::default()
+        }
+    }
+
+    const MOCK_VMDK_INFO: &[u8] = br#"{
+        "format": "vmdk",
+        "virtual-size": 4096,
+        "format-specific": {"type": "vmdk", "data": {"create-type": "streamOptimized"}}
+    }"#;
+
+    #[test]
+    fn conversion_failure_leaves_original_untouched() {
+        let root = test_directory("conversion-failure");
+        let image = root.join("disk.vmdk");
+        fs::write(&image, b"original virtual disk").expect("create source image");
+        let execute = |args: &[OsString]| match args.first().and_then(|arg| arg.to_str()) {
+            Some("info") => Ok(mock_qemu_output(true, MOCK_VMDK_INFO)),
+            Some("convert") => Ok(mock_qemu_output(false, b"conversion failed")),
+            command => panic!("unexpected QEMU command: {command:?}"),
+        };
+
+        let result = super::compress_image_in_place_with_executor(
+            &image,
+            ImageFormat::Vmdk,
+            &mock_vmdk_details(),
+            true,
+            &execute,
+        );
+
+        assert!(result.is_err());
+        assert_eq!(fs::read(&image).expect("read original image"), b"original virtual disk");
+        assert!(!root.join("disk.vmdk.bak").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn comparison_failure_leaves_original_untouched_and_creates_no_backup() {
+        let root = test_directory("comparison-failure");
+        let image = root.join("disk.vmdk");
+        fs::write(&image, b"original virtual disk").expect("create source image");
+        let execute = |args: &[OsString]| match args.first().and_then(|arg| arg.to_str()) {
+            Some("info") => Ok(mock_qemu_output(true, MOCK_VMDK_INFO)),
+            Some("convert") => {
+                fs::copy(&args[args.len() - 2], &args[args.len() - 1])
+                    .expect("write simulated converted image");
+                Ok(mock_qemu_output(true, b""))
+            }
+            Some("compare") => Ok(mock_qemu_output(false, b"images differ")),
+            command => panic!("unexpected QEMU command: {command:?}"),
+        };
+
+        let result = super::compress_image_in_place_with_executor(
+            &image,
+            ImageFormat::Vmdk,
+            &mock_vmdk_details(),
+            true,
+            &execute,
+        );
+
+        assert!(result.is_err());
+        assert_eq!(fs::read(&image).expect("read original image"), b"original virtual disk");
+        assert!(!root.join("disk.vmdk.bak").exists());
         let _ = fs::remove_dir_all(root);
     }
 
