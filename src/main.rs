@@ -883,50 +883,50 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     let sort_order = sort_dropdown.clone();
     results_list.set_sort_func(Some(
         move |left: &gtk::ListBoxRow, right: &gtk::ListBoxRow| {
-        let candidates = sort_candidates.borrow();
-        let left_path = left.widget_name().to_string();
-        let right_path = right.widget_name().to_string();
-        let left_candidate = candidates
-            .iter()
-            .find(|candidate| candidate.path.to_string_lossy() == left_path);
-        let right_candidate = candidates
-            .iter()
-            .find(|candidate| candidate.path.to_string_lossy() == right_path);
+            let candidates = sort_candidates.borrow();
+            let left_path = left.widget_name().to_string();
+            let right_path = right.widget_name().to_string();
+            let left_candidate = candidates
+                .iter()
+                .find(|candidate| candidate.path.to_string_lossy() == left_path);
+            let right_candidate = candidates
+                .iter()
+                .find(|candidate| candidate.path.to_string_lossy() == right_path);
 
-        match (left_candidate, right_candidate) {
-            (Some(left), Some(right)) => {
-                let ordering = match sort_order.selected() {
-                    1 => {
-                        let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
-                        let right_name =
-                            right.path.file_name().unwrap_or_default().to_string_lossy();
-                        right_name.to_lowercase().cmp(&left_name.to_lowercase())
-                    }
-                    2 => left.format.as_str().cmp(right.format.as_str()),
-                    3 => right.file_size.cmp(&left.file_size),
-                    4 => left.file_size.cmp(&right.file_size),
-                    5 => {
-                        let left_modified = fs::metadata(&left.path)
-                            .and_then(|metadata| metadata.modified())
-                            .ok();
-                        let right_modified = fs::metadata(&right.path)
-                            .and_then(|metadata| metadata.modified())
-                            .ok();
-                        right_modified.cmp(&left_modified)
-                    }
-                    _ => {
-                        let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
-                        let right_name =
-                            right.path.file_name().unwrap_or_default().to_string_lossy();
-                        left_name.to_lowercase().cmp(&right_name.to_lowercase())
-                    }
-                };
-                ordering.then_with(|| left.path.cmp(&right.path))
+            match (left_candidate, right_candidate) {
+                (Some(left), Some(right)) => {
+                    let ordering = match sort_order.selected() {
+                        1 => {
+                            let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
+                            let right_name =
+                                right.path.file_name().unwrap_or_default().to_string_lossy();
+                            right_name.to_lowercase().cmp(&left_name.to_lowercase())
+                        }
+                        2 => left.format.as_str().cmp(right.format.as_str()),
+                        3 => right.file_size.cmp(&left.file_size),
+                        4 => left.file_size.cmp(&right.file_size),
+                        5 => {
+                            let left_modified = fs::metadata(&left.path)
+                                .and_then(|metadata| metadata.modified())
+                                .ok();
+                            let right_modified = fs::metadata(&right.path)
+                                .and_then(|metadata| metadata.modified())
+                                .ok();
+                            right_modified.cmp(&left_modified)
+                        }
+                        _ => {
+                            let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
+                            let right_name =
+                                right.path.file_name().unwrap_or_default().to_string_lossy();
+                            left_name.to_lowercase().cmp(&right_name.to_lowercase())
+                        }
+                    };
+                    ordering.then_with(|| left.path.cmp(&right.path))
+                }
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
             }
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
-        }
         },
     ));
     let list_scrolled = gtk::ScrolledWindow::builder()
