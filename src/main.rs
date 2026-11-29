@@ -12,7 +12,7 @@ use boxes_image_optimizer::core::compression::{
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
-use boxes_image_optimizer::core::optimizer::compress_image_in_place;
+use boxes_image_optimizer::core::optimizer::{compress_image_in_place, ensure_image_not_in_use};
 
 use boxes_image_optimizer::core::compression::CompressionEstimate;
 
@@ -596,7 +596,8 @@ fn start_dashboard_estimator(
     let eligible: Vec<_> = candidates
         .into_iter()
         .filter(|candidate| {
-            image_health(candidate) != ImageHealth::Critical
+            ensure_image_not_in_use(&candidate.path, None).is_ok()
+                && image_health(candidate) != ImageHealth::Critical
                 && current_format_compression(candidate.format, &candidate.details)
                     .iter()
                     .any(|method| {
@@ -1401,6 +1402,7 @@ fn update_inventory_result_count(
 fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     let health = image_health(candidate);
     let is_critical = health == ImageHealth::Critical;
+    let in_use = ensure_image_not_in_use(&candidate.path, None).is_err();
     let (health_text, _) = health_label(health);
 
     let row_content = gtk::Box::builder()
@@ -1465,6 +1467,9 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     format_size_row.append(&size_label);
 
     metadata.append(&make_health_badge(candidate));
+    if in_use {
+        metadata.append(&make_tag_badge("In use", "warning"));
+    }
     metadata.append(&format_size_row);
 
     row_content.append(&icon);
@@ -1685,8 +1690,12 @@ fn show_image_details(
     image_heading.append(&format_badge);
     details_panel.append(&image_heading);
 
+    let in_use_reason = ensure_image_not_in_use(&candidate.path, None).err();
+    let in_use = in_use_reason.is_some();
     let health = image_health(candidate);
-    let (summary_text, summary_style) = match health {
+    let (summary_text, summary_style) = if in_use {
+        ("Image is currently in use by another process. Estimation and optimization are disabled.", "warning")
+    } else { match health {
         ImageHealth::Critical => ("Image unavailable: corruption was reported.", "error"),
         ImageHealth::Warning => (
             "Review recommended: one or more anomalies were reported.",
@@ -1697,7 +1706,7 @@ fn show_image_details(
             "dim-label",
         ),
         ImageHealth::NoAnomalyReported => ("No issue reported by the available checks.", "success"),
-    };
+    }};
     let metrics = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
@@ -2078,7 +2087,10 @@ fn make_compression_estimator(
         .css_classes(["heading"])
         .build();
 
-    let can_estimate = image_health(candidate) != ImageHealth::Critical
+    let in_use_reason = ensure_image_not_in_use(&candidate.path, None).err();
+    let in_use = in_use_reason.is_some();
+    let can_estimate = !in_use
+        && image_health(candidate) != ImageHealth::Critical
         && current_format_compression(candidate.format, &candidate.details)
             .iter()
             .any(|method| {
@@ -2089,7 +2101,9 @@ fn make_compression_estimator(
         .pulse_step(0.08)
         .visible(can_estimate)
         .build();
-    let estimate_status_text = if image_health(candidate) == ImageHealth::Critical {
+    let estimate_status_text = if let Some(reason) = in_use_reason.as_deref() {
+        reason
+    } else if image_health(candidate) == ImageHealth::Critical {
         "Unavailable: QEMU reported corruption or consistency-check errors."
     } else if can_estimate {
         "Estimating final image size and potential reduction…"
@@ -2131,13 +2145,16 @@ fn make_compression_estimator(
             .consistency_check
             .as_ref()
             .is_some_and(|check| check.exit_code == 0);
-    let can_compress = can_estimate
+    let can_compress = !in_use
+        && can_estimate
         && image_health(candidate) != ImageHealth::Warning
         && !has_backing
         && !has_snapshots
         && qcow2_check_passed;
 
-    let unavailable_reason = if has_backing {
+    let unavailable_reason = if in_use {
+        "Unavailable: this image is currently open by another process."
+    } else if has_backing {
         "Unavailable: this image depends on a backing file."
     } else if has_snapshots {
         "Unavailable: internal snapshots must be preserved before optimization."
