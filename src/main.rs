@@ -1803,6 +1803,11 @@ fn show_image_details(
             .push(format!("NOTE: {}", method.explanation));
     }
 
+    let technical_sections = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .build();
+
     for (title, _icon_name, lines) in section_lines {
         if lines.is_empty() {
             continue;
@@ -1945,8 +1950,72 @@ fn show_image_details(
                 .expanded(false)
                 .child(&section_content)
                 .build();
-            details_panel.append(&expander);
+            technical_sections.append(&expander);
         }
+    }
+
+    if technical_sections.first_child().is_some() {
+        let technical_card = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .margin_top(4)
+            .build();
+        technical_card.add_css_class("card");
+
+        let technical_content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .margin_top(12)
+            .margin_bottom(12)
+            .margin_start(12)
+            .margin_end(12)
+            .build();
+
+        let technical_header = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .build();
+        let technical_title = gtk::Label::builder()
+            .label("Additional technical details")
+            .halign(gtk::Align::Start)
+            .hexpand(true)
+            .css_classes(["heading"])
+            .build();
+        let technical_button = gtk::Button::with_label("View technical details");
+        technical_button.add_css_class("flat");
+        technical_header.append(&technical_title);
+        technical_header.append(&technical_button);
+
+        let technical_description = gtk::Label::builder()
+            .label("Compression options, image configuration, backing chain, internal snapshots and allocation map.")
+            .halign(gtk::Align::Start)
+            .wrap(true)
+            .css_classes(["caption", "dim-label"])
+            .build();
+
+        let technical_revealer = gtk::Revealer::builder()
+            .transition_type(gtk::RevealerTransitionType::SlideDown)
+            .reveal_child(false)
+            .child(&technical_sections)
+            .build();
+        technical_button.connect_clicked({
+            let technical_revealer = technical_revealer.clone();
+            move |button| {
+                let reveal = !technical_revealer.reveals_child();
+                technical_revealer.set_reveal_child(reveal);
+                button.set_label(if reveal {
+                    "Hide technical details"
+                } else {
+                    "View technical details"
+                });
+            }
+        });
+
+        technical_content.append(&technical_header);
+        technical_content.append(&technical_description);
+        technical_content.append(&technical_revealer);
+        technical_card.append(&technical_content);
+        details_panel.append(&technical_card);
     }
 
     if details_panel.first_child().is_none() {
