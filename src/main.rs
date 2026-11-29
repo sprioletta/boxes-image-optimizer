@@ -1799,6 +1799,9 @@ fn make_compression_estimator(
         .visible(false)
         .build();
 
+    let persistent_status = persistent_status.clone();
+    let persistent_progress = persistent_progress.clone();
+    let compression_busy = compression_busy.clone();
     compress_button.connect_clicked({
         let path = candidate.path.clone();
         let format = candidate.format;
@@ -1845,6 +1848,7 @@ fn make_compression_estimator(
                 },
             );
 
+            let image_path_label = path.display().to_string();
             let path = path.clone();
             let details = details.clone();
             let keep_backup_value = backup.is_active();
@@ -1884,7 +1888,7 @@ fn make_compression_estimator(
                                 format!("{:.1}% larger", compression.actual_savings_percent.abs()),
                             )
                         };
-                        let completed_message = format!("Optimization completed: {} — content verification passed using {}.", path.display(), compression.algorithm);
+                        let completed_message = format!("Optimization completed: {} — content verification passed using {}.", image_path_label, compression.algorithm);
                         status.set_label(&completed_message);
                         persistent_status.set_label(&completed_message);
 
@@ -1968,12 +1972,12 @@ fn make_compression_estimator(
                         results.set_visible(true);
                     }
                     Ok(Err(error)) => {
-                        let message = format!("Optimization failed for {}: {error}", path.display());
+                        let message = format!("Optimization failed for {}: {error}", image_path_label);
                         status.set_label(&message);
                         persistent_status.set_label(&message);
                     }
                     Err(error) => {
-                        let message = format!("Optimization process failed for {}: {error:?}", path.display());
+                        let message = format!("Optimization process failed for {}: {error:?}", image_path_label);
                         status.set_label(&message);
                         persistent_status.set_label(&message);
                     }
