@@ -1425,7 +1425,8 @@ fn update_inventory_result_count(
 
 fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     let popover = gtk::Popover::new();
-    popover.set_position(gtk::PositionType::Right);
+    // Open toward the image list, not over the main details panel.
+    popover.set_position(gtk::PositionType::Left);
     popover.set_has_arrow(true);
     popover.set_autohide(false);
 
@@ -1531,6 +1532,7 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
                 .subtitle(value)
                 .subtitle_selectable(true)
                 .build();
+            row.set_subtitle_lines(3);
             row.add_css_class("property");
 
             if line.starts_with("WARNING:")
@@ -1557,13 +1559,14 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     }
 
     let scrolled = gtk::ScrolledWindow::new();
-    // Keep the details panel compact horizontally while giving long
-    // diagnostic sections enough vertical room before scrolling is needed.
-    scrolled.set_min_content_width(280);
-    scrolled.set_max_content_width(360);
-    scrolled.set_min_content_height(200);
-    scrolled.set_max_content_height(520);
-    scrolled.set_propagate_natural_width(true);
+    // Use an explicit viewport size: natural-width propagation lets long
+    // ActionRow subtitles make the popover wider than the application window.
+    scrolled.set_size_request(380, 560);
+    scrolled.set_min_content_width(360);
+    scrolled.set_max_content_width(380);
+    scrolled.set_min_content_height(480);
+    scrolled.set_max_content_height(560);
+    scrolled.set_propagate_natural_width(false);
     scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scrolled.set_child(Some(&content));
     popover.set_child(Some(&scrolled));
