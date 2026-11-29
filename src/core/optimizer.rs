@@ -142,10 +142,12 @@ pub fn compress_image_in_place(
         .get("format-specific")
         .and_then(|value| value.get("data"));
     let output_compression_is_valid = match format {
-        ImageFormat::Qcow2 => output_format_data
-            .and_then(|data| data.get("compression-type"))
-            .and_then(serde_json::Value::as_str)
-            == Some("zlib"),
+        ImageFormat::Qcow2 => {
+            output_format_data
+                .and_then(|data| data.get("compression-type"))
+                .and_then(serde_json::Value::as_str)
+                == Some("zlib")
+        },
         ImageFormat::Vmdk => output_format_data
             .and_then(|data| data.get("create-type"))
             .and_then(serde_json::Value::as_str)
