@@ -591,11 +591,12 @@ fn start_dashboard_estimator(
                     reduction_value.set_label(&format!("{percent:.1}%"));
                     savings_detail.set_label("");
                     let unavailable = total - successful;
-                    status.set_label(if unavailable == 0 {
-                        ""
-                    } else {
-                        &format!("{unavailable} estimates unavailable.")
-                    });
+                let status_text = if unavailable == 0 {
+                    String::new()
+                } else {
+                    format!("{unavailable} estimates unavailable.")
+                };
+                status.set_label(&status_text);
                 }
                 progress.set_visible(false);
             }
