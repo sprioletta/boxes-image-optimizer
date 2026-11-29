@@ -10,6 +10,11 @@
   </description>
   <developer_name>Boxes Image Optimizer contributors</developer_name>
   <releases>
+    <release version="0.3.4" date="2026-11-29">
+      <description>
+        <p>Improves image inventory actions and refresh behavior, adds safer image deletion with explicit confirmation, expands optimization diagnostics in the logs, and strengthens image locking and backup safeguards.</p>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-11-29">
       <description>
         <p>Refreshes the Images workspace with a more balanced layout, clearer inventory controls, compact optimization activity, consistent GNOME typography, and improved spacing throughout the selected-image details.</p>

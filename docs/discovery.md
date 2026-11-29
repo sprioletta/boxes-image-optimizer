@@ -71,13 +71,27 @@ Compressed QCOW/QCOW2 clusters are read-only. If a guest later modifies a compre
 
 The estimate presents an estimated final image-file size and potential overall reduction for the current image. It is calculated without modifying the source.
 
-1. The application reads the QEMU allocation map.
-2. It selects up to four evenly distributed samples of 256 KiB from eligible guest-data extents, for a maximum sample budget of 1 MiB.
-3. `qemu-io` reads the selected guest-visible byte ranges. The sample data is parsed and held in memory; no sample image or temporary sample file is created.
-4. The sample is compressed with gzip as a proxy for QEMU's zlib/DEFLATE behavior. Zstandard is also measured when it is available and supported for the image.
-5. The observed reduction is extrapolated across eligible guest-data bytes and used to calculate an estimated final file size and reduction.
+1. The application reads the QEMU allocation map and considers guest-visible extents marked as data, excluding known-zero extents.
+2. For QCOW and QCOW2, it reads the cluster size reported by `qemu-img info` and uses one cluster as the sample unit. Other supported formats use 256 KiB samples.
+3. It selects up to 64 evenly distributed sample windows across eligible extents. The maximum sample budget therefore depends on the QCOW cluster size (for example, 4 MiB for 64 KiB clusters).
+4. `qemu-io` reads the selected guest-visible byte ranges. Samples are held independently in memory; no sample image or temporary sample file is created.
+5. Each sample is compressed as an independent stream with gzip as a proxy for QEMU's zlib/DEFLATE behavior. This prevents matches from crossing sample/cluster boundaries and overstating compression. Zstandard is measured independently in the same way when it is available and supported for the image.
+6. `qemu-img measure` supplies a required-output-size baseline using the destination format options. The sampled payload reduction is applied to that baseline to estimate final file size and overall reduction.
 
-The estimate is intentionally bounded to keep analysis responsive. It can miss unusual data regions and does not reproduce every conversion detail, including image metadata changes and sparse zero-block handling. The estimate must therefore be treated as guidance, not as a guaranteed final size or recoverable-space promise.
+The estimate is intentionally bounded to keep analysis responsive. It can miss unusual data regions and does not reproduce every conversion detail, including image metadata changes, sparse zero-block handling, and QEMU conversion behavior. The estimate must therefore be treated as guidance, not as a guaranteed final size or recoverable-space promise.
+
+### Calibration reference: Fedora QCOW2
+
+A Fedora QCOW2 image was used as a real-world calibration case. The image had an 80 GiB virtual capacity and an approximately 53.8 GiB source file. A completed optimization produced a 22.5 GiB file (approximately 58.3% reduction).
+
+With the current cluster-based, independently compressed sampling method, the read-only estimate for the same source image was:
+
+| Algorithm | Estimated final size | Estimated reduction |
+|---|---:|---:|
+| zlib/DEFLATE | 22.7 GiB | 57.8% |
+| Zstandard | 22.8 GiB | 57.6% |
+
+This is a useful calibration point: the zlib estimate was 0.2 GiB above the observed result, and the Zstandard estimate was 0.3 GiB above it. It validates the method against this particular image and QEMU environment only; it is not a general accuracy guarantee. Keep this case as a regression reference when changing the estimator, and compare future estimates with actual optimized file sizes before adjusting its sampling or extrapolation logic.
 
 A shared in-memory estimate manager serves both the Dashboard and selected-image detail panel. It coalesces duplicate requests for the same path, processes one estimate at a time, prioritizes a selected image over queued background work, and reuses successful results while the file size and modification time remain unchanged. Results are recalculated after the application is restarted or when the file metadata changes.
 

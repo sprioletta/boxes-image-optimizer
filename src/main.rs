@@ -1,26 +1,52 @@
 use adw::prelude::*;
+use boxes_image_optimizer::core::compression::{
+    CompressionEstimate, ImageFingerprint, current_format_compression,
+    estimate_current_format_compression,
+};
+use boxes_image_optimizer::core::discovery::{
+    DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
+};
+use boxes_image_optimizer::core::optimizer::{delete_image_file, ensure_image_not_in_use};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::SystemTime;
-
-use boxes_image_optimizer::core::compression::{
-    current_format_compression, estimate_current_format_compression,
-};
-use boxes_image_optimizer::core::discovery::{
-    DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
-};
-use boxes_image_optimizer::core::optimizer::{compress_image_in_place, ensure_image_not_in_use};
-
-use boxes_image_optimizer::core::compression::CompressionEstimate;
 
 type EstimateCallback = Box<dyn FnOnce(Result<CompressionEstimate, String>)>;
 
 #[derive(Clone)]
 struct EstimateManager {
     state: Rc<RefCell<EstimateQueue>>,
+    logs: LogManager,
+}
+
+#[derive(Clone)]
+struct LogManager {
+    buffer: gtk::TextBuffer,
+}
+
+impl LogManager {
+    fn log(&self, level: &str, message: impl AsRef<str>) {
+        let timestamp = gtk::glib::DateTime::now_local()
+            .ok()
+            .and_then(|date| date.format("%Y-%m-%d %H:%M:%S").ok())
+            .map(|formatted| formatted.to_string())
+            .unwrap_or_else(|| "unknown-time".to_owned());
+        let line = format!("[{timestamp}] [{level}] {}\n", message.as_ref());
+        let tag_name = match level {
+            "ERROR" => "log-error",
+            "PERF" => "log-perf",
+            "DEBUG" => "log-debug",
+            _ => "log-info",
+        };
+        let mut end = self.buffer.end_iter();
+        if let Some(tag) = self.buffer.tag_table().lookup(tag_name) {
+            self.buffer.insert_with_tags(&mut end, &line, &[&tag]);
+        } else {
+            self.buffer.insert(&mut end, &line);
+        }
+    }
 }
 
 struct EstimateQueue {
@@ -31,20 +57,18 @@ struct EstimateQueue {
 }
 
 struct CachedEstimate {
-    file_size: u64,
-    modified: Option<SystemTime>,
+    fingerprint: ImageFingerprint,
     estimate: CompressionEstimate,
 }
 
 struct EstimateJob {
     candidate: ImageCandidate,
-    file_size: u64,
-    modified: Option<SystemTime>,
+    fingerprint: ImageFingerprint,
     callbacks: Vec<EstimateCallback>,
 }
 
-impl Default for EstimateManager {
-    fn default() -> Self {
+impl EstimateManager {
+    fn new(logs: LogManager) -> Self {
         Self {
             state: Rc::new(RefCell::new(EstimateQueue {
                 cache: HashMap::new(),
@@ -52,6 +76,7 @@ impl Default for EstimateManager {
                 in_flight: HashMap::new(),
                 active: false,
             })),
+            logs,
         }
     }
 }
@@ -64,27 +89,23 @@ impl EstimateManager {
         callback: impl FnOnce(Result<CompressionEstimate, String>) + 'static,
     ) {
         let path = candidate.path.clone();
-        let metadata = match fs::metadata(&path) {
-            Ok(metadata) if metadata.is_file() => metadata,
-            Ok(_) => {
-                callback(Err(
-                    "The selected path is no longer a regular file.".to_owned()
-                ));
-                return;
-            }
+        let fingerprint = match ImageFingerprint::from_path(&path) {
+            Ok(fingerprint) => fingerprint,
             Err(error) => {
-                callback(Err(format!("Could not inspect image file: {error}")));
+                callback(Err(error));
                 return;
             }
         };
-        let file_size = metadata.len();
-        let modified = metadata.modified().ok();
         let mut callback: Option<EstimateCallback> = Some(Box::new(callback));
 
         {
             let mut state = self.state.borrow_mut();
             if let Some(cached) = state.cache.get(&path) {
-                if cached.file_size == file_size && cached.modified == modified {
+                if cached.fingerprint == fingerprint {
+                    self.logs.log(
+                        "DEBUG",
+                        format!("Cached estimate reused: {}", path.display()),
+                    );
                     callback.take().expect("callback is present")(Ok(cached.estimate.clone()));
                     return;
                 }
@@ -113,8 +134,7 @@ impl EstimateManager {
 
             let job = EstimateJob {
                 candidate,
-                file_size,
-                modified,
+                fingerprint,
                 callbacks: vec![callback.take().expect("callback is present")],
             };
             if priority {
@@ -124,6 +144,17 @@ impl EstimateManager {
             }
         }
         self.pump();
+    }
+
+    fn cached_estimate(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<(ImageFingerprint, CompressionEstimate)> {
+        let fingerprint = ImageFingerprint::from_path(path).ok()?;
+        let state = self.state.borrow();
+        let cached = state.cache.get(path)?;
+        (cached.fingerprint == fingerprint)
+            .then(|| (cached.fingerprint.clone(), cached.estimate.clone()))
     }
 
     fn pump(&self) {
@@ -146,16 +177,49 @@ impl EstimateManager {
         let manager = self.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let path = job.candidate.path.clone();
+            let path_label = path.display().to_string();
+            manager
+                .logs
+                .log("INFO", format!("Estimation started: {path_label}"));
             let format = job.candidate.format;
             let details = job.candidate.details.clone();
+            let estimate_path = path.clone();
             let result = gtk::gio::spawn_blocking(move || {
-                estimate_current_format_compression(&path, format, &details)
+                estimate_current_format_compression(&estimate_path, format, &details)
             })
             .await
             .map_err(|error| {
                 format!("The image optimization process could not be completed: {error:?}")
             })
             .and_then(|result| result);
+            let result = match result {
+                Ok(estimate) => match ImageFingerprint::from_path(&path) {
+                    Ok(current) if current == job.fingerprint => Ok(estimate),
+                    Ok(_) => Err(
+                        "The image changed while its compression estimate was being calculated. Analyze it again."
+                            .to_owned(),
+                    ),
+                    Err(error) => Err(error),
+                },
+                Err(error) => Err(error),
+            };
+
+            match &result {
+                Ok(estimate) => {
+                    for timing in &estimate.stage_timings {
+                        manager
+                            .logs
+                            .log("PERF", format!("Estimate {path_label} — {timing}"));
+                    }
+                    manager
+                        .logs
+                        .log("INFO", format!("Estimation completed: {path_label}"));
+                }
+                Err(error) => manager.logs.log(
+                    "ERROR",
+                    format!("Estimation failed for {path_label}: {error}"),
+                ),
+            }
 
             let callbacks = {
                 let mut state = manager.state.borrow_mut();
@@ -163,8 +227,7 @@ impl EstimateManager {
                     state.cache.insert(
                         job.candidate.path.clone(),
                         CachedEstimate {
-                            file_size: job.file_size,
-                            modified: job.modified,
+                            fingerprint: job.fingerprint.clone(),
                             estimate: estimate.clone(),
                         },
                     );
@@ -209,6 +272,8 @@ struct DiscoveryUi {
     result_count_label: gtk::Label,
     estimate_manager: EstimateManager,
     active_technical_popover: Rc<RefCell<Option<gtk::Popover>>>,
+    optimize_action_area: gtk::Box,
+    window: adw::ApplicationWindow,
 }
 
 struct ImagesPage {
@@ -221,6 +286,7 @@ struct ImagesPage {
     images_count: gtk::Label,
     result_count_label: gtk::Label,
     active_technical_popover: Rc<RefCell<Option<gtk::Popover>>>,
+    optimize_action_area: gtk::Box,
 }
 
 struct DiscoveryView<'a> {
@@ -239,6 +305,9 @@ struct DiscoveryView<'a> {
     dashboard_savings_status: &'a gtk::Label,
     estimate_manager: &'a EstimateManager,
     active_technical_popover: &'a Rc<RefCell<Option<gtk::Popover>>>,
+    optimize_action_area: &'a gtk::Box,
+    scan_button: &'a gtk::Button,
+    window: &'a adw::ApplicationWindow,
 }
 
 fn build_ui(application: &adw::Application) {
@@ -342,7 +411,11 @@ fn build_ui(application: &adw::Application) {
     ) = make_dashboard_page();
     stack.add_named(&dashboard, Some("dashboard"));
 
-    let estimate_manager = EstimateManager::default();
+    let (logs_page, logs_buffer) = make_logs_page();
+    stack.add_named(&logs_page, Some("logs"));
+    let estimate_manager = EstimateManager::new(LogManager {
+        buffer: logs_buffer,
+    });
     let images_page = make_images_page(
         estimate_manager.clone(),
         keep_backup_setting.clone(),
@@ -357,10 +430,12 @@ fn build_ui(application: &adw::Application) {
     let images_count = images_page.images_count.clone();
     let result_count_label = images_page.result_count_label.clone();
     let active_technical_popover = images_page.active_technical_popover.clone();
+    let optimize_action_area = images_page.optimize_action_area.clone();
 
     let pages = [
         ("Dashboard", "view-grid-symbolic"),
         ("Images", "drive-harddisk-symbolic"),
+        ("Logs", "text-x-generic-symbolic"),
     ];
 
     for (label, icon_name) in pages {
@@ -391,6 +466,7 @@ fn build_ui(application: &adw::Application) {
                 match row.index() {
                     0 => stack.set_visible_child_name("dashboard"),
                     1 => stack.set_visible_child_name("images"),
+                    2 => stack.set_visible_child_name("logs"),
                     _ => {}
                 }
             }
@@ -443,10 +519,140 @@ fn build_ui(application: &adw::Application) {
         result_count_label,
         estimate_manager,
         active_technical_popover,
+        optimize_action_area,
+        window: window.clone(),
     };
     connect_discovery(&discovery_ui);
     window.present();
     discovery_ui.scan_button.emit_clicked();
+}
+
+fn make_logs_page() -> (gtk::Widget, gtk::TextBuffer) {
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .margin_top(24)
+        .margin_bottom(24)
+        .margin_start(24)
+        .margin_end(24)
+        .build();
+    let heading = gtk::Label::builder()
+        .label("Performance logs")
+        .halign(gtk::Align::Start)
+        .css_classes(["title-1"])
+        .build();
+    let description = gtk::Label::builder()
+        .label("Internal timings for compression estimates and image conversions.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .build();
+    let toolbar = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+    let copy_button = gtk::Button::with_label("Copy logs");
+    let export_button = gtk::Button::with_label("Export logs");
+    let clear_button = gtk::Button::with_label("Clear logs");
+    toolbar.append(&copy_button);
+    toolbar.append(&export_button);
+    toolbar.append(&clear_button);
+    let export_status = gtk::Label::builder()
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
+
+    let buffer = gtk::TextBuffer::new(None);
+    for (name, foreground) in [
+        ("log-info", "#3584e4"),
+        ("log-perf", "#26a269"),
+        ("log-error", "#e01b24"),
+        ("log-debug", "#986a44"),
+    ] {
+        let tag = gtk::TextTag::builder()
+            .name(name)
+            .foreground(foreground)
+            .build();
+        buffer.tag_table().add(&tag);
+    }
+    let view = gtk::TextView::builder()
+        .buffer(&buffer)
+        .editable(false)
+        .cursor_visible(false)
+        .monospace(true)
+        .wrap_mode(gtk::WrapMode::None)
+        .left_margin(12)
+        .right_margin(12)
+        .top_margin(12)
+        .bottom_margin(12)
+        .build();
+    let scrolled = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&view)
+        .build();
+
+    clear_button.connect_clicked({
+        let buffer = buffer.clone();
+        move |_| buffer.set_text("")
+    });
+    copy_button.connect_clicked({
+        let buffer = buffer.clone();
+        move |_| {
+            if let Some(display) = gtk::gdk::Display::default() {
+                let start = buffer.start_iter();
+                let end = buffer.end_iter();
+                display
+                    .clipboard()
+                    .set_text(&buffer.text(&start, &end, false));
+            }
+        }
+    });
+    export_button.connect_clicked({
+        let buffer = buffer.clone();
+        let export_status = export_status.clone();
+        move |_| {
+            let dialog = gtk::FileChooserNative::new(
+                Some("Export performance logs"),
+                None::<&gtk::Window>,
+                gtk::FileChooserAction::Save,
+                Some("Export"),
+                Some("Cancel"),
+            );
+            dialog.set_current_name("boxes-image-optimizer.log");
+            dialog.connect_response({
+                let buffer = buffer.clone();
+                let export_status = export_status.clone();
+                move |dialog, response| {
+                    if response == gtk::ResponseType::Accept {
+                        if let Some(path) = dialog.file().and_then(|file| file.path()) {
+                            let start = buffer.start_iter();
+                            let end = buffer.end_iter();
+                            let logs = buffer.text(&start, &end, false);
+                            match fs::write(&path, logs.as_str()) {
+                                Ok(()) => export_status
+                                    .set_label(&format!("Logs exported to {}", path.display())),
+                                Err(error) => export_status
+                                    .set_label(&format!("Could not export logs: {error}")),
+                            }
+                        } else {
+                            export_status
+                                .set_label("The selected destination is not a local file.");
+                        }
+                    }
+                }
+            });
+            dialog.show();
+        }
+    });
+
+    content.append(&heading);
+    content.append(&description);
+    content.append(&toolbar);
+    content.append(&export_status);
+    content.append(&scrolled);
+    (content.upcast(), buffer)
 }
 
 fn make_dashboard_page() -> (
@@ -799,9 +1005,11 @@ fn make_images_page(
         .margin_end(14)
         .build();
     compression_status.set_halign(gtk::Align::Start);
+    compression_status.set_valign(gtk::Align::Center);
     compression_status.set_hexpand(true);
-    compression_status.set_wrap(false);
-    compression_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    compression_status.set_wrap(true);
+    compression_status.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    compression_status.set_ellipsize(gtk::pango::EllipsizeMode::None);
     compression_progress.set_size_request(140, -1);
     compression_monitor_content.append(&monitor_title);
     compression_monitor_content.append(&compression_status);
@@ -969,7 +1177,6 @@ fn make_images_page(
         .spacing(8)
         .build();
     left_panel.append(&list_scrolled);
-    left_panel.append(&optimize_action_area);
 
     let details_panel = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -1087,7 +1294,7 @@ fn make_images_page(
 
     let split_view = gtk::Paned::builder()
         .orientation(gtk::Orientation::Horizontal)
-        .position(380)
+        .position(600)
         .wide_handle(true)
         .shrink_start_child(true)
         .shrink_end_child(true)
@@ -1138,6 +1345,7 @@ fn make_images_page(
         images_count,
         result_count_label,
         active_technical_popover,
+        optimize_action_area,
     }
 }
 
@@ -1159,6 +1367,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.result_count_label.clone(),
         ui.estimate_manager.clone(),
         ui.active_technical_popover.clone(),
+        ui.optimize_action_area.clone(),
+        ui.window.clone(),
     );
 
     {
@@ -1179,6 +1389,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
             result_count_label,
             estimate_manager,
             active_technical_popover,
+            optimize_action_area,
+            window,
         ) = scan_ui.clone();
 
         let click_button = images_button.clone();
@@ -1214,6 +1426,9 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let result_count_label = result_count_label.clone();
             let estimate_manager = estimate_manager.clone();
             let active_technical_popover = active_technical_popover.clone();
+            let optimize_action_area = optimize_action_area.clone();
+            let window = window.clone();
+            let scan_button_for_rows = images_button.clone();
 
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
@@ -1241,6 +1456,9 @@ fn connect_discovery(ui: &DiscoveryUi) {
                             dashboard_savings_status: &dashboard_savings_status,
                             estimate_manager: &estimate_manager,
                             active_technical_popover: &active_technical_popover,
+                            optimize_action_area: &optimize_action_area,
+                            scan_button: &scan_button_for_rows,
+                            window: &window,
                         },
                     ),
                     Err(_) => {
@@ -1353,6 +1571,10 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
                 candidate,
                 view.results_list,
                 view.active_technical_popover,
+                view.optimize_action_area,
+                view.window,
+                view.scan_button,
+                &view.estimate_manager.logs,
             ));
         }
         view.results_list.invalidate_sort();
@@ -1587,10 +1809,89 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     popover
 }
 
+fn connect_image_deletion(
+    button: &gtk::Button,
+    path: &std::path::Path,
+    window: &adw::ApplicationWindow,
+    scan_button: &gtk::Button,
+    logs: &LogManager,
+) {
+    let path = path.to_path_buf();
+    let window = window.clone();
+    let scan_button = scan_button.clone();
+    let logs = logs.clone();
+
+    button.connect_clicked(move |_| {
+        let filename = path.display().to_string();
+        let dialog = adw::MessageDialog::new(
+            Some(&window),
+            Some("Permanently delete this image?"),
+            Some(&format!(
+                "The file below will be permanently removed. This action cannot be undone. Existing .bak backups will not be deleted.\\n\\n{filename}"
+            )),
+        );
+        dialog.add_response("cancel", "Cancel");
+        dialog.add_response("delete", "Delete permanently");
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        dialog.connect_response(Some("delete"), {
+            let path = path.clone();
+            let scan_button = scan_button.clone();
+            let logs = logs.clone();
+            let error_window = window.clone();
+            move |dialog, response| {
+                if response != "delete" {
+                    return;
+                }
+                dialog.set_sensitive(false);
+                logs.log("INFO", format!("Image deletion requested: {}", path.display()));
+                let path = path.clone();
+                let scan_button = scan_button.clone();
+                let logs = logs.clone();
+                let error_window = error_window.clone();
+                gtk::glib::MainContext::default().spawn_local(async move {
+                    let worker_path = path.clone();
+                    let result = gtk::gio::spawn_blocking(move || {
+                        delete_image_file(&worker_path, &default_discovery_roots())
+                    })
+                    .await
+                    .unwrap_or_else(|error| {
+                        Err(format!("The image deletion worker failed: {error:?}"))
+                    });
+                    match result {
+                        Ok(()) => {
+                            logs.log("INFO", format!("Image permanently deleted: {}", path.display()));
+                            scan_button.emit_clicked();
+                        }
+                        Err(error) => {
+                            logs.log("ERROR", format!("Image deletion failed for {}: {error}", path.display()));
+                            let error_dialog = adw::MessageDialog::new(
+                                Some(&error_window),
+                                Some("Image was not deleted"),
+                                Some(&error),
+                            );
+                            error_dialog.add_response("close", "Close");
+                            error_dialog.set_default_response(Some("close"));
+                            error_dialog.set_close_response("close");
+                            error_dialog.present();
+                        }
+                    }
+                });
+            }
+        });
+        dialog.present();
+    });
+}
+
 fn make_image_inventory_row(
     candidate: &ImageCandidate,
     results_list: &gtk::ListBox,
     active_technical_popover: &Rc<RefCell<Option<gtk::Popover>>>,
+    optimize_action_area: &gtk::Box,
+    window: &adw::ApplicationWindow,
+    scan_button: &gtk::Button,
+    logs: &LogManager,
 ) -> gtk::ListBoxRow {
     let health = image_health(candidate);
     let is_critical = health == ImageHealth::Critical;
@@ -1668,6 +1969,42 @@ fn make_image_inventory_row(
     });
     metadata.append(&technical_button);
 
+    let (can_optimize, optimize_tooltip) = image_optimization_availability(candidate);
+    let optimize_button = gtk::Button::from_icon_name("system-run-symbolic");
+    optimize_button.add_css_class("flat");
+    optimize_button.add_css_class("circular");
+    optimize_button.set_tooltip_text(Some(optimize_tooltip));
+    optimize_button.set_sensitive(can_optimize);
+    let row_for_optimize = row.clone();
+    let list_for_optimize = results_list.clone();
+    let action_area_for_optimize = optimize_action_area.clone();
+    optimize_button.connect_clicked(move |_| {
+        // Selecting the row builds its image-specific optimization controls.
+        // Defer the activation until the row-selected handler has populated them.
+        list_for_optimize.select_row(Some(&row_for_optimize));
+        let action_area = action_area_for_optimize.clone();
+        gtk::glib::idle_add_local_once(move || {
+            let Some(action_row) = action_area.first_child() else {
+                return;
+            };
+            let Some(button) = action_row.first_child().and_downcast::<gtk::Button>() else {
+                return;
+            };
+            if button.is_sensitive() {
+                button.emit_clicked();
+            }
+        });
+    });
+    metadata.append(&optimize_button);
+
+    let delete_button = gtk::Button::from_icon_name("user-trash-symbolic");
+    delete_button.add_css_class("flat");
+    delete_button.add_css_class("circular");
+    delete_button.add_css_class("error");
+    delete_button.set_tooltip_text(Some("Permanently delete this image"));
+    connect_image_deletion(&delete_button, &candidate.path, window, scan_button, logs);
+    metadata.append(&delete_button);
+
     row_content.append(&icon);
     row_content.append(&summary);
     row_content.append(&metadata);
@@ -1685,6 +2022,78 @@ fn make_image_inventory_row(
 
     row
 }
+
+fn image_optimization_availability(candidate: &ImageCandidate) -> (bool, &'static str) {
+    let in_use = ensure_image_not_in_use(&candidate.path, None).is_err();
+    if in_use {
+        return (
+            false,
+            "Unavailable: this image is currently open by another process.",
+        );
+    }
+    if image_health(candidate) == ImageHealth::Critical {
+        return (
+            false,
+            "Unavailable: QEMU reported corruption or consistency-check errors.",
+        );
+    }
+    let can_estimate = current_format_compression(candidate.format, &candidate.details)
+        .iter()
+        .any(|method| {
+            method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported
+        });
+    if !can_estimate {
+        return (
+            false,
+            "A compression estimate is not available for this format or its detected subformat.",
+        );
+    }
+    if image_health(candidate) == ImageHealth::Warning {
+        return (
+            false,
+            "Unavailable: resolve the reported image warnings before optimization.",
+        );
+    }
+    let has_backing = candidate
+        .details
+        .backing_file
+        .as_ref()
+        .is_some_and(|value| !value.is_empty())
+        || candidate
+            .details
+            .backing_chain
+            .as_ref()
+            .is_some_and(|chain| chain.len() > 1);
+    if has_backing {
+        return (false, "Unavailable: this image depends on a backing file.");
+    }
+    let has_snapshots = candidate
+        .details
+        .snapshots
+        .as_ref()
+        .is_some_and(|snapshots| !snapshots.is_empty());
+    if has_snapshots {
+        return (
+            false,
+            "Unavailable: internal snapshots must be preserved before optimization.",
+        );
+    }
+    let qcow2_check_passed = candidate.format
+        != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
+        || candidate
+            .details
+            .consistency_check
+            .as_ref()
+            .is_some_and(|check| check.exit_code == 0);
+    if !qcow2_check_passed {
+        return (
+            false,
+            "Unavailable: a successful QCOW2 integrity check is required.",
+        );
+    }
+    (true, "Optimize image")
+}
+
 fn reset_details_panel(details_panel: &gtk::Box) {
     while let Some(child) = details_panel.first_child() {
         details_panel.remove(&child);
@@ -2242,6 +2651,8 @@ fn make_compression_estimator(
         optimize_action_area,
         ..
     } = context;
+    let logs = estimate_manager.logs.clone();
+    let estimate_manager = estimate_manager.clone();
 
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -2312,50 +2723,7 @@ fn make_compression_estimator(
         .visible(false)
         .build();
 
-    let has_backing = candidate
-        .details
-        .backing_file
-        .as_ref()
-        .is_some_and(|value| !value.is_empty())
-        || candidate
-            .details
-            .backing_chain
-            .as_ref()
-            .is_some_and(|chain| chain.len() > 1);
-    let has_snapshots = candidate
-        .details
-        .snapshots
-        .as_ref()
-        .is_some_and(|snapshots| !snapshots.is_empty());
-    let qcow2_check_passed = candidate.format
-        != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
-        || candidate
-            .details
-            .consistency_check
-            .as_ref()
-            .is_some_and(|check| check.exit_code == 0);
-    let can_compress = !in_use
-        && can_estimate
-        && image_health(candidate) != ImageHealth::Warning
-        && !has_backing
-        && !has_snapshots
-        && qcow2_check_passed;
-
-    let unavailable_reason = if in_use {
-        "Unavailable: this image is currently open by another process."
-    } else if has_backing {
-        "Unavailable: this image depends on a backing file."
-    } else if has_snapshots {
-        "Unavailable: internal snapshots must be preserved before optimization."
-    } else if !qcow2_check_passed {
-        "Unavailable: a successful QCOW2 integrity check is required."
-    } else if image_health(candidate) == ImageHealth::Warning {
-        "Unavailable: resolve the reported image warnings before optimization."
-    } else if !can_compress {
-        "Optimization is unavailable for this format or image state."
-    } else {
-        "Optimize image"
-    };
+    let (can_compress, unavailable_reason) = image_optimization_availability(candidate);
 
     let action_row = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -2393,11 +2761,15 @@ fn make_compression_estimator(
         let path = candidate.path.clone();
         let format = candidate.format;
         let details = candidate.details.clone();
+        let source_file_size = candidate.file_size;
+        let source_virtual_size = candidate.details.virtual_size;
         let button = optimize_button.clone();
         let results = operation_results.clone();
         let keep_backup_setting = keep_backup_setting.clone();
         let window = window.clone();
         let scan_button = scan_button.clone();
+        let logs = logs.clone();
+        let estimate_manager = estimate_manager.clone();
         move |_| {
             if compression_busy.get() {
                 persistent_status.set_label(
@@ -2425,6 +2797,8 @@ fn make_compression_estimator(
             let compression_busy = compression_busy.clone();
             let keep_backup_setting = keep_backup_setting.clone();
             let scan_button = scan_button.clone();
+            let logs = logs.clone();
+            let estimate_manager = estimate_manager.clone();
 
             dialog.connect_response(None, move |_, response| {
                 if response != "optimize" {
@@ -2439,6 +2813,16 @@ fn make_compression_estimator(
                 }
 
                 compression_busy.set(true);
+                logs.log("INFO", format!("Conversion started: {}", path.display()));
+                logs.log("DEBUG", format!("Source format: {}", format.as_str()));
+                logs.log("DEBUG", format!("Source physical size: {source_file_size} bytes"));
+                if let Some(size) = source_virtual_size {
+                    logs.log("DEBUG", format!("Source virtual capacity: {size} bytes"));
+                }
+                logs.log("DEBUG", format!("Backup enabled: {}", keep_backup_setting.get()));
+                for line in format_image_details(&details).lines() {
+                    logs.log("DEBUG", format!("Source metadata — {line}"));
+                }
                 persistent_status.set_label(&format!(
                     "Optimizing: {} — preparing conversion and verification…",
                     path.display()
@@ -2470,130 +2854,79 @@ fn make_compression_estimator(
                 let persistent_progress = persistent_progress.clone();
                 let compression_busy = compression_busy.clone();
                 let scan_button = scan_button.clone();
+                let logs = logs.clone();
+                let cached_estimate = estimate_manager.cached_estimate(&path);
 
                 gtk::glib::MainContext::default().spawn_local(async move {
                     let result = gtk::gio::spawn_blocking(move || {
-                        compress_image_in_place(&path, format, &details, keep_backup_value)
+                        boxes_image_optimizer::core::optimizer::compress_image_in_place_with_cached_estimate(
+                            &path,
+                            format,
+                            &details,
+                            keep_backup_value,
+                            cached_estimate,
+                        )
                     })
                     .await;
 
                     persistent_pulse_source.remove();
                     persistent_progress.set_visible(false);
+                    match &result {
+                        Ok(Ok(compression)) => {
+                            for detail in &compression.technical_details {
+                                logs.log(
+                                    "DEBUG",
+                                    format!("Conversion {} — {detail}", image_path_label),
+                                );
+                            }
+                            for timing in &compression.stage_timings {
+                                logs.log(
+                                    "PERF",
+                                    format!("Conversion {} — {timing}", image_path_label),
+                                );
+                            }
+                            logs.log(
+                                "INFO",
+                                format!("Conversion completed: {}", image_path_label),
+                            );
+                        }
+                        Ok(Err(error)) => logs.log(
+                            "ERROR",
+                            format!("Conversion failed for {}: {error}", image_path_label),
+                        ),
+                        Err(error) => logs.log(
+                            "ERROR",
+                            format!("Conversion task failed for {}: {error:?}", image_path_label),
+                        ),
+                    }
+
+                    // A successful optimization replaces the image file in place.
+                    // Rebuild the inventory after the worker has finished so the list,
+                    // candidate metadata and selected details reflect the new file.
+                    // Also refresh when the final in-use check rejects the operation.
+                    let refresh_inventory = matches!(&result, Ok(Ok(_)))
+                        || matches!(
+                            &result,
+                            Ok(Err(error)) if error.contains("currently open by process")
+                        );
 
                     match result {
                         Ok(Ok(compression)) => {
-                            let savings_bytes = compression.savings_bytes();
-                            let (change_title, change_value, change_detail) = if savings_bytes >= 0 {
-                                (
-                                    "Space recovered",
-                                    format_size(savings_bytes as u64),
-                                    format!("{:.1}% smaller", compression.actual_savings_percent),
-                                )
-                            } else {
-                                (
-                                    "Additional space used",
-                                    format_size(savings_bytes.unsigned_abs() as u64),
-                                    format!("{:.1}% larger", compression.actual_savings_percent.abs()),
-                                )
-                            };
                             let completed_message = format!(
                                 "Optimization completed: {} — content verification passed using {}.",
                                 image_path_label, compression.algorithm
                             );
                             persistent_status.set_label(&completed_message);
 
-                            let summary = gtk::Box::builder()
-                                .orientation(gtk::Orientation::Horizontal)
-                                .spacing(8)
-                                .homogeneous(true)
-                                .build();
-                            let (final_card, _) = make_metric_card(
-                                "Final image size",
-                                &format_size(compression.compressed_bytes),
-                                "Verified result",
-                            );
-                            let (change_card, _) =
-                                make_metric_card(change_title, &change_value, &change_detail);
-                            summary.append(&final_card);
-                            summary.append(&change_card);
-                            results.append(&summary);
-
-                            let technical_details = gtk::Box::builder()
-                                .orientation(gtk::Orientation::Vertical)
-                                .spacing(6)
-                                .build();
-                            append_compression_result(
-                                &technical_details,
-                                "Compression method",
-                                compression.algorithm,
-                            );
-                            append_compression_result(
-                                &technical_details,
-                                "Original file size",
-                                &format_size(compression.original_bytes),
-                            );
-                            if let Some(estimate) = compression.estimated_deflate_savings_percent {
-                                append_compression_result(
-                                    &technical_details,
-                                    "Estimated savings",
-                                    &format!("{estimate:.1}%"),
-                                );
-                                append_compression_result(
-                                    &technical_details,
-                                    "Difference from actual result",
-                                    &format!(
-                                        "{:.1} percentage points",
-                                        compression.actual_savings_percent - estimate
-                                    ),
-                                );
-                            } else {
-                                append_compression_result(
-                                    &technical_details,
-                                    "Estimated savings",
-                                    "Unavailable; the actual result was measured.",
-                                );
-                            }
-                            if let Some(backup_path) = compression.backup_path {
-                                append_compression_result(
-                                    &technical_details,
-                                    "Original backup",
-                                    &backup_path.display().to_string(),
-                                );
-                            } else {
-                                append_compression_result(
-                                    &technical_details,
-                                    "Original backup",
-                                    "Not retained.",
-                                );
-                            }
-                            let caveat = gtk::Label::builder()
-                                .label("The estimate is based on sampled guest-data payload. The actual result measures the complete image file, including metadata and sparse zero-block handling; the two percentages are therefore not identical metrics.")
-                                .halign(gtk::Align::Start)
-                                .wrap(true)
-                                .css_classes(["dim-label", "caption"])
-                                .build();
-                            technical_details.append(&caveat);
-                            let details_expander = gtk::Expander::builder()
-                                .label("Technical details")
-                                .expanded(false)
-                                .child(&technical_details)
-                                .build();
-                            results.append(&details_expander);
-                            results.set_visible(true);
+                            // Keep the Images details panel free of post-optimization
+                            // result cards; technical results remain available in Logs.
+                            results.set_visible(false);
                         }
                         Ok(Err(error)) => {
                             persistent_status.set_label(&format!(
                                 "Optimization failed for {}: {error}",
                                 image_path_label
                             ));
-
-                            // The optimizer's final in-use check can detect that a VM
-                            // was started after the inventory scan. Refresh discovery
-                            // so the row badge, dashboard counts and details panel all
-                            // reflect the current In Use state instead of stale results.
-                            if error.contains("currently open by process") {
-                                scan_button.emit_clicked();
-                            }
                         }
                         Err(error) => {
                             persistent_status.set_label(&format!(
@@ -2605,6 +2938,11 @@ fn make_compression_estimator(
 
                     compression_busy.set(false);
                     button.set_sensitive(can_compress);
+
+                    if refresh_inventory {
+                        logs.log("INFO", "Refreshing image inventory after optimization.");
+                        scan_button.emit_clicked();
+                    }
                 });
             });
             dialog.present(Some(&window));
@@ -2660,28 +2998,6 @@ fn make_compression_estimator(
     container.append(&estimate_card);
     container.append(&operation_results);
     container.upcast()
-}
-
-fn append_compression_result(results: &gtk::Box, title: &str, value: &str) {
-    let row = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(2)
-        .build();
-    let title_label = gtk::Label::builder()
-        .label(title)
-        .halign(gtk::Align::Start)
-        .css_classes(["caption", "dim-label"])
-        .build();
-    let value_label = gtk::Label::builder()
-        .label(value)
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .selectable(true)
-        .css_classes(["body"])
-        .build();
-    row.append(&title_label);
-    row.append(&value_label);
-    results.append(&row);
 }
 
 fn make_compression_result_card(
