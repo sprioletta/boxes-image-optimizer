@@ -2457,6 +2457,7 @@ fn show_image_details(
                 let path = path.clone();
                 let scan_button = scan_button.clone();
                 let logs = logs.clone();
+                let error_window = window.clone();
                 move |dialog, response| {
                     if response != "delete" {
                         return;
@@ -2483,7 +2484,7 @@ fn show_image_details(
                             Err(error) => {
                                 logs.log("ERROR", format!("Image deletion failed for {}: {error}", path.display()));
                                 let error_dialog = adw::MessageDialog::new(
-                                    Some(&window),
+                                    Some(&error_window),
                                     Some("Image was not deleted"),
                                     Some(&error),
                                 );
