@@ -273,10 +273,7 @@ fn build_ui(application: &adw::Application) {
     application.add_action(&about_action);
 
     let primary_menu = gtk::gio::Menu::new();
-    primary_menu.append(
-        Some("About Boxes Image Optimizer"),
-        Some("app.about"),
-    );
+    primary_menu.append(Some("About Boxes Image Optimizer"), Some("app.about"));
     let app_menu = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .tooltip_text("Main Menu")
