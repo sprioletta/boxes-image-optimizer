@@ -6,7 +6,7 @@ use boxes_image_optimizer::core::compression::{
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
-use boxes_image_optimizer::core::optimizer::ensure_image_not_in_use;
+use boxes_image_optimizer::core::optimizer::{delete_image_file, ensure_image_not_in_use};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
@@ -2169,6 +2169,10 @@ fn show_image_details(
     }
     details_panel.append(&metrics);
 
+    let delete_window = context.window.clone();
+    let delete_scan_button = context.scan_button.clone();
+    let delete_logs = context.estimate_manager.logs.clone();
+
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
     details_panel.append(&make_compression_estimator(candidate, context));
@@ -2425,6 +2429,77 @@ fn show_image_details(
             .build();
         details_panel.append(&empty_label);
     }
+
+    let delete_button = gtk::Button::with_label("Delete image permanently");
+    delete_button.add_css_class("destructive-action");
+    delete_button.set_halign(gtk::Align::Start);
+    delete_button.set_tooltip_text(Some("Permanently delete this image file. Existing backups are not affected."));
+    delete_button.connect_clicked({
+        let window = delete_window.clone();
+        let path = candidate.path.clone();
+        let scan_button = delete_scan_button.clone();
+        let logs = delete_logs.clone();
+        move |_| {
+            let filename = path.display().to_string();
+            let dialog = adw::MessageDialog::new(
+                Some(&window),
+                Some("Permanently delete this image?"),
+                Some(&format!(
+                    "The file below will be permanently removed. This action cannot be undone. Existing .bak backups will not be deleted.\\n\\n{filename}"
+                )),
+            );
+            dialog.add_response("cancel", "Cancel");
+            dialog.add_response("delete", "Delete permanently");
+            dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+            dialog.set_default_response(Some("cancel"));
+            dialog.set_close_response("cancel");
+            dialog.connect_response({
+                let path = path.clone();
+                let scan_button = scan_button.clone();
+                let logs = logs.clone();
+                move |dialog, response| {
+                    if response != "delete" {
+                        return;
+                    }
+                    dialog.set_sensitive(false);
+                    logs.log("INFO", format!("Image deletion requested: {}", path.display()));
+                    let path = path.clone();
+                    let scan_button = scan_button.clone();
+                    let logs = logs.clone();
+                    gtk::glib::MainContext::default().spawn_local(async move {
+                        let worker_path = path.clone();
+                        let result = gtk::gio::spawn_blocking(move || {
+                            delete_image_file(&worker_path, &default_discovery_roots())
+                        })
+                        .await
+                        .unwrap_or_else(|error| {
+                            Err(format!("The image deletion worker failed: {error:?}"))
+                        });
+                        match result {
+                            Ok(()) => {
+                                logs.log("INFO", format!("Image permanently deleted: {}", path.display()));
+                                scan_button.emit_clicked();
+                            }
+                            Err(error) => {
+                                logs.log("ERROR", format!("Image deletion failed for {}: {error}", path.display()));
+                                let error_dialog = adw::MessageDialog::new(
+                                    Some(&window),
+                                    Some("Image was not deleted"),
+                                    Some(&error),
+                                );
+                                error_dialog.add_response("close", "Close");
+                                error_dialog.set_default_response(Some("close"));
+                                error_dialog.set_close_response("close");
+                                error_dialog.present();
+                            }
+                        }
+                    });
+                }
+            });
+            dialog.present();
+        }
+    });
+    details_panel.append(&delete_button);
 }
 
 fn make_compression_estimator(
