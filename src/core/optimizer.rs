@@ -11,6 +11,7 @@ use super::discovery::{ImageDetails, ImageFormat};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -100,7 +101,7 @@ fn compress_image_in_place_with_operations(
     let original_bytes = source_metadata.len();
     let original_modified = source_metadata.modified().ok();
 
-    ensure_image_not_in_use(path)?;
+    ensure_image_not_in_use(path, None)?;
 
     let info = read_image_info(path, execute)?;
     let info_format = info
@@ -291,6 +292,21 @@ fn compress_image_in_place_with_operations(
         }
     };
 
+    // QEMU uses OFD byte-range locks on Linux. Holding an exclusive lock over
+    // the complete source file prevents a cooperating QEMU/libvirt process
+    // from opening it while the backup and atomic replacement are performed.
+    let source_lock = match acquire_exclusive_image_lock(path) {
+        Ok(lock) => lock,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(error);
+        }
+    };
+    if let Err(error) = ensure_image_not_in_use(path, Some(source_lock.as_raw_fd())) {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err(error);
+    }
+
     let backup_path = if keep_backup {
         match create_backup(path, original_bytes, source_metadata.permissions()) {
             Ok(path) => Some(path),
@@ -326,7 +342,7 @@ fn compress_image_in_place_with_operations(
         return Err("The source image changed while its backup was being created. The original was not replaced.".to_owned());
     }
 
-    if let Err(error) = ensure_image_not_in_use(path) {
+    if let Err(error) = ensure_image_not_in_use(path, Some(source_lock.as_raw_fd())) {
         if let Some(backup) = &backup_path {
             let _ = fs::remove_file(backup);
         }
@@ -645,11 +661,45 @@ fn read_chunk(reader: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
 }
 
 
+/// Acquire QEMU-compatible exclusive OFD locking for the complete image.
+///
+/// QEMU uses Linux OFD byte-range locks by default. Locking the complete file
+/// conflicts with those ranges and remains held across the final backup and
+/// replacement sequence.
+fn acquire_exclusive_image_lock(path: &Path) -> Result<File, String> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|error| {
+            format!(
+                "Could not open the image for an exclusive safety lock; optimization is blocked: {error}"
+            )
+        })?;
+
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_WRLCK as libc::c_short;
+    lock.l_whence = libc::SEEK_SET as libc::c_short;
+    lock.l_start = 0;
+    lock.l_len = 0;
+    lock.l_pid = 0;
+
+    let result = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) };
+    if result == -1 {
+        let error = io::Error::last_os_error();
+        return Err(format!(
+            "Could not obtain an exclusive QEMU-compatible image lock. Another application may be using the image, or the filesystem may not support the required lock. Optimization was cancelled: {error}"
+        ));
+    }
+
+    Ok(file)
+}
+
 /// Refuse to optimize an image while any visible process has it open.
 ///
 /// Device and inode identity are used instead of path strings so alternate
 /// paths and symlinks to the same file are detected.
-fn ensure_image_not_in_use(path: &Path) -> Result<(), String> {
+fn ensure_image_not_in_use(path: &Path, ignored_fd: Option<i32>) -> Result<(), String> {
     let metadata = fs::metadata(path)
         .map_err(|error| format!("Could not inspect image usage: {error}"))?;
     let device = metadata.dev();
@@ -685,6 +735,14 @@ fn ensure_image_not_in_use(path: &Path) -> Result<(), String> {
         };
 
         for descriptor in descriptors.flatten() {
+            if process_name.to_string_lossy() == std::process::id().to_string()
+                && ignored_fd.is_some_and(|fd| {
+                    descriptor.file_name().to_string_lossy() == fd.to_string()
+                })
+            {
+                continue;
+            }
+
             let descriptor_metadata = match fs::metadata(descriptor.path()) {
                 Ok(metadata) => metadata,
                 Err(_) => continue,
@@ -742,7 +800,8 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        create_backup_copy, create_temp_directory, ensure_image_not_in_use, next_backup_path,
+        acquire_exclusive_image_lock, create_backup_copy, create_temp_directory,
+        ensure_image_not_in_use, next_backup_path,
         qemu_format_name,
     };
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
@@ -788,18 +847,34 @@ mod tests {
 
 
     #[test]
+    fn exclusive_image_lock_blocks_a_second_qemu_style_lock() {
+        let root = test_directory("exclusive-image-lock");
+        let image = root.join("disk.qcow2");
+        fs::write(&image, b"virtual disk").expect("create image");
+
+        let first_lock =
+            acquire_exclusive_image_lock(&image).expect("acquire first exclusive lock");
+        let second_lock = acquire_exclusive_image_lock(&image);
+        assert!(second_lock.is_err());
+
+        drop(first_lock);
+        acquire_exclusive_image_lock(&image).expect("lock is available after release");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn detects_image_open_by_current_process() {
         let root = test_directory("image-in-use");
         let image = root.join("disk.qcow2");
         fs::write(&image, b"virtual disk").expect("create image");
         let open_handle = fs::File::open(&image).expect("open image");
 
-        let error = ensure_image_not_in_use(&image).expect_err("open image must be detected");
+        let error = ensure_image_not_in_use(&image, None).expect_err("open image must be detected");
         assert!(error.contains("PID"));
         assert!(error.contains("not modified"));
 
         drop(open_handle);
-        ensure_image_not_in_use(&image).expect("image is no longer open");
+        ensure_image_not_in_use(&image, None).expect"image is no longer open");
         let _ = fs::remove_dir_all(root);
     }
 
