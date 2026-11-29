@@ -781,13 +781,6 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     monitor_heading.append(&monitor_title);
     monitor_heading.append(&monitor_description);
 
-    let monitor_header = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(12)
-        .build();
-    monitor_header.append(&monitor_icon);
-    monitor_header.append(&monitor_heading);
-
     let compression_monitor = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)
@@ -797,26 +790,22 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .margin_end(16)
         .build();
     compression_monitor.add_css_class("card");
-    compression_monitor.append(&monitor_header);
 
-    let monitor_body = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(12)
-        .build();
-    let monitor_body_spacer = gtk::Box::builder().build();
-    monitor_body_spacer.set_size_request(24, -1);
-    monitor_body.append(&monitor_body_spacer);
-
-    let monitor_body_content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(4)
+    // Keep the icon in its own column and align every text element to the
+    // same second column. A grid avoids relying on an empty spacer widget.
+    let monitor_layout = gtk::Grid::builder()
+        .column_spacing(12)
+        .row_spacing(8)
         .hexpand(true)
         .build();
-    monitor_body_content.append(&compression_status);
+    monitor_icon.set_valign(gtk::Align::Start);
+    monitor_layout.attach(&monitor_icon, 0, 0, 1, 1);
+    monitor_layout.attach(&monitor_heading, 1, 0, 1, 1);
+    monitor_layout.attach(&compression_status, 1, 1, 1, 1);
     compression_progress.set_margin_top(4);
-    monitor_body_content.append(&compression_progress);
-    monitor_body.append(&monitor_body_content);
-    compression_monitor.append(&monitor_body);
+    compression_progress.set_hexpand(true);
+    monitor_layout.attach(&compression_progress, 1, 2, 1, 1);
+    compression_monitor.append(&monitor_layout);
 
     let search_entry = gtk::SearchEntry::builder()
         .placeholder_text("Search images by name, location or format")
