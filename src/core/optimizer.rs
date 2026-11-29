@@ -391,18 +391,18 @@ fn compress_image_in_place_with_operations(
         ));
     }
     if let Err(error) = sync_directory(parent).and_then(|()| sync_directory(&temp_dir)) {
-        return match rename_file(&rollback_path, path) {
+        return match restore_original(&rollback_path, path, parent, &temp_dir, rename_file) {
             Ok(()) => {
                 if let Some(backup) = &backup_path {
                     let _ = fs::remove_file(backup);
                 }
                 let _ = fs::remove_dir_all(&temp_dir);
                 Err(format!(
-                    "Could not make the staged original durable; original restored: {error}"
+                    "Could not make the staged original durable; original restored and directory entries synchronized: {error}"
                 ))
             }
             Err(restore_error) => Err(format!(
-                "Could not make the staged original durable ({error}) or restore it ({restore_error}). The original remains at {}{}.",
+                "Could not make the staged original durable ({error}) or restore and synchronize it ({restore_error}). The original remains at {}{}.",
                 rollback_path.display(),
                 backup_path
                     .as_ref()
@@ -412,18 +412,18 @@ fn compress_image_in_place_with_operations(
         };
     }
     if let Err(error) = rename_file(&temp_output, path) {
-        return match rename_file(&rollback_path, path) {
+        return match restore_original(&rollback_path, path, parent, &temp_dir, rename_file) {
             Ok(()) => {
                 if let Some(backup) = &backup_path {
                     let _ = fs::remove_file(backup);
                 }
                 let _ = fs::remove_dir_all(&temp_dir);
                 Err(format!(
-                    "Could not install compressed image; original restored: {error}"
+                    "Could not install compressed image; original restored and directory entries synchronized: {error}"
                 ))
             }
             Err(rollback_error) => Err(format!(
-                "Could not install compressed image ({error}) and automatic restoration failed ({rollback_error}). The original remains at {}{}.",
+                "Could not install compressed image ({error}) and automatic restoration or its durability check failed ({rollback_error}). The original remains at {}{}.",
                 rollback_path.display(),
                 backup_path
                     .as_ref()
@@ -842,6 +842,21 @@ fn ensure_image_not_in_use(path: &Path, ignored_fd: Option<i32>) -> Result<(), S
         }
     }
 
+    Ok(())
+}
+
+fn restore_original(
+    rollback_path: &Path,
+    original_path: &Path,
+    parent: &Path,
+    temp_dir: &Path,
+    rename_file: &FileRenamer,
+) -> io::Result<()> {
+    rename_file(rollback_path, original_path)?;
+    // Both directory entries changed: the original name was recreated in the
+    // parent and removed from the private staging directory.
+    sync_directory(parent)?;
+    sync_directory(temp_dir)?;
     Ok(())
 }
 
@@ -1353,6 +1368,95 @@ mod tests {
             fs::read(&image).expect("read restored original image"),
             b"original virtual disk"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn staging_failure_leaves_original_at_its_original_path() {
+        let root = test_directory("stage-failure");
+        let image = root.join("disk.vmdk");
+        fs::write(&image, b"original virtual disk").expect("create source image");
+        let execute = |args: &[OsString]| match args.first().and_then(|arg| arg.to_str()) {
+            Some("info") => Ok(mock_qemu_output(true, MOCK_VMDK_INFO)),
+            Some("convert") => {
+                fs::copy(&args[args.len() - 2], &args[args.len() - 1])
+                    .expect("write simulated converted image");
+                Ok(mock_qemu_output(true, b""))
+            }
+            Some("compare") => Ok(mock_qemu_output(true, b"")),
+            command => panic!("unexpected QEMU command: {command:?}"),
+        };
+        let rename_file = |_: &std::path::Path, _: &std::path::Path| {
+            Err(std::io::Error::other("simulated staging failure"))
+        };
+
+        let result = super::compress_image_in_place_with_operations(
+            &image,
+            ImageFormat::Vmdk,
+            &mock_vmdk_details(),
+            false,
+            &execute,
+            &|source, size, permissions| create_backup_copy(source, size, permissions),
+            &rename_file,
+        );
+
+        assert!(result.expect_err("staging must fail").contains("Could not stage the original"));
+        assert_eq!(
+            fs::read(&image).expect("read untouched original"),
+            b"original virtual disk"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn failed_restoration_keeps_original_in_recovery_location() {
+        let root = test_directory("restore-failure");
+        let image = root.join("disk.vmdk");
+        fs::write(&image, b"original virtual disk").expect("create source image");
+        let execute = |args: &[OsString]| match args.first().and_then(|arg| arg.to_str()) {
+            Some("info") => Ok(mock_qemu_output(true, MOCK_VMDK_INFO)),
+            Some("convert") => {
+                fs::copy(&args[args.len() - 2], &args[args.len() - 1])
+                    .expect("write simulated converted image");
+                Ok(mock_qemu_output(true, b""))
+            }
+            Some("compare") => Ok(mock_qemu_output(true, b"")),
+            command => panic!("unexpected QEMU command: {command:?}"),
+        };
+        let rename_calls = Arc::new(AtomicUsize::new(0));
+        let call_count = Arc::clone(&rename_calls);
+        let rename_file = move |source: &std::path::Path, destination: &std::path::Path| {
+            let call = call_count.fetch_add(1, Ordering::SeqCst) + 1;
+            if call >= 2 {
+                return Err(std::io::Error::other("simulated rename failure"));
+            }
+            fs::rename(source, destination)
+        };
+
+        let result = super::compress_image_in_place_with_operations(
+            &image,
+            ImageFormat::Vmdk,
+            &mock_vmdk_details(),
+            false,
+            &execute,
+            &|source, size, permissions| create_backup_copy(source, size, permissions),
+            &rename_file,
+        );
+
+        let error = result.expect_err("installation and restoration must fail");
+        assert!(error.contains("automatic restoration or its durability check failed"));
+        assert!(!image.exists(), "original path must not contain compressed output");
+        let recovery = fs::read_dir(&root)
+            .expect("read staging directory")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path().join("original-image"))
+            .find(|candidate| candidate.exists())
+            .expect("original must remain at its recovery location");
+        assert_eq!(
+            fs::read(recovery).expect("read recovery original"),
+            b"original virtual disk"
+        );
+        assert_eq!(rename_calls.load(Ordering::SeqCst), 3);
         let _ = fs::remove_dir_all(root);
     }
 
