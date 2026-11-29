@@ -758,24 +758,27 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .css_classes(["heading"])
         .build();
 
-    // A single content column keeps the title, status and progress bar on
-    // the same visual axis without spacer widgets or icon-width offsets.
-    let compression_monitor = gtk::Box::builder()
+    // Use the same GtkFrame.card structure as the other panels so its
+    // outer bounds, background and border align consistently.
+    let compression_monitor_content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
-        .margin_top(12)
-        .margin_bottom(12)
+        .margin_top(16)
+        .margin_bottom(16)
         .margin_start(16)
         .margin_end(16)
         .build();
-    compression_monitor.add_css_class("card");
     compression_status.set_halign(gtk::Align::Fill);
     compression_status.set_wrap(false);
     compression_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
     compression_progress.set_hexpand(true);
-    compression_monitor.append(&monitor_title);
-    compression_monitor.append(&compression_status);
-    compression_monitor.append(&compression_progress);
+    compression_monitor_content.append(&monitor_title);
+    compression_monitor_content.append(&compression_status);
+    compression_monitor_content.append(&compression_progress);
+
+    let compression_monitor = gtk::Frame::new(None);
+    compression_monitor.add_css_class("card");
+    compression_monitor.set_child(Some(&compression_monitor_content));
 
     let search_entry = gtk::SearchEntry::builder()
         .placeholder_text("Search images by name, location or format")
