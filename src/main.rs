@@ -1064,25 +1064,64 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             .margin_start(8)
             .margin_end(8)
             .build();
-        let group = adw::PreferencesGroup::new();
+        let group = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(10)
+            .build();
+        let mut detail_rows: Vec<(String, String, Option<String>)> = Vec::new();
         for line in lines {
-            let (row_title, subtitle) = line
+            if let Some(note) = line.strip_prefix("NOTE:") {
+                if let Some((_, _, existing_note)) = detail_rows.last_mut() {
+                    *existing_note = Some(note.trim().to_owned());
+                }
+                continue;
+            }
+
+            let (row_title, value) = line
                 .split_once(':')
                 .map(|(title, value)| (title.trim(), value.trim()))
                 .unwrap_or(("Details", line.as_str()));
-            let row = adw::ActionRow::builder()
-                .title(row_title)
-                .subtitle(subtitle)
+            detail_rows.push((row_title.to_owned(), value.to_owned(), None));
+        }
+
+        for (row_title, value, note) in detail_rows {
+            let row = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(3)
                 .build();
+            let title_label = gtk::Label::builder()
+                .label(&row_title)
+                .halign(gtk::Align::Start)
+                .css_classes(["caption", "dim-label"])
+                .build();
+            let value_label = gtk::Label::builder()
+                .label(&value)
+                .halign(gtk::Align::Start)
+                .wrap(true)
+                .selectable(true)
+                .build();
+
             if row_title.contains("CORRUPTED")
-                || subtitle.contains("CORRUPTED")
-                || subtitle.contains("corrupt")
+                || value.contains("CORRUPTED")
+                || value.to_lowercase().contains("corrupt")
             {
-                row.add_css_class("error");
-            } else if row_title == "WARNING" || subtitle.contains("cluster leaks detected") {
-                row.add_css_class("warning");
+                value_label.add_css_class("error");
+            } else if row_title == "WARNING" || value.contains("cluster leaks detected") {
+                value_label.add_css_class("warning");
             }
-            group.add(&row);
+
+            row.append(&title_label);
+            row.append(&value_label);
+            if let Some(note) = note {
+                let note_label = gtk::Label::builder()
+                    .label(note)
+                    .halign(gtk::Align::Start)
+                    .wrap(true)
+                    .css_classes(["caption", "dim-label"])
+                    .build();
+                row.append(&note_label);
+            }
+            group.append(&row);
         }
         section_content.append(&group);
 
