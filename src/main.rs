@@ -1946,7 +1946,10 @@ fn make_compression_result_card(
         .css_classes(["dim-label", "caption"])
         .build();
     let rate = gtk::Label::builder()
-        .label(format!("{:.1}% smaller", estimate.estimated_savings_percent))
+        .label(format!(
+            "{:.1}% smaller",
+            estimate.estimated_savings_percent
+        ))
         .halign(gtk::Align::Start)
         .css_classes(["heading"])
         .build();
