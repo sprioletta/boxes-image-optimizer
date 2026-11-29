@@ -439,9 +439,7 @@ fn make_dashboard_page() -> (
         if let Some(card_content) = frame.child().and_downcast::<gtk::Box>() {
             card_content.append(&reduction_title);
             card_content.append(&reduction_value);
-            card_content.append(&savings_detail);
             card_content.append(&savings_progress);
-            card_content.append(&savings_status);
         }
     }
     metrics.append(&count_card);
