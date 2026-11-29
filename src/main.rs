@@ -614,16 +614,14 @@ fn make_logs_page() -> (gtk::Widget, gtk::TextBuffer) {
                             let end = buffer.end_iter();
                             let logs = buffer.text(&start, &end, false);
                             match fs::write(&path, logs.as_str()) {
-                                Ok(()) => export_status.set_label(&format!(
-                                    "Logs exported to {}",
-                                    path.display()
-                                )),
-                                Err(error) => export_status.set_label(&format!(
-                                    "Could not export logs: {error}"
-                                )),
+                                Ok(()) => export_status
+                                    .set_label(&format!("Logs exported to {}", path.display())),
+                                Err(error) => export_status
+                                    .set_label(&format!("Could not export logs: {error}")),
                             }
                         } else {
-                            export_status.set_label("The selected destination is not a local file.");
+                            export_status
+                                .set_label("The selected destination is not a local file.");
                         }
                     }
                 }
