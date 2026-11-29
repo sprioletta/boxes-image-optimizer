@@ -17,6 +17,8 @@ The image inventory is discovered automatically when the application starts. The
 
 The Images page is the primary workspace for inspecting and optimizing virtual disks.
 
+The page uses a compact activity strip, a dedicated inventory toolbar, a secondary scan-status line, and a resizable split view. The inventory and selected-image panel use native GNOME typography and spacing rather than application-wide font-size overrides. The selected-image metrics emphasize values while keeping explanatory text secondary.
+
 ### Inventory
 
 Each row presents the filename, parent folder, detected format, file size, and diagnostic status. The search field filters by filename, location, or format. The refresh control reruns discovery and diagnostics.
