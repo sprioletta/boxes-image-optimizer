@@ -23,7 +23,9 @@ For each recognized image, the application records the filesystem file size and 
 
 ### Health assessment
 
-The inventory presents one of four diagnostic states:
+The inventory presents diagnostic states plus a separate availability state:
+
+- **In use:** another process has the image open. Full diagnostics and compression estimates are skipped, and optimization is disabled. This is an availability state, not a health assessment.
 
 - **Critical:** QEMU reports corruption or consistency-check errors. Critical images cannot be selected for optimization.
 - **Review:** available checks report cluster leaks, backing-chain anomalies, or internal snapshot metadata anomalies. Optimization is blocked.
