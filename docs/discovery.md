@@ -79,7 +79,7 @@ The Images detail pane offers an explicit **Compress image** action for supporte
 
 - Uses QEMU's qemu-img convert -c in the existing format: QCOW, QCOW2, or VMDK streamOptimized. QCOW2 output uses zlib/DEFLATE so the actual result can be compared with the sampled DEFLATE estimate.
 - The original image is never used as the conversion destination. QEMU writes a temporary sibling image first.
-- Before replacing the source, the application checks the output format and virtual capacity, runs qemu-img compare to verify guest-visible content, and runs qemu-img check on QCOW2 output.
+- Before replacing the source, the application checks the output format and virtual capacity, runs qemu-img compare to verify guest-visible content, and runs qemu-img check on QCOW2 output. Persistent QCOW2 bitmaps are requested during conversion and their reported metadata is compared before replacement.
 - QCOW2 source images must pass a fresh consistency check. Images with a backing file or internal snapshots are refused because a simple conversion could flatten the backing relationship or omit internal snapshots.
 - The user must explicitly confirm that the VM is shut down. The application cannot reliably detect all active writers; never compress an image in use.
 - **Keep original as .bak** is enabled by default. The original is retained as image-name.bak; if that path already exists, the next copies use .bak.1, .bak.2, and so on. Existing backups are never overwritten. The backup is a full independent file copy created before the source is swapped. It therefore requires enough free disk space for another image-sized file.
