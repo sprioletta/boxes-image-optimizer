@@ -1469,7 +1469,6 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
 fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     let health = image_health(candidate);
     let is_critical = health == ImageHealth::Critical;
-    let (health_text, _) = health_label(health);
 
     let row_content = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
