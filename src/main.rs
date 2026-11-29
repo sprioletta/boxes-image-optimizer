@@ -798,11 +798,25 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .build();
     compression_monitor.add_css_class("card");
     compression_monitor.append(&monitor_header);
-    compression_status.set_margin_start(36);
-    compression_monitor.append(&compression_status);
+
+    let monitor_body = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .build();
+    let monitor_body_spacer = gtk::Box::builder().build();
+    monitor_body_spacer.set_size_request(24, -1);
+    monitor_body.append(&monitor_body_spacer);
+
+    let monitor_body_content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
+        .hexpand(true)
+        .build();
+    monitor_body_content.append(&compression_status);
     compression_progress.set_margin_top(4);
-    compression_progress.set_margin_start(36);
-    compression_monitor.append(&compression_progress);
+    monitor_body_content.append(&compression_progress);
+    monitor_body.append(&monitor_body_content);
+    compression_monitor.append(&monitor_body);
 
     let search_entry = gtk::SearchEntry::builder()
         .placeholder_text("Search images by name, location or format")
