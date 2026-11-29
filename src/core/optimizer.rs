@@ -1269,6 +1269,22 @@ mod tests {
     }
 
     #[test]
+    fn refuses_to_delete_an_image_open_by_another_process() {
+        let root = test_directory("image-deletion-in-use");
+        let image = root.join("disk.qcow2");
+        fs::write(&image, b"image data").expect("create image");
+        let open_handle = fs::File::open(&image).expect("open image");
+
+        let error = delete_image_file(&image, std::slice::from_ref(&root))
+            .expect_err("open image must not be deleted");
+
+        assert!(error.contains("currently open"));
+        assert!(image.exists());
+        drop(open_handle);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn refuses_to_delete_images_outside_allowed_roots() {
         let root = test_directory("image-deletion-outside-root");
         let allowed = test_directory("image-deletion-allowed-root");
