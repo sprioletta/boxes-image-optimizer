@@ -2769,105 +2769,19 @@ fn make_compression_estimator(
                             summary.append(&change_card);
                             results.append(&summary);
 
-                            let technical_details = gtk::Box::builder()
-                                .orientation(gtk::Orientation::Vertical)
-                                .spacing(6)
-                                .build();
-                            append_compression_result(
-                                &technical_details,
-                                "Compression method",
-                                compression.algorithm,
-                            );
-                            append_compression_result(
-                                &technical_details,
-                                "Original file size",
-                                &format_size(compression.original_bytes),
-                            );
-                            let mut diagnostic_lines = vec![
-                                "Boxes Image Optimizer — Compression diagnostic".to_owned(),
-                                format!("Image: {image_path_label}"),
-                                format!("Compression method: {}", compression.algorithm),
-                                format!("Original file size: {}", format_size(compression.original_bytes)),
-                                format!("Final file size: {}", format_size(compression.compressed_bytes)),
-                                format!("Actual savings: {:.1}%", compression.actual_savings_percent),
-                            ];
-                            if let Some(estimate) = compression.estimated_deflate_savings_percent {
-                                diagnostic_lines.push(format!("Estimated savings: {estimate:.1}%"));
-                            }
                             if let Some(backup_path) = compression.backup_path.as_ref() {
-                                diagnostic_lines.push(format!("Original backup: {}", backup_path.display()));
-                            } else {
-                                diagnostic_lines.push("Original backup: Not retained".to_owned());
-                            }
-                            diagnostic_lines.push(String::new());
-                            diagnostic_lines.push("Stage timings:".to_owned());
-                            diagnostic_lines.extend(compression.stage_timings.iter().cloned());
-                            let diagnostic_report = diagnostic_lines.join("\n");
-
-                            if let Some(estimate) = compression.estimated_deflate_savings_percent {
                                 append_compression_result(
-                                    &technical_details,
-                                    "Estimated savings",
-                                    &format!("{estimate:.1}%"),
-                                );
-                                append_compression_result(
-                                    &technical_details,
-                                    "Difference from actual result",
-                                    &format!(
-                                        "{:.1} percentage points",
-                                        compression.actual_savings_percent - estimate
-                                    ),
-                                );
-                            } else {
-                                append_compression_result(
-                                    &technical_details,
-                                    "Estimated savings",
-                                    "Unavailable; the actual result was measured.",
-                                );
-                            }
-                            if let Some(backup_path) = compression.backup_path {
-                                append_compression_result(
-                                    &technical_details,
+                                    &results,
                                     "Original backup",
-                                    &backup_path.display().to_string(),
+                                    &format!("Created and verified: {}", backup_path.display()),
                                 );
                             } else {
                                 append_compression_result(
-                                    &technical_details,
+                                    &results,
                                     "Original backup",
                                     "Not retained.",
                                 );
                             }
-                            for timing in &compression.stage_timings {
-                                append_compression_result(&technical_details, "Timing", timing);
-                            }
-                            let copy_report_button =
-                                gtk::Button::with_label("Copy diagnostic report");
-                            copy_report_button.set_halign(gtk::Align::Start);
-                            copy_report_button.connect_clicked({
-                                let report = diagnostic_report.clone();
-                                move |button| {
-                                    if let Some(display) = gtk::gdk::Display::default() {
-                                        display.clipboard().set_text(&report);
-                                        button.set_label("Copied to clipboard");
-                                    }
-                                }
-                            });
-                            technical_details.append(&copy_report_button);
-
-                            let caveat = gtk::Label::builder()
-                                .label("The estimate is based on sampled guest-data payload. The actual result measures the complete image file, including metadata and sparse zero-block handling; the two percentages are therefore not identical metrics.")
-                                .halign(gtk::Align::Start)
-                                .wrap(true)
-                                .css_classes(["dim-label", "caption"])
-                                .build();
-                            technical_details.append(&caveat);
-                            let details_expander = gtk::Expander::builder()
-                                .label("Technical details")
-                                .expanded(false)
-                                .child(&technical_details)
-                                .build();
-                            results.append(&details_expander);
                             results.set_visible(true);
                         }
                         Ok(Err(error)) => {
