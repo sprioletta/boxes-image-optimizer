@@ -211,6 +211,10 @@ pub fn discover_images(roots: &[PathBuf], max_depth: usize) -> DiscoveryReport {
 fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>, String> {
     let output = Command::new("qemu-img")
         .arg("info")
+        // Discovery only reads metadata. --force-share lets QEMU inspect an
+        // image whose exclusive write lock is held by a running VM; the
+        // optimizer independently refuses to modify images in use.
+        .arg("--force-share")
         .arg("--output=json")
         .arg(path)
         .output()
