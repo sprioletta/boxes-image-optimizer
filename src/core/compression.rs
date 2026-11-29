@@ -43,7 +43,7 @@ pub fn current_format_compression(
 ) -> Vec<CompressionMethod> {
     match format {
         ImageFormat::Qcow => vec![CompressionMethod {
-            name: "zlib (deflate)",
+            name: "zlib",
             support: SupportLevel::Supported,
             explanation: "QEMU supports compressed QCOW clusters. Compressed data is read-only and rewritten uncompressed when modified.",
         }],
@@ -53,7 +53,7 @@ pub fn current_format_compression(
                 .as_ref()
                 .and_then(|qcow2| qcow2.compatibility.as_deref());
             let mut methods = vec![CompressionMethod {
-                name: "zlib (deflate)",
+                name: "zlib",
                 support: SupportLevel::Supported,
                 explanation: "Supported for QCOW2 images, including compatibility level 0.10. Compressed clusters are read-only.",
             }];
@@ -212,7 +212,7 @@ pub fn estimate_current_format_compression(
     };
 
     let deflate = build_algorithm_estimate(
-        "DEFLATE (gzip proxy)",
+        "zlib",
         sampled_bytes,
         deflate_compressed,
         data_bytes,
@@ -220,7 +220,7 @@ pub fn estimate_current_format_compression(
     );
     let zstd = zstd_compressed.map(|compressed| {
         build_algorithm_estimate(
-            "Zstandard",
+            "zstd",
             sampled_bytes,
             compressed,
             data_bytes,
