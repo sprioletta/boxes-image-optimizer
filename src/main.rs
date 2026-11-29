@@ -1753,10 +1753,6 @@ fn show_image_details(
         .spacing(8)
         .homogeneous(true)
         .build();
-    metrics.append(&make_detail_metric(
-        "File size",
-        &format_size(candidate.file_size),
-    ));
     if let Some(size) = candidate.details.virtual_size {
         if size != candidate.file_size {
             metrics.append(&make_detail_metric("Virtual capacity", &format_size(size)));
