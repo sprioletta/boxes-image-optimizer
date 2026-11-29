@@ -38,9 +38,11 @@ Technical sections show only information reported by QEMU. Missing fields remain
 
 ### Optimization
 
-The optimization controls are presented separately from read-only analysis. The interface explains why an image is ineligible, reminds the user to shut down the VM, provides an enabled-by-default backup option, and requires explicit confirmation before the operation can start.
+The selected-image panel contains a compact icon-only **Optimize image** action beside the compression estimate. The action is disabled when the image does not meet the safety requirements. Starting it opens an explicit confirmation dialog reminding the user to shut down the VM and ensure that no other process is writing to the image.
 
-During optimization, the interface reports progress and the current operation state. On success, the final file size and measured space change are emphasized. The compression method, original size, estimate comparison, and backup path are available in the collapsed **Technical details** section.
+The **Preferences** window contains the **Keep a backup of the original image** setting. It is enabled by default and saved between application sessions. When enabled, a separate .bak copy is created before replacement; existing backups are never overwritten.
+
+During optimization, the Images page reports progress and the current operation state. On success, the final file size and measured space change are emphasized in the selected-image panel. The compression method, original size, estimate comparison, and backup path are available in the collapsed **Technical details** section.
 
 ## Terminology and presentation rules
 
