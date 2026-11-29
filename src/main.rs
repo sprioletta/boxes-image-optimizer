@@ -1659,9 +1659,11 @@ fn show_image_details(
         }
         section_content.append(&group);
 
+        let expand_by_default =
+            title == "Integrity and diagnostics" && health != ImageHealth::NoAnomalyReported;
         let expander = gtk::Expander::builder()
             .label(title)
-            .expanded(false)
+            .expanded(expand_by_default)
             .child(&section_content)
             .build();
         details_panel.append(&expander);
