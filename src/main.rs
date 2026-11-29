@@ -1746,6 +1746,9 @@ fn show_image_details(
         ("Allocation map", "view-list-symbolic", Vec::<String>::new()),
     ];
     let mut section_lines = sections;
+    section_lines[0]
+        .2
+        .push(format!("Scan status: {summary_text}"));
 
     for line in format_image_details(&candidate.details).lines() {
         if line.starts_with("Virtual:")
