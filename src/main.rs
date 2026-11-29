@@ -349,7 +349,6 @@ fn make_images_page() -> ImagesPage {
         .build();
     let scan_button = gtk::Button::from_icon_name("view-refresh-symbolic");
     scan_button.set_tooltip_text(Some("Refresh image analysis"));
-    scan_button.set_accessible_label(Some("Refresh image analysis"));
     let images_count = gtk::Label::builder()
         .label("0 images")
         .halign(gtk::Align::End)
@@ -519,7 +518,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
             images_count,
         ) = scan_ui.clone();
 
-        images_button.connect_clicked(move |_| {
+        let click_button = images_button.clone();
+        click_button.connect_clicked(move |_| {
             images_button.set_sensitive(false);
             status_label.set_label("Inspecting GNOME Boxes files with qemu-img… ");
 
