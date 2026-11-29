@@ -1214,15 +1214,26 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
 
     let metadata = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(3)
+        .spacing(5)
         .halign(gtk::Align::End)
+        .valign(gtk::Align::Center)
         .build();
     let format_badge = make_tag_badge(&candidate.format.as_str().to_ascii_lowercase(), "accent");
     let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
     size_label.add_css_class("numeric");
+    size_label.add_css_class("caption");
+    size_label.add_css_class("dim-label");
+
+    let format_size_row = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(6)
+        .halign(gtk::Align::End)
+        .build();
+    format_size_row.append(&format_badge);
+    format_size_row.append(&size_label);
+
     metadata.append(&make_health_badge(candidate));
-    metadata.append(&format_badge);
-    metadata.append(&size_label);
+    metadata.append(&format_size_row);
 
     row_content.append(&icon);
     row_content.append(&summary);
