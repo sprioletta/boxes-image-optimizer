@@ -759,8 +759,8 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     let compression_busy = Rc::new(Cell::new(false));
 
     let monitor_icon = gtk::Image::from_icon_name("document-save-symbolic");
-    monitor_icon.set_pixel_size(32);
-    monitor_icon.set_valign(gtk::Align::Start);
+    monitor_icon.set_pixel_size(24);
+    monitor_icon.set_valign(gtk::Align::Center);
 
     let monitor_title = gtk::Label::builder()
         .label("Optimization activity")
@@ -790,9 +790,9 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
 
     let compression_monitor = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(8)
-        .margin_bottom(12)
+        .spacing(8)
+        .margin_top(16)
+        .margin_bottom(16)
         .margin_start(16)
         .margin_end(16)
         .build();
