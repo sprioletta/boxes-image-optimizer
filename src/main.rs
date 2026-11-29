@@ -1281,7 +1281,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                         if let Some(zstd) = &estimate.zstd {
                             algorithm_cards.append(&make_compression_result_card(
                                 zstd,
-                                candidate.file_size,
+                                estimate.original_file_bytes,
                             ));
                         }
                         results.append(&algorithm_cards);
@@ -1590,6 +1590,11 @@ fn make_compression_result_card(
         .margin_end(12)
         .build();
 
+    let algorithm = gtk::Label::builder()
+        .label(estimate.algorithm)
+        .halign(gtk::Align::Start)
+        .css_classes(["dim-label", "caption"])
+        .build();
     let final_size = gtk::Label::builder()
         .label(format_size(estimate.estimated_final_file_bytes))
         .halign(gtk::Align::Start)
@@ -1611,6 +1616,7 @@ fn make_compression_result_card(
         .css_classes(["dim-label", "caption"])
         .build();
 
+    content.append(&algorithm);
     content.append(&final_size);
     content.append(&final_size_caption);
     content.append(&rate);
