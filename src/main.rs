@@ -31,7 +31,10 @@ struct LogManager {
 
 impl LogManager {
     fn log(&self, level: &str, message: impl AsRef<str>) {
-        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|duration| duration.as_secs()).unwrap_or_default();
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or_default();
         let mut end = self.buffer.end_iter();
         self.buffer.insert(&mut end, &format!("[{timestamp}] [{level}] {}\n", message.as_ref()));
     }
@@ -508,7 +511,7 @@ fn make_logs_page() -> (gtk::Widget, gtk::TextBuffer) {
         .css_classes(["title-1"])
         .build();
     let description = gtk::Label::builder()
-        .label("Internal timings for compression estimates and image conversions. Entries remain until cleared or the application closes.")
+        .label("Internal timings for compression estimates and image conversions.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
