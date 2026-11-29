@@ -17,6 +17,8 @@ Read-only inspection can still return incomplete or inconsistent information if 
 
 ## Image-health interpretation
 
+An image detected as open by another process is labeled **In use**. This is an availability state rather than a health assessment: diagnostics and estimates that could conflict with the active image are skipped, and optimization is blocked. The application must not describe such an image as **No issue reported**.
+
 The inventory uses four diagnostic states:
 
 - **Critical:** QEMU reports corruption or consistency-check errors. The image is not selectable for optimization.
