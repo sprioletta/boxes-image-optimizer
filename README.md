@@ -73,7 +73,7 @@ Directories that do not exist are ignored. Custom folders, additional libvirt st
 
 ### Fedora RPM
 
-Download the `boxes-image-optimizer-0.3.2-1.x86_64.rpm` package from the project's [GitHub Releases](https://github.com/sprioletta/boxes-image-optimizer/releases), then install it with DNF:
+Download the `boxes-image-optimizer-0.3.4-1.x86_64.rpm` package from the project's [GitHub Releases](https://github.com/sprioletta/boxes-image-optimizer/releases), then install it with DNF:
 
 ```bash
 sudo dnf install ./boxes-image-optimizer-0.3.2-1.x86_64.rpm
