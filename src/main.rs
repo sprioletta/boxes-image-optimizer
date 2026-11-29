@@ -1681,15 +1681,6 @@ fn show_image_details(
         ),
         ImageHealth::NoAnomalyReported => ("No issue reported by the available checks.", "success"),
     };
-    let summary_label = gtk::Label::builder()
-        .label(summary_text)
-        .halign(gtk::Align::Start)
-        .hexpand(true)
-        .wrap(true)
-        .css_classes([summary_style])
-        .build();
-    details_panel.append(&summary_label);
-
     let metrics = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
