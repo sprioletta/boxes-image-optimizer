@@ -36,7 +36,10 @@ impl LogManager {
             .map(|duration| duration.as_secs())
             .unwrap_or_default();
         let mut end = self.buffer.end_iter();
-        self.buffer.insert(&mut end, &format!("[{timestamp}] [{level}] {}\n", message.as_ref()));
+        self.buffer.insert(
+            &mut end,
+            &format!("[{timestamp}] [{level}] {}\n", message.as_ref()),
+        );
     }
 }
 
@@ -169,7 +172,9 @@ impl EstimateManager {
         gtk::glib::MainContext::default().spawn_local(async move {
             let path = job.candidate.path.clone();
             let path_label = path.display().to_string();
-            manager.logs.log("INFO", format!("Estimation started: {path_label}"));
+            manager
+                .logs
+                .log("INFO", format!("Estimation started: {path_label}"));
             let format = job.candidate.format;
             let details = job.candidate.details.clone();
             let result = gtk::gio::spawn_blocking(move || {
@@ -184,15 +189,13 @@ impl EstimateManager {
             match &result {
                 Ok(estimate) => {
                     for timing in &estimate.stage_timings {
-                        manager.logs.log(
-                            "PERF",
-                            format!("Estimate {path_label} — {timing}"),
-                        );
+                        manager
+                            .logs
+                            .log("PERF", format!("Estimate {path_label} — {timing}"));
                     }
-                    manager.logs.log(
-                        "INFO",
-                        format!("Estimation completed: {path_label}"),
-                    );
+                    manager
+                        .logs
+                        .log("INFO", format!("Estimation completed: {path_label}"));
                 }
                 Err(error) => manager.logs.log(
                     "ERROR",
@@ -387,7 +390,9 @@ fn build_ui(application: &adw::Application) {
 
     let (logs_page, logs_buffer) = make_logs_page();
     stack.add_named(&logs_page, Some("logs"));
-    let estimate_manager = EstimateManager::new(LogManager { buffer: logs_buffer });
+    let estimate_manager = EstimateManager::new(LogManager {
+        buffer: logs_buffer,
+    });
     let images_page = make_images_page(
         estimate_manager.clone(),
         keep_backup_setting.clone(),
@@ -553,7 +558,9 @@ fn make_logs_page() -> (gtk::Widget, gtk::TextBuffer) {
             if let Some(display) = gtk::gdk::Display::default() {
                 let start = buffer.start_iter();
                 let end = buffer.end_iter();
-                display.clipboard().set_text(&buffer.text(&start, &end, false));
+                display
+                    .clipboard()
+                    .set_text(&buffer.text(&start, &end, false));
             }
         }
     });
