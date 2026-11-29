@@ -1491,14 +1491,11 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
 
         for line in lines {
             if line == "Compression methods:" {
-                let label = gtk::Label::builder()
-                    .label("Compression methods")
-                    .halign(gtk::Align::Start)
-                    .css_classes(["heading"])
-                    .margin_top(6)
+                let row = adw::ActionRow::builder()
+                    .title("Compression methods")
                     .build();
-                group.add(&adw::ActionRow::builder().title(" ").build());
-                content.append(&label);
+                row.add_css_class("property");
+                group.add(&row);
                 continue;
             }
 
@@ -1560,6 +1557,7 @@ fn make_image_inventory_row(candidate: &ImageCandidate, results_list: &gtk::List
         .margin_start(12)
         .margin_end(12)
         .build();
+    let row = gtk::ListBoxRow::new();
 
     let icon = gtk::Image::from_icon_name("drive-harddisk-symbolic");
     icon.add_css_class("dim-label");
@@ -1628,7 +1626,6 @@ fn make_image_inventory_row(candidate: &ImageCandidate, results_list: &gtk::List
     row_content.append(&summary);
     row_content.append(&metadata);
 
-    let row = gtk::ListBoxRow::new();
     // Keep a stable identity on the row so selection remains correct after
     // the ListBox filter hides preceding images.
     row.set_widget_name(&candidate.path.to_string_lossy());
