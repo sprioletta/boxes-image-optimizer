@@ -74,6 +74,7 @@ pub fn compress_image_in_place_with_cached_estimate(
 
 type QemuExecutor = dyn Fn(&[OsString]) -> io::Result<Output>;
 
+#[cfg(test)]
 fn compress_image_in_place_with_executor(
     path: &Path,
     format: ImageFormat,
@@ -95,6 +96,7 @@ fn compress_image_in_place_with_executor(
 type BackupCreator = dyn Fn(&Path, u64, fs::Permissions) -> Result<PathBuf, String>;
 type FileRenamer = dyn Fn(&Path, &Path) -> io::Result<()>;
 
+#[cfg(test)]
 fn compress_image_in_place_with_operations(
     path: &Path,
     format: ImageFormat,
