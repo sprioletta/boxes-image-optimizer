@@ -1479,6 +1479,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                             "Compressed file size",
                             &format_size(compression.compressed_bytes),
                         );
+                        append_compression_result(&results, "Compression algorithm", compression.algorithm);
                         append_compression_result(&results, "Actual result", &savings_description);
                         if let Some(estimate) = compression.estimated_deflate_savings_percent {
                             append_compression_result(
