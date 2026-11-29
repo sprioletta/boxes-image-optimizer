@@ -1373,6 +1373,21 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     let keep_backup = gtk::CheckButton::with_label("Keep original as .bak (recommended)");
     keep_backup.set_active(true);
     keep_backup.set_sensitive(can_compress);
+    keep_backup.set_tooltip_text(Some(
+        "Creates a full independent copy of the original image; allow free disk space approximately equal to its current file size.",
+    ));
+    keep_backup.connect_toggled({
+        let note = operation_note.clone();
+        move |check| {
+            if check.is_active() {
+                note.set_label(operation_note_text);
+            } else if can_compress {
+                note.set_label(
+                    "Warning: no backup will be retained. The original image will be replaced after verification.",
+                );
+            }
+        }
+    });
     let confirm_shutdown =
         gtk::CheckButton::with_label("I confirm that the virtual machine is shut down");
     confirm_shutdown.set_sensitive(can_compress);
