@@ -214,7 +214,6 @@ struct ImagesPage {
     details_panel: gtk::Box,
     candidates: Rc<RefCell<Vec<ImageCandidate>>>,
     images_count: gtk::Label,
-    estimate_manager: EstimateManager,
 }
 
 struct DiscoveryView<'a> {
@@ -806,7 +805,6 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         details_panel,
         candidates,
         images_count,
-        estimate_manager,
     }
 }
 
