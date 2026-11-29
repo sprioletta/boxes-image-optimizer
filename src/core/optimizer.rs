@@ -645,9 +645,7 @@ fn create_backup_copy(
         }
         if let Err(error) = File::open(&candidate).and_then(|file| file.sync_all()) {
             let _ = fs::remove_file(&candidate);
-            return Err(format!(
-                "Could not flush .bak metadata to disk: {error}"
-            ));
+            return Err(format!("Could not flush .bak metadata to disk: {error}"));
         }
         return Ok(candidate);
     }
@@ -884,8 +882,8 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        acquire_exclusive_image_lock, create_backup_copy, create_temp_directory,
-        copy_file_metadata, ensure_image_not_in_use, ensure_single_link, next_backup_path,
+        acquire_exclusive_image_lock, copy_file_metadata, create_backup_copy,
+        create_temp_directory, ensure_image_not_in_use, ensure_single_link, next_backup_path,
         qemu_format_name,
     };
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
