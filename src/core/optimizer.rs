@@ -1,0 +1,395 @@
+//! Transactional in-place compression of supported virtual disk images.
+//!
+//! Conversion is performed into a temporary sibling directory. The result is
+//! verified against the source before the source is moved to a backup (or a
+//! temporary rollback location) and the converted image is installed.
+
+use super::compression::{
+    SupportLevel, current_format_compression, estimate_current_format_compression,
+};
+use super::discovery::{ImageDetails, ImageFormat};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone)]
+pub struct CompressionRunResult {
+    pub original_bytes: u64,
+    pub compressed_bytes: u64,
+    pub actual_savings_percent: f64,
+    pub estimated_deflate_savings_percent: Option<f64>,
+    pub backup_path: Option<PathBuf>,
+    pub algorithm: &'static str,
+}
+
+impl CompressionRunResult {
+    pub fn savings_bytes(&self) -> i128 {
+        self.original_bytes as i128 - self.compressed_bytes as i128
+    }
+}
+
+/// Compress an image in place, preserving the original in an incremented .bak
+/// file when requested.
+///
+/// The conversion is refused for images with backing files or internal
+/// snapshots because a plain qemu-img convert would change their structure.
+pub fn compress_image_in_place(
+    path: &Path,
+    format: ImageFormat,
+    details: &ImageDetails,
+    keep_backup: bool,
+) -> Result<CompressionRunResult, String> {
+    let methods = current_format_compression(format, details);
+    if !methods
+        .iter()
+        .any(|method| method.support == SupportLevel::Supported)
+    {
+        return Err("Compression is not confirmed as supported for this image format/subformat.".to_owned());
+    }
+
+    let source_metadata = fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not inspect source image: {error}"))?;
+    if !source_metadata.file_type().is_file() {
+        return Err("The selected path is no longer a regular file.".to_owned());
+    }
+    let original_bytes = source_metadata.len();
+    let original_modified = source_metadata.modified().ok();
+
+    let info = read_image_info(path)?;
+    let info_format = info
+        .get("format")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "QEMU did not report the source image format.".to_owned())?;
+    if !info_format.eq_ignore_ascii_case(qemu_format_name(format)) {
+        return Err("The image format changed since it was analyzed. Analyze images again.".to_owned());
+    }
+    if info
+        .get("backing-filename")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|value| !value.is_empty())
+    {
+        return Err("This image uses a backing file. Compression is blocked to avoid changing its image chain.".to_owned());
+    }
+    if info
+        .get("snapshots")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|snapshots| !snapshots.is_empty())
+    {
+        return Err("This image contains internal snapshots. Compression is blocked because a standard conversion would not preserve them.".to_owned());
+    }
+
+    if format == ImageFormat::Qcow2 {
+        let check = Command::new("qemu-img")
+            .arg("check")
+            .arg("--output=json")
+            .arg(path)
+            .output()
+            .map_err(|error| format!("Could not start qemu-img check: {error}"))?;
+        if !check.status.success() {
+            return Err(format!(
+                "The source QCOW2 image did not pass its consistency check; compression was cancelled. {}",
+                String::from_utf8_lossy(&check.stderr).trim()
+            ));
+        }
+    }
+
+    let estimated_deflate_savings_percent = estimate_current_format_compression(path, format, details)
+        .ok()
+        .map(|estimate| estimate.deflate.estimated_savings_percent);
+
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let temp_dir = create_temp_directory(parent)?;
+    let temp_output = temp_dir.join("compressed-image");
+    let rollback_path = temp_dir.join("original-image");
+
+    if let Err(error) = run_conversion(path, &temp_output, format, details) {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err(error);
+    }
+
+    let output_info = match read_image_info(&temp_output) {
+        Ok(info) => info,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(format!("Converted image could not be inspected: {error}"));
+        }
+    };
+    let output_format = output_info
+        .get("format")
+        .and_then(serde_json::Value::as_str);
+    let source_virtual_size = info.get("virtual-size").and_then(serde_json::Value::as_u64);
+    let output_virtual_size = output_info
+        .get("virtual-size")
+        .and_then(serde_json::Value::as_u64);
+    if output_format != Some(qemu_format_name(format))
+        || source_virtual_size != output_virtual_size
+    {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err("The converted image format or virtual capacity does not match the source. The original was not changed.".to_owned());
+    }
+
+    let compare = Command::new("qemu-img")
+        .arg("compare")
+        .arg("-f")
+        .arg(qemu_format_name(format))
+        .arg("-F")
+        .arg(qemu_format_name(format))
+        .arg(path)
+        .arg(&temp_output)
+        .output()
+        .map_err(|error| format!("Could not start qemu-img compare: {error}"));
+    let compare = match compare {
+        Ok(output) => output,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(error);
+        }
+    };
+    if !compare.status.success() {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err(format!(
+            "The converted image did not compare equal to the source. The original was not changed. {}",
+            String::from_utf8_lossy(&compare.stderr).trim()
+        ));
+    }
+
+    if format == ImageFormat::Qcow2 {
+        let check = Command::new("qemu-img")
+            .arg("check")
+            .arg("--output=json")
+            .arg(&temp_output)
+            .output()
+            .map_err(|error| format!("Could not validate converted QCOW2 image: {error}"));
+        let check = match check {
+            Ok(output) => output,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&temp_dir);
+                return Err(error);
+            }
+        };
+        if !check.status.success() {
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(format!(
+                "The converted QCOW2 image did not pass its consistency check. The original was not changed. {}",
+                String::from_utf8_lossy(&check.stderr).trim()
+            ));
+        }
+    }
+
+    let current_metadata = fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not recheck source image before replacement: {error}"))?;
+    if !current_metadata.file_type().is_file()
+        || current_metadata.len() != original_bytes
+        || (original_modified.is_some() && current_metadata.modified().ok() != original_modified)
+    {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err("The source image changed during compression. The original was not replaced.".to_owned());
+    }
+
+    fs::set_permissions(&temp_output, source_metadata.permissions())
+        .map_err(|error| format!("Could not preserve source file permissions: {error}"))?;
+    let compressed_bytes = fs::metadata(&temp_output)
+        .map_err(|error| format!("Could not inspect converted image size: {error}"))?
+        .len();
+
+    let backup_path = if keep_backup {
+        Some(next_backup_path(path)?)
+    } else {
+        None
+    };
+    let preserved_original = backup_path.as_deref().unwrap_or(&rollback_path);
+    if let Err(error) = fs::rename(path, preserved_original) {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err(format!("Could not preserve the original image before replacement: {error}"));
+    }
+    if let Err(error) = fs::rename(&temp_output, path) {
+        let rollback = fs::rename(preserved_original, path);
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err(match rollback {
+            Ok(()) => format!("Could not install compressed image; original restored: {error}"),
+            Err(rollback_error) => format!(
+                "Could not install compressed image ({error}) and automatic restoration failed ({rollback_error}). The original remains at {}.",
+                preserved_original.display()
+            ),
+        });
+    }
+
+    let _ = fs::remove_dir_all(&temp_dir);
+    let actual_savings_percent = if original_bytes == 0 {
+        0.0
+    } else {
+        (original_bytes as f64 - compressed_bytes as f64) * 100.0 / original_bytes as f64
+    };
+
+    Ok(CompressionRunResult {
+        original_bytes,
+        compressed_bytes,
+        actual_savings_percent,
+        estimated_deflate_savings_percent,
+        backup_path,
+        algorithm: if format == ImageFormat::Qcow2 {
+            "DEFLATE / zlib"
+        } else {
+            "DEFLATE"
+        },
+    })
+}
+
+fn run_conversion(
+    source: &Path,
+    target: &Path,
+    format: ImageFormat,
+    details: &ImageDetails,
+) -> Result<(), String> {
+    let mut command = Command::new("qemu-img");
+    command
+        .arg("convert")
+        .arg("-p")
+        .arg("-c")
+        .arg("-f")
+        .arg(qemu_format_name(format))
+        .arg("-O")
+        .arg(qemu_format_name(format));
+
+    match format {
+        ImageFormat::Qcow2 => {
+            let compatibility = details
+                .qcow2
+                .as_ref()
+                .and_then(|qcow2| qcow2.compatibility.as_deref())
+                .unwrap_or("1.1");
+            command
+                .arg("-o")
+                .arg(format!("compat={compatibility},compression_type=zlib"));
+        }
+        ImageFormat::Vmdk => {
+            command.arg("-o").arg("subformat=streamOptimized");
+        }
+        _ => {}
+    }
+
+    let output = command
+        .arg(source)
+        .arg(target)
+        .output()
+        .map_err(|error| format!("Could not start qemu-img convert: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "qemu-img compression failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
+fn read_image_info(path: &Path) -> Result<serde_json::Value, String> {
+    let output = Command::new("qemu-img")
+        .arg("info")
+        .arg("--output=json")
+        .arg(path)
+        .output()
+        .map_err(|error| format!("Could not start qemu-img info: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "qemu-img info failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("qemu-img info returned invalid JSON: {error}"))
+}
+
+fn create_temp_directory(parent: &Path) -> Result<PathBuf, String> {
+    for _ in 0..100 {
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!(
+            ".boxes-image-optimizer-{}-{sequence}",
+            std::process::id()
+        ));
+        match fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "Could not create a temporary directory beside the image: {error}"
+                ));
+            }
+        }
+    }
+    Err("Could not reserve a unique temporary directory beside the image.".to_owned())
+}
+
+fn next_backup_path(path: &Path) -> Result<PathBuf, String> {
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| "The image path has no filename for a backup.".to_owned())?
+        .to_string_lossy();
+    let first = path.with_file_name(format!("{file_name}.bak"));
+    if !first.exists() {
+        return Ok(first);
+    }
+    for index in 1..=10_000_u32 {
+        let candidate = path.with_file_name(format!("{file_name}.bak.{index}"));
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+    Err("Could not find an available incremented .bak filename.".to_owned())
+}
+
+fn qemu_format_name(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Qcow => "qcow",
+        ImageFormat::Qcow2 => "qcow2",
+        ImageFormat::Raw => "raw",
+        ImageFormat::Vdi => "vdi",
+        ImageFormat::Vmdk => "vmdk",
+        ImageFormat::Vhd => "vpc",
+        ImageFormat::Vhdx => "vhdx",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{next_backup_path, qemu_format_name};
+    use crate::core::discovery::ImageFormat;
+    use std::fs;
+
+    #[test]
+    fn increments_backup_names_without_overwriting_existing_files() {
+        let root = std::env::temp_dir().join(format!(
+            "boxes-image-optimizer-backup-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("create test directory");
+        let image = root.join("disk.qcow2");
+        fs::write(&image, b"image").expect("create image");
+        assert_eq!(
+            next_backup_path(&image).expect("first backup"),
+            root.join("disk.qcow2.bak")
+        );
+        fs::write(root.join("disk.qcow2.bak"), b"backup").expect("create first backup");
+        assert_eq!(
+            next_backup_path(&image).expect("second backup"),
+            root.join("disk.qcow2.bak.1")
+        );
+        fs::write(root.join("disk.qcow2.bak.1"), b"backup").expect("create second backup");
+        assert_eq!(
+            next_backup_path(&image).expect("third backup"),
+            root.join("disk.qcow2.bak.2")
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn maps_formats_to_qemu_names() {
+        assert_eq!(qemu_format_name(ImageFormat::Qcow2), "qcow2");
+        assert_eq!(qemu_format_name(ImageFormat::Vhd), "vpc");
+    }
+}
