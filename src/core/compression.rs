@@ -271,7 +271,10 @@ fn estimate_preallocated_bytes(map: &serde_json::Value) -> u64 {
         .flatten()
         .filter(|extent| {
             extent.get("data").and_then(serde_json::Value::as_bool) == Some(false)
-                && extent.get("offset").and_then(serde_json::Value::as_u64).is_some()
+                && extent
+                    .get("offset")
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some()
         })
         .filter_map(|extent| extent.get("length").and_then(serde_json::Value::as_u64))
         .fold(0_u64, u64::saturating_add)
@@ -313,9 +316,9 @@ fn measure_required_output_bytes(
                 .as_ref()
                 .and_then(|qcow2| qcow2.compatibility.as_deref())
                 .unwrap_or("1.1");
-            command.arg("-o").arg(format!(
-                "compat={compatibility},compression_type=zlib"
-            ));
+            command
+                .arg("-o")
+                .arg(format!("compat={compatibility},compression_type=zlib"));
         }
         ImageFormat::Vmdk => {
             command.arg("-o").arg("subformat=streamOptimized");
@@ -505,7 +508,8 @@ fn build_algorithm_estimate(
         ((logical_data_bytes as u128 * (sampled_bytes - compressed_sample_bytes) as u128)
             / sampled_bytes as u128) as u64
     };
-    let estimated_final_file_bytes = required_output_bytes.saturating_sub(estimated_payload_savings);
+    let estimated_final_file_bytes =
+        required_output_bytes.saturating_sub(estimated_payload_savings);
     let estimated_savings_percent = if original_file_bytes == 0 {
         0.0
     } else {
@@ -633,10 +637,7 @@ mod tests {
         let offsets = super::select_compression_sample_offsets(&extents);
         assert_eq!(offsets.len(), 16);
         assert_eq!(offsets.first(), Some(&0));
-        assert_eq!(
-            offsets.last(),
-            Some(&(63 * super::COMPRESSION_SAMPLE_SIZE))
-        );
+        assert_eq!(offsets.last(), Some(&(63 * super::COMPRESSION_SAMPLE_SIZE)));
         assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
@@ -663,8 +664,7 @@ mod tests {
         assert_eq!(estimate.estimated_final_file_bytes, 400);
         assert_eq!(estimate.estimated_savings_percent, 80.0);
 
-        let incompressible =
-            super::build_algorithm_estimate("test", 100, 120, 1_000, 2_000, 2_000);
+        let incompressible = super::build_algorithm_estimate("test", 100, 120, 1_000, 2_000, 2_000);
         assert_eq!(incompressible.estimated_final_file_bytes, 1_000);
         assert_eq!(incompressible.estimated_savings_percent, 50.0);
 
