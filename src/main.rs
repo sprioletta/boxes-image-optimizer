@@ -201,6 +201,7 @@ struct DiscoveryUi {
     dashboard_count: gtk::Label,
     dashboard_storage: gtk::Label,
     dashboard_savings_value: gtk::Label,
+    dashboard_reduction_value: gtk::Label,
     dashboard_savings_detail: gtk::Label,
     dashboard_savings_progress: gtk::ProgressBar,
     dashboard_savings_status: gtk::Label,
@@ -227,6 +228,7 @@ struct DiscoveryView<'a> {
     dashboard_storage: &'a gtk::Label,
     images_count: &'a gtk::Label,
     dashboard_savings_value: &'a gtk::Label,
+    dashboard_reduction_value: &'a gtk::Label,
     dashboard_savings_detail: &'a gtk::Label,
     dashboard_savings_progress: &'a gtk::ProgressBar,
     dashboard_savings_status: &'a gtk::Label,
@@ -266,6 +268,7 @@ fn build_ui(application: &adw::Application) {
         dashboard_count,
         dashboard_storage,
         dashboard_savings_value,
+        dashboard_reduction_value,
         dashboard_savings_detail,
         dashboard_savings_progress,
         dashboard_savings_status,
@@ -350,6 +353,7 @@ fn build_ui(application: &adw::Application) {
         dashboard_count,
         dashboard_storage,
         dashboard_savings_value,
+        dashboard_reduction_value,
         dashboard_savings_detail,
         dashboard_savings_progress,
         dashboard_savings_status,
@@ -403,11 +407,18 @@ fn make_dashboard_page() -> (
         make_metric_card("Disk images", "0", "Detected in GNOME Boxes storage");
     let (storage_card, storage_value) =
         make_metric_card("Total image size", "—", "Combined size of discovered files");
-    let (savings_card, savings_value) = make_metric_card(
-        "Estimated savings",
-        "—",
-        "Estimated reduction across supported images",
-    );
+    let (savings_card, savings_value) =
+        make_metric_card("Estimated savings", "—", "Potential space recovered");
+    let reduction_title = gtk::Label::builder()
+        .label("Reduction")
+        .halign(gtk::Align::Start)
+        .css_classes(["heading"])
+        .build();
+    let reduction_value = gtk::Label::builder()
+        .label("—")
+        .halign(gtk::Align::Start)
+        .css_classes(["title-2"])
+        .build();
     let savings_detail = gtk::Label::builder()
         .label("Based on sampled guest data. Actual compression results may differ.")
         .halign(gtk::Align::Start)
@@ -426,6 +437,8 @@ fn make_dashboard_page() -> (
         .build();
     if let Some(frame) = savings_card.downcast_ref::<gtk::Frame>() {
         if let Some(card_content) = frame.child().and_downcast::<gtk::Box>() {
+            card_content.append(&reduction_title);
+            card_content.append(&reduction_value);
             card_content.append(&savings_detail);
             card_content.append(&savings_progress);
             card_content.append(&savings_status);
@@ -483,6 +496,7 @@ fn make_dashboard_page() -> (
         count_value,
         storage_value,
         savings_value,
+        reduction_value,
         savings_detail,
         savings_progress,
         savings_status,
@@ -493,6 +507,7 @@ fn start_dashboard_estimator(
     candidates: Vec<ImageCandidate>,
     manager: &EstimateManager,
     savings_value: &gtk::Label,
+    reduction_value: &gtk::Label,
     savings_detail: &gtk::Label,
     progress: &gtk::ProgressBar,
     status: &gtk::Label,
@@ -513,6 +528,7 @@ fn start_dashboard_estimator(
 
     if eligible.is_empty() {
         savings_value.set_label("—");
+        reduction_value.set_label("—");
         savings_detail.set_label(if discovered == 0 {
             "No images discovered."
         } else {
@@ -528,6 +544,7 @@ fn start_dashboard_estimator(
     progress.set_fraction(0.0);
     progress.set_text(Some(&format!("0 / {total} images")));
     savings_value.set_label("Estimating…");
+    reduction_value.set_label("…");
     savings_detail.set_label(
         "Savings are estimated from sampled guest data; actual optimization results may differ.",
     );
@@ -539,6 +556,7 @@ fn start_dashboard_estimator(
     for candidate in eligible {
         let totals = totals.clone();
         let savings_value = savings_value.clone();
+        let reduction_value = reduction_value.clone();
         let savings_detail = savings_detail.clone();
         let progress = progress.clone();
         let status = status.clone();
@@ -561,14 +579,16 @@ fn start_dashboard_estimator(
             if done == total {
                 if successful == 0 {
                     savings_value.set_label("—");
+                    reduction_value.set_label("—");
                     savings_detail.set_label("No usable estimates were returned.");
                     status.set_label(&format!("No usable estimate was available for any of the {total} eligible images."));
                 } else {
                     let saved = original.saturating_sub(final_size);
                     let percent = if original == 0 { 0.0 } else { saved as f64 * 100.0 / original as f64 };
                     savings_value.set_label(&format_size(saved));
+                    reduction_value.set_label(&format!("{percent:.1}%"));
                     savings_detail.set_label(&format!(
-                        "{percent:.1}% estimated reduction · {successful} images analyzed"
+                        "{successful} images analyzed. Actual optimization results may differ."
                     ));
                     status.set_label(&format!(
                         "Dashboard estimate complete. {} of {total} images could not be estimated; actual optimization results may differ.",
@@ -822,6 +842,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             dashboard_count,
             dashboard_storage,
             dashboard_savings_value,
+            dashboard_reduction_value,
             dashboard_savings_detail,
             dashboard_savings_progress,
             dashboard_savings_status,
@@ -854,6 +875,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let dashboard_count = dashboard_count.clone();
             let dashboard_storage = dashboard_storage.clone();
             let dashboard_savings_value = dashboard_savings_value.clone();
+            let dashboard_reduction_value = dashboard_reduction_value.clone();
             let dashboard_savings_detail = dashboard_savings_detail.clone();
             let dashboard_savings_progress = dashboard_savings_progress.clone();
             let dashboard_savings_status = dashboard_savings_status.clone();
@@ -879,6 +901,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
                             dashboard_storage: &dashboard_storage,
                             images_count: &images_count,
                             dashboard_savings_value: &dashboard_savings_value,
+                            dashboard_reduction_value: &dashboard_reduction_value,
                             dashboard_savings_detail: &dashboard_savings_detail,
                             dashboard_savings_progress: &dashboard_savings_progress,
                             dashboard_savings_status: &dashboard_savings_status,
@@ -1007,6 +1030,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
         report.candidates,
         view.estimate_manager,
         view.dashboard_savings_value,
+        view.dashboard_reduction_value,
         view.dashboard_savings_detail,
         view.dashboard_savings_progress,
         view.dashboard_savings_status,
