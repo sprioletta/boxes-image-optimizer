@@ -359,7 +359,14 @@ fn run_conversion(
     if format == ImageFormat::Qcow2 {
         args.push("--bitmaps".into());
     }
-    args.extend(["-p".into(), "-c".into(), "-f".into(), qemu_format_name(format).into(), "-O".into(), qemu_format_name(format).into()]);
+    args.extend([
+        "-p".into(),
+        "-c".into(),
+        "-f".into(),
+        qemu_format_name(format).into(),
+        "-O".into(),
+        qemu_format_name(format).into(),
+    ]);
 
     match format {
         ImageFormat::Qcow2 => {
@@ -664,7 +671,11 @@ mod tests {
         Output {
             status: std::process::ExitStatus::from_raw(if success { 0 } else { 1 }),
             stdout: stdout.to_vec(),
-            stderr: if success { Vec::new() } else { b"simulated QEMU failure".to_vec() },
+            stderr: if success {
+                Vec::new()
+            } else {
+                b"simulated QEMU failure".to_vec()
+            },
         }
     }
 
@@ -703,7 +714,10 @@ mod tests {
         );
 
         assert!(result.is_err());
-        assert_eq!(fs::read(&image).expect("read original image"), b"original virtual disk");
+        assert_eq!(
+            fs::read(&image).expect("read original image"),
+            b"original virtual disk"
+        );
         assert!(!root.join("disk.vmdk.bak").exists());
         let _ = fs::remove_dir_all(root);
     }
