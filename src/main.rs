@@ -881,7 +881,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
 
     let sort_candidates = candidates.clone();
     let sort_order = sort_dropdown.clone();
-    results_list.set_sort_func(Some(
+    results_list.set_sort_func(
         move |left: &gtk::ListBoxRow, right: &gtk::ListBoxRow| {
             let candidates = sort_candidates.borrow();
             let left_path = left.widget_name().to_string();
@@ -916,7 +916,8 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
                             right_modified.cmp(&left_modified)
                         }
                         _ => {
-                            let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
+                            let left_name =
+                                left.path.file_name().unwrap_or_default().to_string_lossy();
                             let right_name =
                                 right.path.file_name().unwrap_or_default().to_string_lossy();
                             left_name.to_lowercase().cmp(&right_name.to_lowercase())
