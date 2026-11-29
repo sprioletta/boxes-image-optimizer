@@ -2769,19 +2769,6 @@ fn make_compression_estimator(
                             summary.append(&change_card);
                             results.append(&summary);
 
-                            if let Some(backup_path) = compression.backup_path.as_ref() {
-                                append_compression_result(
-                                    &results,
-                                    "Original backup",
-                                    &format!("Created and verified: {}", backup_path.display()),
-                                );
-                            } else {
-                                append_compression_result(
-                                    &results,
-                                    "Original backup",
-                                    "Not retained.",
-                                );
-                            }
                             results.set_visible(true);
                         }
                         Ok(Err(error)) => {
