@@ -147,7 +147,7 @@ pub fn compress_image_in_place(
                 .and_then(|data| data.get("compression-type"))
                 .and_then(serde_json::Value::as_str)
                 == Some("zlib")
-        },
+        }
         ImageFormat::Vmdk => output_format_data
             .and_then(|data| data.get("create-type"))
             .and_then(serde_json::Value::as_str)
