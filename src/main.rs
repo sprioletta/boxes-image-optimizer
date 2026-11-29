@@ -217,9 +217,6 @@ struct ImagesPage {
     details_panel: gtk::Box,
     candidates: Rc<RefCell<Vec<ImageCandidate>>>,
     images_count: gtk::Label,
-    compression_status: gtk::Label,
-    compression_progress: gtk::ProgressBar,
-    compression_busy: Rc<Cell<bool>>,
 }
 
 struct DiscoveryView<'a> {
@@ -908,9 +905,6 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         details_panel,
         candidates,
         images_count,
-        compression_status,
-        compression_progress,
-        compression_busy,
     }
 }
 
