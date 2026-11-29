@@ -567,7 +567,7 @@ fn create_temp_directory(parent: &Path) -> Result<PathBuf, String> {
 fn create_backup_copy(
     path: &Path,
     expected_size: u64,
-    permissions: fs::Permissions,
+    _permissions: fs::Permissions,
 ) -> Result<PathBuf, String> {
     for _ in 0..10_001 {
         let candidate = next_backup_path(path)?;
@@ -687,7 +687,11 @@ fn copy_file_metadata(source: &Path, destination: &Path) -> io::Result<()> {
 
     for name in xattr::list(source)? {
         if let Some(value) = xattr::get(source, &name)? {
-            xattr::set(destination, &name, &value)?;
+            // Avoid privileged relabeling when the temporary file already has
+            // the same inherited SELinux label or other filesystem attribute.
+            if xattr::get(destination, &name)?.as_deref() != Some(value.as_slice()) {
+                xattr::set(destination, &name, &value)?;
+            }
         }
     }
 
