@@ -1446,13 +1446,6 @@ fn show_image_details(
     image_heading.append(&format_badge);
     details_panel.append(&image_heading);
 
-    let file_size_label = gtk::Label::builder()
-        .label(format!("File size: {}", format_size(candidate.file_size)))
-        .halign(gtk::Align::Start)
-        .css_classes(["caption", "dim-label"])
-        .build();
-    details_panel.append(&file_size_label);
-
     let health = image_health(candidate);
     let (summary_text, summary_style) = match health {
         ImageHealth::Critical => ("Image unavailable: corruption was reported.", "error"),
@@ -1480,6 +1473,7 @@ fn show_image_details(
         .spacing(8)
         .homogeneous(true)
         .build();
+    metrics.append(&make_detail_metric("File size", &format_size(candidate.file_size)));
     if let Some(size) = candidate.details.virtual_size {
         if size != candidate.file_size {
             metrics.append(&make_detail_metric("Virtual capacity", &format_size(size)));
@@ -1488,9 +1482,7 @@ fn show_image_details(
     if let Some(size) = candidate.details.allocated_size {
         metrics.append(&make_detail_metric("Allocated on disk", &format_size(size)));
     }
-    if metrics.first_child().is_some() {
-        details_panel.append(&metrics);
-    }
+    details_panel.append(&metrics);
 
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
