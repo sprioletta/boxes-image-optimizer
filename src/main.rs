@@ -2061,7 +2061,7 @@ fn make_compression_estimator(
             let compression_busy = compression_busy.clone();
             let keep_backup_setting = keep_backup_setting.clone();
 
-            dialog.connect_response(move |dialog, response| {
+            dialog.connect_response(move |_, response| {
                 if response != "optimize" {
                     return;
                 }
