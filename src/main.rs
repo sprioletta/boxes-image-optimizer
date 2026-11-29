@@ -247,6 +247,8 @@ fn build_ui(application: &adw::Application) {
         .default_height(900)
         .build();
 
+    let keep_backup_setting = Rc::new(Cell::new(load_keep_backup_setting()));
+
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&adw::WindowTitle::new(
         "Boxes Image Optimizer",
@@ -338,7 +340,6 @@ fn build_ui(application: &adw::Application) {
     stack.add_named(&dashboard, Some("dashboard"));
 
     let estimate_manager = EstimateManager::default();
-    let keep_backup_setting = Rc::new(Cell::new(load_keep_backup_setting()));
     let images_page = make_images_page(
         estimate_manager.clone(),
         keep_backup_setting.clone(),
