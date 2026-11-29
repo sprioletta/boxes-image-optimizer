@@ -1242,13 +1242,11 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
             status.set_label("Analyzing allocation map and sampling guest data…");
 
             let pulse_progress = progress.clone();
-            let pulse_source = gtk::glib::timeout_add_local(
-                std::time::Duration::from_millis(100),
-                move || {
+            let pulse_source =
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
                     pulse_progress.pulse();
                     gtk::glib::ControlFlow::Continue
-                },
-            );
+                });
 
             let path = path.clone();
             let details = details.clone();
@@ -1606,7 +1604,10 @@ fn make_compression_result_card(
         .css_classes(["dim-label", "caption"])
         .build();
     let rate = gtk::Label::builder()
-        .label(format!("{:.1}% compression", estimate.estimated_savings_percent))
+        .label(format!(
+            "{:.1}% compression",
+            estimate.estimated_savings_percent
+        ))
         .halign(gtk::Align::Start)
         .css_classes(["heading"])
         .build();
