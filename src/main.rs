@@ -3,8 +3,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
-use std::time::SystemTime;
 use std::rc::Rc;
+use std::time::SystemTime;
 
 use boxes_image_optimizer::core::compression::{
     current_format_compression, estimate_current_format_compression,
@@ -67,7 +67,9 @@ impl EstimateManager {
         let metadata = match fs::metadata(&path) {
             Ok(metadata) if metadata.is_file() => metadata,
             Ok(_) => {
-                callback(Err("The selected path is no longer a regular file.".to_owned()));
+                callback(Err(
+                    "The selected path is no longer a regular file.".to_owned()
+                ));
                 return;
             }
             Err(error) => {
@@ -93,9 +95,14 @@ impl EstimateManager {
                 return;
             }
 
-            if let Some(index) = state.pending.iter().position(|job| job.candidate.path == path) {
+            if let Some(index) = state
+                .pending
+                .iter()
+                .position(|job| job.candidate.path == path)
+            {
                 let mut job = state.pending.remove(index).expect("queued job exists");
-                job.callbacks.push(callback.take().expect("callback is present"));
+                job.callbacks
+                    .push(callback.take().expect("callback is present"));
                 if priority {
                     state.pending.push_front(job);
                 } else {
@@ -129,7 +136,9 @@ impl EstimateManager {
                 return;
             };
             state.active = true;
-            state.in_flight.insert(job.candidate.path.clone(), job.callbacks);
+            state
+                .in_flight
+                .insert(job.candidate.path.clone(), job.callbacks);
             job
         };
 
@@ -158,7 +167,10 @@ impl EstimateManager {
                     );
                 }
                 state.active = false;
-                state.in_flight.remove(&job.candidate.path).unwrap_or_default()
+                state
+                    .in_flight
+                    .remove(&job.candidate.path)
+                    .unwrap_or_default()
             };
 
             for callback in callbacks {
@@ -490,7 +502,6 @@ fn make_dashboard_page() -> (
     )
 }
 
-
 fn start_dashboard_estimator(
     candidates: Vec<ImageCandidate>,
     manager: &EstimateManager,
@@ -530,8 +541,11 @@ fn start_dashboard_estimator(
     progress.set_fraction(0.0);
     progress.set_text(Some(&format!("0 / {total} images")));
     savings_value.set_label("Estimating…");
-    savings_detail.set_label("Estimated savings are based on sampled data, not a guaranteed result.");
-    status.set_label("Estimates are shared with the selected-image view; calculations run one at a time.");
+    savings_detail
+        .set_label("Estimated savings are based on sampled data, not a guaranteed result.");
+    status.set_label(
+        "Estimates are shared with the selected-image view; calculations run one at a time.",
+    );
 
     let totals = Rc::new(RefCell::new((0_usize, 0_usize, 0_u64, 0_u64)));
     for candidate in eligible {
@@ -748,7 +762,11 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
             if image_health(&candidate) == ImageHealth::Critical {
                 reset_details_panel(&selected_details_panel);
             } else {
-                show_image_details(&selected_details_panel, &candidate, &selected_estimate_manager);
+                show_image_details(
+                    &selected_details_panel,
+                    &candidate,
+                    &selected_estimate_manager,
+                );
             }
         } else {
             reset_details_panel(&selected_details_panel);
@@ -1250,7 +1268,11 @@ fn make_detail_metric(title: &str, value: &str) -> gtk::Widget {
     frame.upcast()
 }
 
-fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate, estimate_manager: &EstimateManager) {
+fn show_image_details(
+    details_panel: &gtk::Box,
+    candidate: &ImageCandidate,
+    estimate_manager: &EstimateManager,
+) {
     while let Some(child) = details_panel.first_child() {
         details_panel.remove(&child);
     }
@@ -1487,7 +1509,10 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate, esti
     }
 }
 
-fn make_compression_estimator(candidate: &ImageCandidate, estimate_manager: &EstimateManager) -> gtk::Widget {
+fn make_compression_estimator(
+    candidate: &ImageCandidate,
+    estimate_manager: &EstimateManager,
+) -> gtk::Widget {
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(10)
