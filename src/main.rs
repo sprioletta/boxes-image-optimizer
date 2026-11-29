@@ -2173,7 +2173,7 @@ fn make_compression_estimator(
     optimize_button.set_child(Some(&optimize_button_content));
     optimize_button.set_tooltip_text(Some(unavailable_reason));
     optimize_button.add_css_class("destructive-action");
-    optimize_button.set_sensitive(can_compress && !compression_busy.get());
+    optimize_button.set_sensitive(can_compress);
     optimize_button.set_hexpand(true);
     action_row.append(&optimize_button);
     optimize_action_area.append(&action_row);
