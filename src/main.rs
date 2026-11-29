@@ -2022,6 +2022,7 @@ fn make_image_inventory_row(
 
     row
 }
+
 fn image_optimization_availability(candidate: &ImageCandidate) -> (bool, &'static str) {
     let in_use = ensure_image_not_in_use(&candidate.path, None).is_err();
     if in_use {
@@ -2036,25 +2037,50 @@ fn image_optimization_availability(candidate: &ImageCandidate) -> (bool, &'stati
             method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported
         });
     if !can_estimate {
-        return (false, "A compression estimate is not available for this format or its detected subformat.");
+        return (
+            false,
+            "A compression estimate is not available for this format or its detected subformat.",
+        );
     }
     if image_health(candidate) == ImageHealth::Warning {
         return (false, "Unavailable: resolve the reported image warnings before optimization.");
     }
-    let has_backing = candidate.details.backing_file.as_ref().is_some_and(|value| !value.is_empty())
-        || candidate.details.backing_chain.as_ref().is_some_and(|chain| chain.len() > 1);
+    let has_backing = candidate
+        .details
+        .backing_file
+        .as_ref()
+        .is_some_and(|value| !value.is_empty())
+        || candidate
+            .details
+            .backing_chain
+            .as_ref()
+            .is_some_and(|chain| chain.len() > 1);
     if has_backing {
         return (false, "Unavailable: this image depends on a backing file.");
     }
-    let has_snapshots = candidate.details.snapshots.as_ref().is_some_and(|snapshots| !snapshots.is_empty());
+    let has_snapshots = candidate
+        .details
+        .snapshots
+        .as_ref()
+        .is_some_and(|snapshots| !snapshots.is_empty());
     if has_snapshots {
-        return (false, "Unavailable: internal snapshots must be preserved before optimization.");
+        return (
+            false,
+            "Unavailable: internal snapshots must be preserved before optimization.",
+        );
     }
     let qcow2_check_passed = candidate.format
         != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
-        || candidate.details.consistency_check.as_ref().is_some_and(|check| check.exit_code == 0);
+        || candidate
+            .details
+            .consistency_check
+            .as_ref()
+            .is_some_and(|check| check.exit_code == 0);
     if !qcow2_check_passed {
-        return (false, "Unavailable: a successful QCOW2 integrity check is required.");
+        return (
+            false,
+            "Unavailable: a successful QCOW2 integrity check is required.",
+        );
     }
     (true, "Optimize image")
 }
