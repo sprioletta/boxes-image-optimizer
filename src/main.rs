@@ -960,6 +960,10 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         details_panel.append(&metrics);
     }
 
+    // Compression estimation is a primary workflow, so keep it visible
+    // instead of nesting it inside the technical disclosure sections.
+    details_panel.append(&make_compression_estimator(candidate));
+
     let sections = [
         (
             "Integrity and diagnostics",
@@ -1102,10 +1106,6 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         }
         section_content.append(&group);
 
-        if title == "Compression options" {
-            section_content.append(&make_compression_estimator(candidate));
-        }
-
         let expander = gtk::Expander::builder()
             .label(title)
             .expanded(false)
@@ -1128,15 +1128,40 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
 fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
+        .spacing(10)
+        .margin_top(4)
+        .margin_bottom(8)
+        .margin_start(4)
+        .margin_end(4)
+        .build();
+    container.add_css_class("card");
+
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
         .spacing(8)
+        .margin_top(12)
+        .margin_bottom(12)
         .margin_start(12)
         .margin_end(12)
-        .margin_bottom(8)
         .build();
+
+    let heading = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+    let icon = gtk::Image::from_icon_name("weather-clear-symbolic");
+    let title = gtk::Label::builder()
+        .label("Compression estimate")
+        .halign(gtk::Align::Start)
+        .hexpand(true)
+        .css_classes(["heading"])
+        .build();
+    heading.append(&icon);
+    heading.append(&title);
 
     let button = gtk::Button::with_label("Estimate compression");
     button.set_halign(gtk::Align::Start);
-    button.add_css_class("pill");
+    button.add_css_class("suggested-action");
     let can_estimate = image_health(candidate) != ImageHealth::Critical
         && current_format_compression(candidate.format, &candidate.details)
             .iter()
@@ -1151,12 +1176,15 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         .visible(false)
         .build();
 
+    let status_text = if image_health(candidate) == ImageHealth::Critical {
+        "Unavailable: QEMU reported corruption. Resolve the image issue before estimating."
+    } else if can_estimate {
+        "Samples up to 1 MiB of allocated guest data. Read-only; the image is not modified."
+    } else {
+        "No native compression estimate is available for this format or subformat."
+    };
     let status = gtk::Label::builder()
-        .label(if can_estimate {
-            "Samples up to 1 MiB of allocated guest data. No image is modified."
-        } else {
-            "A compression estimate is not available for this format or subformat."
-        })
+        .label(status_text)
         .halign(gtk::Align::Start)
         .wrap(true)
         .selectable(true)
@@ -1214,13 +1242,6 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                     Ok(Ok(estimate)) => {
                         status.set_label("Estimate completed — indicative guest-data compression only.");
 
-                        let heading = gtk::Label::builder()
-                            .label("Estimated compression")
-                            .halign(gtk::Align::Start)
-                            .css_classes(["heading"])
-                            .build();
-                        results.append(&heading);
-
                         let algorithm_cards = gtk::Box::builder()
                             .orientation(gtk::Orientation::Horizontal)
                             .spacing(8)
@@ -1247,7 +1268,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                         results.append(&sample_summary);
 
                         let caveat = gtk::Label::builder()
-                            .label("Estimate only: not a predicted final image size or guaranteed host-space savings.")
+                            .label("Indicative payload reduction only — not a predicted final image size or guaranteed host-space savings.")
                             .halign(gtk::Align::Start)
                             .wrap(true)
                             .css_classes(["dim-label", "caption"])
@@ -1268,10 +1289,12 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         }
     });
 
-    container.append(&button);
-    container.append(&progress);
-    container.append(&status);
-    container.append(&results);
+    content.append(&heading);
+    content.append(&button);
+    content.append(&progress);
+    content.append(&status);
+    content.append(&results);
+    container.append(&content);
     container.upcast()
 }
 
