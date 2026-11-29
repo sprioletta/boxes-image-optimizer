@@ -185,7 +185,9 @@ pub fn estimate_current_format_compression(
     let sample_size = compression_sample_size(path, format)?;
     let offsets = select_compression_sample_offsets(&extents, sample_size);
     if offsets.is_empty() {
-        return Err("Not enough contiguous allocated guest data for one compression sample.".to_owned());
+        return Err(
+            "Not enough contiguous allocated guest data for one compression sample.".to_owned(),
+        );
     }
 
     let mut samples = Vec::with_capacity(offsets.len());
@@ -644,10 +646,8 @@ mod tests {
                 length: 4 * super::COMPRESSION_SAMPLE_SIZE,
             },
         ];
-        let offsets = super::select_compression_sample_offsets(
-            &extents,
-            super::COMPRESSION_SAMPLE_SIZE,
-        );
+        let offsets =
+            super::select_compression_sample_offsets(&extents, super::COMPRESSION_SAMPLE_SIZE);
         assert_eq!(offsets.len(), 8);
         assert_eq!(
             offsets,
@@ -692,7 +692,10 @@ mod tests {
         );
         assert_eq!(offsets.len(), 64);
         assert_eq!(offsets.first(), Some(&0));
-        assert_eq!(offsets.last(), Some(&(127 * super::COMPRESSION_SAMPLE_SIZE)));
+        assert_eq!(
+            offsets.last(),
+            Some(&(127 * super::COMPRESSION_SAMPLE_SIZE))
+        );
         assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
