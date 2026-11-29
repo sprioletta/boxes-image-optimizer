@@ -1,6 +1,6 @@
 # Product roadmap
 
-This document separates capabilities that are part of the current application from optional extensions. It is not a description of unfinished prototype phases.
+This document separates capabilities available in the current application from optional future extensions.
 
 ## Current product capabilities
 
