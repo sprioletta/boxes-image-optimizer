@@ -896,8 +896,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
             (Some(left), Some(right)) => {
                 let ordering = match sort_order.selected() {
                     1 => {
-                        let left_name =
-                            left.path.file_name().unwrap_or_default().to_string_lossy();
+                        let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
                         let right_name =
                             right.path.file_name().unwrap_or_default().to_string_lossy();
                         right_name.to_lowercase().cmp(&left_name.to_lowercase())
@@ -915,8 +914,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
                         right_modified.cmp(&left_modified)
                     }
                     _ => {
-                        let left_name =
-                            left.path.file_name().unwrap_or_default().to_string_lossy();
+                        let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
                         let right_name =
                             right.path.file_name().unwrap_or_default().to_string_lossy();
                         left_name.to_lowercase().cmp(&right_name.to_lowercase())
@@ -963,7 +961,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
             update_inventory_result_count(
                 &result_count_label,
                 &candidates,
-                &entry.text().to_string(),
+                entry.text().as_ref(),
                 format_filter.selected(),
             );
             if results_list.selected_row().is_none() {
@@ -983,7 +981,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
             update_inventory_result_count(
                 &result_count_label,
                 &candidates,
-                &search_entry.text().to_string(),
+                search_entry.text().as_ref(),
                 format_filter.selected(),
             );
         }
