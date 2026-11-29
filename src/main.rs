@@ -2852,28 +2852,6 @@ fn make_compression_estimator(
     container.upcast()
 }
 
-fn append_compression_result(results: &gtk::Box, title: &str, value: &str) {
-    let row = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(2)
-        .build();
-    let title_label = gtk::Label::builder()
-        .label(title)
-        .halign(gtk::Align::Start)
-        .css_classes(["caption", "dim-label"])
-        .build();
-    let value_label = gtk::Label::builder()
-        .label(value)
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .selectable(true)
-        .css_classes(["body"])
-        .build();
-    row.append(&title_label);
-    row.append(&value_label);
-    results.append(&row);
-}
-
 fn make_compression_result_card(
     estimate: &boxes_image_optimizer::core::compression::AlgorithmEstimate,
 ) -> gtk::Widget {
