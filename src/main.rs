@@ -1630,7 +1630,7 @@ fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
     make_compact_tag(value, style_class)
 }
 
-fn make_detail_metric(title: &str, value: &str) -> gtk::Widget {
+fn make_detail_metric(title: &str, value: &str, explanation: &str) -> gtk::Widget {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(4)
@@ -1651,9 +1651,16 @@ fn make_detail_metric(title: &str, value: &str) -> gtk::Widget {
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .css_classes(["body", "numeric"])
         .build();
+    let explanation_label = gtk::Label::builder()
+        .label(explanation)
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["caption", "dim-label"])
+        .build();
 
     content.append(&title_label);
     content.append(&value_label);
+    content.append(&explanation_label);
 
     let frame = gtk::Frame::new(None);
     frame.add_css_class("card");
@@ -1740,22 +1747,23 @@ fn show_image_details(
     metrics.append(&make_detail_metric(
         "File size",
         &format_size(candidate.file_size),
+        "Length of the image file.",
     ));
     if let Some(size) = candidate.details.virtual_size {
-        metrics.append(&make_detail_metric("Virtual capacity", &format_size(size)));
+        metrics.append(&make_detail_metric(
+            "Virtual capacity",
+            &format_size(size),
+            "Disk capacity presented to the virtual machine.",
+        ));
     }
     if let Some(size) = candidate.details.allocated_size {
-        metrics.append(&make_detail_metric("Allocated on disk", &format_size(size)));
+        metrics.append(&make_detail_metric(
+            "Allocated on disk",
+            &format_size(size),
+            "Storage space QEMU reports as used by the image.",
+        ));
     }
     details_panel.append(&metrics);
-
-    let size_explanation = gtk::Label::builder()
-        .label("File size is the image file length; allocated space is the storage used on disk; virtual capacity is the disk size presented to the virtual machine.")
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .css_classes(["dim-label", "caption"])
-        .build();
-    details_panel.append(&size_explanation);
 
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
