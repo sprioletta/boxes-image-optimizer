@@ -337,6 +337,7 @@ fn build_ui(application: &adw::Application) {
     let details_panel = images_page.details_panel.clone();
     let candidates = images_page.candidates.clone();
     let images_count = images_page.images_count.clone();
+    let result_count_label = images_page.result_count_label.clone();
 
     let pages = [
         ("Dashboard", "view-grid-symbolic"),
@@ -420,6 +421,7 @@ fn build_ui(application: &adw::Application) {
         dashboard_savings_progress,
         dashboard_savings_status,
         images_count,
+        result_count_label,
         estimate_manager,
     };
     connect_discovery(&discovery_ui);
@@ -847,23 +849,29 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
 
     let filter_entry = search_entry.clone();
     let filter_format = format_filter.clone();
+    let filter_candidates = candidates.clone();
     results_list.set_filter_func(move |row: &gtk::ListBoxRow| {
         let query = filter_entry.text().to_string().to_lowercase();
         let selected_format = filter_format.selected();
+        let row_path = row.widget_name().to_string();
         let format_matches = selected_format == 0
-            || row.tooltip_text().is_some_and(|text| {
-                let expected = match selected_format {
-                    1 => "QCOW",
-                    2 => "QCOW2",
-                    3 => "RAW",
-                    4 => "VDI",
-                    5 => "VMDK",
-                    6 => "VHD",
-                    7 => "VHDX",
-                    _ => "",
-                };
-                text.contains(expected)
-            });
+            || filter_candidates
+                .borrow()
+                .iter()
+                .find(|candidate| candidate.path.to_string_lossy() == row_path)
+                .is_some_and(|candidate| {
+                    let expected = match selected_format {
+                        1 => "QCOW",
+                        2 => "QCOW2",
+                        3 => "RAW",
+                        4 => "VDI",
+                        5 => "VMDK",
+                        6 => "VHD",
+                        7 => "VHDX",
+                        _ => "",
+                    };
+                    candidate.format.as_str() == expected
+                });
         let search_matches = query.is_empty()
             || row.tooltip_text()
                 .is_some_and(|text| text.to_lowercase().contains(&query));
@@ -1196,6 +1204,7 @@ fn default_discovery_roots() -> Vec<PathBuf> {
 
 fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &DiscoveryView<'_>) {
     let image_count = report.candidates.len();
+    *view.candidates.borrow_mut() = report.candidates.clone();
     let total_bytes = report
         .candidates
         .iter()
@@ -1259,21 +1268,31 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
             "No supported virtual disk images were identified. Unsupported formats and files that cannot be safely identified as RAW images are omitted.",
         );
     } else {
-        *view.candidates.borrow_mut() = report.candidates.clone();
-
         for candidate in &report.candidates {
             view.results_list
                 .append(&make_image_inventory_row(candidate));
         }
         view.results_list.invalidate_sort();
 
-        let first_usable_row = view
+        let first_usable_path = view
             .candidates
             .borrow()
             .iter()
-            .enumerate()
-            .find(|(_, candidate)| image_health(candidate) != ImageHealth::Critical)
-            .and_then(|(index, _)| view.results_list.row_at_index(index as i32));
+            .find(|candidate| image_health(candidate) != ImageHealth::Critical)
+            .map(|candidate| candidate.path.to_string_lossy().to_string());
+        let mut index = 0;
+        let first_usable_row = loop {
+            let Some(row) = view.results_list.row_at_index(index) else {
+                break None;
+            };
+            if first_usable_path
+                .as_ref()
+                .is_some_and(|path| row.widget_name() == *path)
+            {
+                break Some(row);
+            }
+            index += 1;
+        };
 
         if let Some(row) = first_usable_row {
             view.results_list.select_row(Some(&row));
