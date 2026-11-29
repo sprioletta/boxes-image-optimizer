@@ -1669,14 +1669,18 @@ fn make_compression_estimator(
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(10)
-        .margin_top(4)
-        .margin_bottom(8)
-        .margin_start(4)
-        .margin_end(4)
         .build();
-    container.add_css_class("card");
 
-    let content = gtk::Box::builder()
+    let estimate_card = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .margin_top(4)
+        .margin_bottom(0)
+        .margin_start(0)
+        .margin_end(0)
+        .build();
+    estimate_card.add_css_class("card");
+    let estimate_content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)
         .margin_top(12)
@@ -1685,19 +1689,11 @@ fn make_compression_estimator(
         .margin_end(12)
         .build();
 
-    let heading = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(8)
-        .build();
-    let icon = gtk::Image::from_icon_name("weather-clear-symbolic");
     let title = gtk::Label::builder()
         .label("Compression estimate")
         .halign(gtk::Align::Start)
-        .hexpand(true)
         .css_classes(["heading"])
         .build();
-    heading.append(&icon);
-    heading.append(&title);
 
     let can_estimate = image_health(candidate) != ImageHealth::Critical
         && current_format_compression(candidate.format, &candidate.details)
@@ -1758,11 +1754,27 @@ fn make_compression_estimator(
         && !has_snapshots
         && qcow2_check_passed;
 
+    let operation_card = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .margin_top(0)
+        .margin_bottom(4)
+        .margin_start(0)
+        .margin_end(0)
+        .build();
+    operation_card.add_css_class("card");
+    let operation_content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
     let operation_title = gtk::Label::builder()
-        .label("Image optimization")
+        .label("Optimize image")
         .halign(gtk::Align::Start)
         .css_classes(["heading"])
-        .margin_top(8)
         .build();
     let operation_note_text = if has_backing {
         "Unavailable: this image depends on a backing file. Converting it could change the image chain."
@@ -1994,16 +2006,19 @@ fn make_compression_estimator(
         }
     });
 
-    content.append(&heading);
-    content.append(&estimate_progress);
-    content.append(&estimate_status);
-    content.append(&estimate_results);
-    content.append(&operation_title);
-    content.append(&operation_note);
-    content.append(&keep_backup);
-    content.append(&confirm_shutdown);
-    content.append(&compress_button);
-    content.append(&operation_results);
+    estimate_content.append(&title);
+    estimate_content.append(&estimate_progress);
+    estimate_content.append(&estimate_status);
+    estimate_content.append(&estimate_results);
+    estimate_card.append(&estimate_content);
+
+    operation_content.append(&operation_title);
+    operation_content.append(&operation_note);
+    operation_content.append(&keep_backup);
+    operation_content.append(&confirm_shutdown);
+    operation_content.append(&compress_button);
+    operation_content.append(&operation_results);
+    operation_card.append(&operation_content);
 
     if can_estimate {
         let progress = estimate_progress.clone();
@@ -2044,7 +2059,8 @@ fn make_compression_estimator(
         });
     }
 
-    container.append(&content);
+    container.append(&estimate_card);
+    container.append(&operation_card);
     container.upcast()
 }
 
