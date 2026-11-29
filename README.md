@@ -38,7 +38,7 @@ Estimates are analytical guidance, not a guarantee. Sampling cannot represent ev
 - Creates a temporary output instead of converting directly over the source.
 - Verifies the output format and virtual capacity, compares guest-visible content, and checks QCOW2 consistency before installation.
 - Preserves persistent QCOW2 bitmaps when present and verifies their metadata.
-- Keeps an independent `.bak` backup by default. Existing backup names are preserved; subsequent backups use `.bak.1`, `.bak.2`, and so on.
+- Keeps an independent `.bak` backup by default, configurable in application Preferences. Existing backup names are preserved; subsequent backups use `.bak.1`, `.bak.2`, and so on.
 - Replaces the selected image only after successful verification and attempts rollback if installation fails.
 - Reports the measured file-size change and the optimization method used.
 
@@ -98,8 +98,8 @@ cargo run --release
 2. Select an image in **Images** to review its health assessment, capacity, diagnostics, and compression estimate.
 3. Review any warnings, incomplete checks, backing files, or internal snapshots before considering optimization.
 4. Shut down the virtual machine and make sure no other process is using the image.
-5. Keep the recommended backup option enabled unless you have a separate, verified recovery plan.
-6. Confirm that the virtual machine is shut down, then start **Optimize image**.
+5. In **Preferences**, choose whether to keep a separate backup of the original image. Keeping the backup is recommended.
+6. In the selected-image details, activate the **Optimize image** icon and confirm that the virtual machine is shut down.
 7. Wait for conversion and verification to finish. Review the final image size and measured space change.
 8. Refresh the inventory to read the updated metadata and diagnostics.
 
