@@ -206,6 +206,7 @@ struct DiscoveryUi {
     dashboard_savings_progress: gtk::ProgressBar,
     dashboard_savings_status: gtk::Label,
     images_count: gtk::Label,
+    result_count_label: gtk::Label,
     estimate_manager: EstimateManager,
 }
 
@@ -217,6 +218,7 @@ struct ImagesPage {
     details_panel: gtk::Box,
     candidates: Rc<RefCell<Vec<ImageCandidate>>>,
     images_count: gtk::Label,
+    result_count_label: gtk::Label,
 }
 
 struct DiscoveryView<'a> {
@@ -227,6 +229,7 @@ struct DiscoveryView<'a> {
     dashboard_count: &'a gtk::Label,
     dashboard_storage: &'a gtk::Label,
     images_count: &'a gtk::Label,
+    result_count_label: &'a gtk::Label,
     dashboard_savings_value: &'a gtk::Label,
     dashboard_reduction_value: &'a gtk::Label,
     dashboard_savings_detail: &'a gtk::Label,
@@ -804,6 +807,36 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .selection_mode(gtk::SelectionMode::Single)
         .css_classes(["boxed-list"])
         .build();
+    let candidates = Rc::new(RefCell::new(Vec::<ImageCandidate>::new()));
+
+    let format_filter = gtk::DropDown::from_strings(&[
+        "All formats",
+        "QCOW",
+        "QCOW2",
+        "RAW",
+        "VDI",
+        "VMDK",
+        "VHD",
+        "VHDX",
+    ]);
+    format_filter.set_tooltip_text(Some("Filter images by detected disk format."));
+
+    let sort_dropdown = gtk::DropDown::from_strings(&[
+        "Name (A–Z)",
+        "Name (Z–A)",
+        "Format",
+        "Largest first",
+        "Smallest first",
+        "Recently modified",
+    ]);
+    sort_dropdown.set_tooltip_text(Some("Choose how the image inventory is sorted."));
+
+    let result_count_label = gtk::Label::builder()
+        .label("Showing 0 of 0 images")
+        .halign(gtk::Align::End)
+        .hexpand(false)
+        .css_classes(["dim-label", "caption"])
+        .build();
     results_list.set_placeholder(Some(
         &adw::StatusPage::builder()
             .icon_name("drive-harddisk-symbolic")
@@ -813,16 +846,76 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     ));
 
     let filter_entry = search_entry.clone();
+    let filter_format = format_filter.clone();
     results_list.set_filter_func(move |row: &gtk::ListBoxRow| {
         let query = filter_entry.text().to_string().to_lowercase();
-        if query.is_empty() {
-            return true;
-        }
-
-        row.tooltip_text()
-            .map(|text| text.to_string().to_lowercase().contains(&query))
-            .unwrap_or(false)
+        let selected_format = filter_format.selected();
+        let format_matches = selected_format == 0
+            || row.tooltip_text().is_some_and(|text| {
+                let expected = match selected_format {
+                    1 => "QCOW",
+                    2 => "QCOW2",
+                    3 => "RAW",
+                    4 => "VDI",
+                    5 => "VMDK",
+                    6 => "VHD",
+                    7 => "VHDX",
+                    _ => "",
+                };
+                text.contains(expected)
+            });
+        let search_matches = query.is_empty()
+            || row.tooltip_text()
+                .is_some_and(|text| text.to_lowercase().contains(&query));
+        format_matches && search_matches
     });
+
+    let sort_candidates = candidates.clone();
+    let sort_order = sort_dropdown.clone();
+    results_list.set_sort_func(Some(move |left, right| {
+        let candidates = sort_candidates.borrow();
+        let left_path = left.widget_name().to_string();
+        let right_path = right.widget_name().to_string();
+        let left_candidate = candidates
+            .iter()
+            .find(|candidate| candidate.path.to_string_lossy() == left_path);
+        let right_candidate = candidates
+            .iter()
+            .find(|candidate| candidate.path.to_string_lossy() == right_path);
+
+        match (left_candidate, right_candidate) {
+            (Some(left), Some(right)) => {
+                let ordering = match sort_order.selected() {
+                    1 => {
+                        let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
+                        let right_name = right.path.file_name().unwrap_or_default().to_string_lossy();
+                        right_name.to_lowercase().cmp(&left_name.to_lowercase())
+                    }
+                    2 => left.format.as_str().cmp(right.format.as_str()),
+                    3 => right.file_size.cmp(&left.file_size),
+                    4 => left.file_size.cmp(&right.file_size),
+                    5 => {
+                        let left_modified = fs::metadata(&left.path)
+                            .and_then(|metadata| metadata.modified())
+                            .ok();
+                        let right_modified = fs::metadata(&right.path)
+                            .and_then(|metadata| metadata.modified())
+                            .ok();
+                        right_modified.cmp(&left_modified)
+                    }
+                    _ => {
+                        let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
+                        let right_name = right.path.file_name().unwrap_or_default().to_string_lossy();
+                        left_name.to_lowercase().cmp(&right_name.to_lowercase())
+                    }
+                };
+                ordering.then_with(|| left.path.cmp(&right.path))
+            }
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+    }));
     let list_scrolled = gtk::ScrolledWindow::builder()
         .min_content_width(260)
         .vexpand(true)
@@ -849,15 +942,44 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     search_entry.connect_search_changed({
         let results_list = results_list.clone();
         let details_panel = details_panel.clone();
-        move |_| {
+        let candidates = candidates.clone();
+        let format_filter = format_filter.clone();
+        let result_count_label = result_count_label.clone();
+        move |entry| {
             results_list.invalidate_filter();
+            update_inventory_result_count(
+                &result_count_label,
+                &candidates,
+                &entry.text().to_string(),
+                format_filter.selected(),
+            );
             if results_list.selected_row().is_none() {
                 reset_details_panel(&details_panel);
             }
         }
     });
 
-    let candidates = Rc::new(RefCell::new(Vec::<ImageCandidate>::new()));
+    format_filter.connect_selected_notify({
+        let results_list = results_list.clone();
+        let search_entry = search_entry.clone();
+        let candidates = candidates.clone();
+        let format_filter = format_filter.clone();
+        let result_count_label = result_count_label.clone();
+        move |_| {
+            results_list.invalidate_filter();
+            update_inventory_result_count(
+                &result_count_label,
+                &candidates,
+                &search_entry.text().to_string(),
+                format_filter.selected(),
+            );
+        }
+    });
+
+    sort_dropdown.connect_selected_notify({
+        let results_list = results_list.clone();
+        move |_| results_list.invalidate_sort()
+    });
     let selected_candidates = candidates.clone();
     let selected_details_panel = details_panel.clone();
     let selected_estimate_manager = estimate_manager.clone();
@@ -912,7 +1034,16 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .orientation(gtk::Orientation::Vertical)
         .spacing(4)
         .build();
-    inventory_controls.append(&search_entry);
+    let inventory_toolbar = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+    search_entry.set_hexpand(true);
+    inventory_toolbar.append(&search_entry);
+    inventory_toolbar.append(&format_filter);
+    inventory_toolbar.append(&sort_dropdown);
+    inventory_toolbar.append(&result_count_label);
+    inventory_controls.append(&inventory_toolbar);
     inventory_controls.append(&status_label);
 
     content.append(&toolbar);
@@ -928,6 +1059,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         details_panel,
         candidates,
         images_count,
+        result_count_label,
     }
 }
 
@@ -946,6 +1078,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.dashboard_savings_progress.clone(),
         ui.dashboard_savings_status.clone(),
         ui.images_count.clone(),
+        ui.result_count_label.clone(),
         ui.estimate_manager.clone(),
     );
 
@@ -964,6 +1097,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             dashboard_savings_progress,
             dashboard_savings_status,
             images_count,
+            result_count_label,
             estimate_manager,
         ) = scan_ui.clone();
 
@@ -997,6 +1131,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let dashboard_savings_progress = dashboard_savings_progress.clone();
             let dashboard_savings_status = dashboard_savings_status.clone();
             let images_count = images_count.clone();
+            let result_count_label = result_count_label.clone();
             let estimate_manager = estimate_manager.clone();
 
             gtk::glib::MainContext::default().spawn_local(async move {
@@ -1017,6 +1152,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
                             dashboard_count: &dashboard_count,
                             dashboard_storage: &dashboard_storage,
                             images_count: &images_count,
+                            result_count_label: &result_count_label,
                             dashboard_savings_value: &dashboard_savings_value,
                             dashboard_reduction_value: &dashboard_reduction_value,
                             dashboard_savings_detail: &dashboard_savings_detail,
@@ -1089,6 +1225,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
         "{image_count} {}",
         if image_count == 1 { "image" } else { "images" }
     ));
+    update_inventory_result_count(view.result_count_label, view.candidates, "", 0);
 
     if no_roots {
         view.status_label.set_label(
@@ -1128,6 +1265,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
             view.results_list
                 .append(&make_image_inventory_row(candidate));
         }
+        view.results_list.invalidate_sort();
 
         let first_usable_row = view
             .candidates
@@ -1160,6 +1298,47 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
             &format!("Could not scan {}: {}", issue.path.display(), issue.message),
         );
     }
+}
+
+
+fn update_inventory_result_count(
+    label: &gtk::Label,
+    candidates: &Rc<RefCell<Vec<ImageCandidate>>>,
+    query: &str,
+    selected_format: u32,
+) {
+    let query = query.to_lowercase();
+    let candidates = candidates.borrow();
+    let visible_count = candidates
+        .iter()
+        .filter(|candidate| {
+            let format = candidate.format.as_str();
+            let format_matches = selected_format == 0
+                || match selected_format {
+                    1 => format == "QCOW",
+                    2 => format == "QCOW2",
+                    3 => format == "RAW",
+                    4 => format == "VDI",
+                    5 => format == "VMDK",
+                    6 => format == "VHD",
+                    7 => format == "VHDX",
+                    _ => true,
+                };
+            let (health, _) = health_label(image_health(candidate));
+            let searchable = format!(
+                "{} {} {}",
+                candidate.path.display(),
+                format,
+                health
+            )
+            .to_lowercase();
+            format_matches && (query.is_empty() || searchable.contains(&query))
+        })
+        .count();
+    label.set_label(&format!(
+        "Showing {visible_count} of {} images",
+        candidates.len()
+    ));
 }
 
 fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
