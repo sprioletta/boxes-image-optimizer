@@ -2026,10 +2026,16 @@ fn make_image_inventory_row(
 fn image_optimization_availability(candidate: &ImageCandidate) -> (bool, &'static str) {
     let in_use = ensure_image_not_in_use(&candidate.path, None).is_err();
     if in_use {
-        return (false, "Unavailable: this image is currently open by another process.");
+        return (
+            false,
+            "Unavailable: this image is currently open by another process.",
+        );
     }
     if image_health(candidate) == ImageHealth::Critical {
-        return (false, "Unavailable: QEMU reported corruption or consistency-check errors.");
+        return (
+            false,
+            "Unavailable: QEMU reported corruption or consistency-check errors.",
+        );
     }
     let can_estimate = current_format_compression(candidate.format, &candidate.details)
         .iter()
@@ -2043,7 +2049,10 @@ fn image_optimization_availability(candidate: &ImageCandidate) -> (bool, &'stati
         );
     }
     if image_health(candidate) == ImageHealth::Warning {
-        return (false, "Unavailable: resolve the reported image warnings before optimization.");
+        return (
+            false,
+            "Unavailable: resolve the reported image warnings before optimization.",
+        );
     }
     let has_backing = candidate
         .details
