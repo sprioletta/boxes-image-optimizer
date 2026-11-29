@@ -792,7 +792,7 @@ fn acquire_exclusive_image_lock(path: &Path) -> Result<File, String> {
 ///
 /// Device and inode identity are used instead of path strings so alternate
 /// paths and symlinks to the same file are detected.
-fn ensure_image_not_in_use(path: &Path, ignored_fd: Option<i32>) -> Result<(), String> {
+pub fn ensure_image_not_in_use(path: &Path, ignored_fd: Option<i32>) -> Result<(), String> {
     let metadata =
         fs::metadata(path).map_err(|error| format!("Could not inspect image usage: {error}"))?;
     let device = metadata.dev();
