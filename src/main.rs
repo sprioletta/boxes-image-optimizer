@@ -1405,6 +1405,67 @@ fn update_inventory_result_count(
     ));
 }
 
+fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
+    let popover = gtk::Popover::new();
+    popover.set_position(gtk::PositionType::Right);
+    popover.set_autohide(true);
+
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(10)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+
+    let title = gtk::Label::builder()
+        .label("Additional technical details")
+        .halign(gtk::Align::Start)
+        .css_classes(["heading"])
+        .build();
+    content.append(&title);
+
+    let details_text = format_image_details(&candidate.details);
+    let details_label = gtk::Label::builder()
+        .label(details_text)
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .selectable(true)
+        .max_width_chars(76)
+        .css_classes(["body"])
+        .build();
+    content.append(&details_label);
+
+    let compression_title = gtk::Label::builder()
+        .label("Compression options")
+        .halign(gtk::Align::Start)
+        .css_classes(["heading"])
+        .build();
+    content.append(&compression_title);
+
+    for method in current_format_compression(candidate.format, &candidate.details) {
+        let method_label = gtk::Label::builder()
+            .label(format!("{}: {} — {}", method.name, method.support.label(), method.explanation))
+            .halign(gtk::Align::Start)
+            .wrap(true)
+            .selectable(true)
+            .max_width_chars(76)
+            .css_classes(["body"])
+            .build();
+        content.append(&method_label);
+    }
+
+    let scrolled = gtk::ScrolledWindow::new();
+    scrolled.set_min_content_width(440);
+    scrolled.set_min_content_height(220);
+    scrolled.set_max_content_height(520);
+    scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+    scrolled.set_child(Some(&content));
+    popover.set_child(Some(&scrolled));
+    popover
+}
+
 fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     let health = image_health(candidate);
     let is_critical = health == ImageHealth::Critical;
@@ -1441,12 +1502,26 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     summary.append(&name_label);
 
     let metadata = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(5)
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
         .halign(gtk::Align::End)
         .valign(gtk::Align::Center)
         .build();
     metadata.append(&make_health_badge(candidate));
+
+    let technical_button = gtk::Button::from_icon_name("dialog-information-symbolic");
+    technical_button.add_css_class("flat");
+    technical_button.add_css_class("circular");
+    technical_button.set_tooltip_text(Some("Show additional technical details"));
+    let technical_popover = make_technical_details_popover(candidate);
+    technical_popover.set_parent(&technical_button);
+    let motion = gtk::EventControllerMotion::new();
+    motion.connect_enter({
+        let technical_popover = technical_popover.clone();
+        move |_, _, _| technical_popover.popup()
+    });
+    technical_button.add_controller(motion);
+    metadata.append(&technical_button);
 
     row_content.append(&icon);
     row_content.append(&summary);
@@ -1456,12 +1531,6 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     // Keep a stable identity on the row so selection remains correct after
     // the ListBox filter hides preceding images.
     row.set_widget_name(&candidate.path.to_string_lossy());
-    row.set_tooltip_text(Some(&format!(
-        "{} {} {}",
-        candidate.path.display(),
-        candidate.format.as_str(),
-        health_text
-    )));
     row.set_child(Some(&row_content));
 
     if is_critical {
@@ -2006,70 +2075,6 @@ fn show_image_details(
                 .build();
             technical_sections.append(&expander);
         }
-    }
-
-    if technical_sections.first_child().is_some() {
-        let technical_card = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
-            .margin_top(4)
-            .build();
-        technical_card.add_css_class("card");
-
-        let technical_content = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
-            .margin_top(12)
-            .margin_bottom(12)
-            .margin_start(12)
-            .margin_end(12)
-            .build();
-
-        let technical_header = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
-            .build();
-        let technical_title = gtk::Label::builder()
-            .label("Additional technical details")
-            .halign(gtk::Align::Start)
-            .hexpand(true)
-            .css_classes(["heading"])
-            .build();
-        let technical_button = gtk::Button::with_label("View technical details");
-        technical_button.add_css_class("flat");
-        technical_header.append(&technical_title);
-        technical_header.append(&technical_button);
-
-        let technical_description = gtk::Label::builder()
-            .label("Compression options, image configuration, backing chain, internal snapshots and allocation map.")
-            .halign(gtk::Align::Start)
-            .wrap(true)
-            .css_classes(["caption", "dim-label"])
-            .build();
-
-        let technical_revealer = gtk::Revealer::builder()
-            .transition_type(gtk::RevealerTransitionType::SlideDown)
-            .reveal_child(false)
-            .child(&technical_sections)
-            .build();
-        technical_button.connect_clicked({
-            let technical_revealer = technical_revealer.clone();
-            move |button| {
-                let reveal = !technical_revealer.reveals_child();
-                technical_revealer.set_reveal_child(reveal);
-                button.set_label(if reveal {
-                    "Hide technical details"
-                } else {
-                    "View technical details"
-                });
-            }
-        });
-
-        technical_content.append(&technical_header);
-        technical_content.append(&technical_description);
-        technical_content.append(&technical_revealer);
-        technical_card.append(&technical_content);
-        details_panel.append(&technical_card);
     }
 
     if details_panel.first_child().is_none() {
