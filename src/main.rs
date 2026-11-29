@@ -741,11 +741,11 @@ fn make_images_page(
 ) -> ImagesPage {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(20)
-        .margin_bottom(20)
-        .margin_start(20)
-        .margin_end(20)
+        .spacing(16)
+        .margin_top(24)
+        .margin_bottom(24)
+        .margin_start(24)
+        .margin_end(24)
         .build();
 
     let heading = gtk::Label::builder()
@@ -798,10 +798,17 @@ fn make_images_page(
         .margin_start(16)
         .margin_end(16)
         .build();
-    compression_status.set_halign(gtk::Align::Fill);
+    compression_monitor_content.set_orientation(gtk::Orientation::Horizontal);
+    compression_monitor_content.set_spacing(12);
+    compression_monitor_content.set_margin_top(12);
+    compression_monitor_content.set_margin_bottom(12);
+    compression_monitor_content.set_margin_start(14);
+    compression_monitor_content.set_margin_end(14);
+    compression_status.set_halign(gtk::Align::Start);
+    compression_status.set_hexpand(true);
     compression_status.set_wrap(false);
     compression_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    compression_progress.set_hexpand(true);
+    compression_progress.set_size_request(140, -1);
     compression_monitor_content.append(&monitor_title);
     compression_monitor_content.append(&compression_status);
     compression_monitor_content.append(&compression_progress);
@@ -954,7 +961,7 @@ fn make_images_page(
         }
     });
     let list_scrolled = gtk::ScrolledWindow::builder()
-        .min_content_width(260)
+        .min_content_width(280)
         .vexpand(true)
         .child(&results_list)
         .build();
@@ -972,11 +979,11 @@ fn make_images_page(
 
     let details_panel = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(10)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(16)
-        .margin_end(16)
+        .spacing(12)
+        .margin_top(16)
+        .margin_bottom(16)
+        .margin_start(20)
+        .margin_end(20)
         .build();
     let details_placeholder = adw::StatusPage::builder()
         .icon_name("document-properties-symbolic")
@@ -1077,14 +1084,14 @@ fn make_images_page(
     });
 
     let details_scrolled = gtk::ScrolledWindow::builder()
-        .min_content_width(360)
+        .min_content_width(340)
         .vexpand(true)
         .child(&details_panel)
         .build();
 
     let split_view = gtk::Paned::builder()
         .orientation(gtk::Orientation::Horizontal)
-        .position(400)
+        .position(380)
         .wide_handle(true)
         .shrink_start_child(true)
         .shrink_end_child(true)
@@ -1102,12 +1109,23 @@ fn make_images_page(
         .spacing(8)
         .build();
     search_entry.set_hexpand(true);
+    format_filter.set_size_request(128, -1);
+    sort_dropdown.set_size_request(152, -1);
     inventory_toolbar.append(&search_entry);
     inventory_toolbar.append(&format_filter);
     inventory_toolbar.append(&sort_dropdown);
-    inventory_toolbar.append(&result_count_label);
+
+    let inventory_status = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+    status_label.set_hexpand(true);
+    result_count_label.set_halign(gtk::Align::End);
+    inventory_status.append(&status_label);
+    inventory_status.append(&result_count_label);
+
     inventory_controls.append(&inventory_toolbar);
-    inventory_controls.append(&status_label);
+    inventory_controls.append(&inventory_status);
 
     content.append(&toolbar);
     content.append(&compression_monitor);
@@ -1775,13 +1793,8 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Button {
 fn install_app_typography_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
-        "label.title-1 { font-size: 26px; font-weight: 700; }\
-         label.title-2 { font-size: 21px; font-weight: 600; }\
-         label.heading { font-size: 17px; font-weight: 600; }\
-         label.body { font-size: 16px; font-weight: 400; }\
-         label.caption { font-size: 14px; }\
-         button.compact-tag.pill { font-size: 0.88em; padding: 0.12em 0.48em; min-height: 0; min-width: 0; }\
-         button.compact-tag label { font-size: 0.88em; padding: 0; margin: 0; }",
+        "button.compact-tag.pill { padding: 0.12em 0.48em; min-height: 0; min-width: 0; }\\
+         button.compact-tag label { padding: 0; margin: 0; }",
     );
 
     if let Some(display) = gtk::gdk::Display::default() {
@@ -1834,7 +1847,7 @@ fn make_detail_metric(title: &str, value: &str, explanation: &str) -> gtk::Widge
         .label(value)
         .halign(gtk::Align::Start)
         .ellipsize(gtk::pango::EllipsizeMode::End)
-        .css_classes(["body", "numeric"])
+        .css_classes(["title-3", "numeric"])
         .build();
     let explanation_label = gtk::Label::builder()
         .label(explanation)
