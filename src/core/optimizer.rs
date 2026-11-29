@@ -182,8 +182,13 @@ pub fn compress_image_in_place(
         }
     }
 
-    let current_metadata = fs::symlink_metadata(path)
-        .map_err(|error| format!("Could not recheck source image before replacement: {error}"))?;
+    let current_metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(format!("Could not recheck source image before replacement: {error}"));
+        }
+    };
     if !current_metadata.file_type().is_file()
         || current_metadata.len() != original_bytes
         || (original_modified.is_some() && current_metadata.modified().ok() != original_modified)
@@ -192,30 +197,53 @@ pub fn compress_image_in_place(
         return Err("The source image changed during compression. The original was not replaced.".to_owned());
     }
 
-    fs::set_permissions(&temp_output, source_metadata.permissions())
-        .map_err(|error| format!("Could not preserve source file permissions: {error}"))?;
-    let compressed_bytes = fs::metadata(&temp_output)
-        .map_err(|error| format!("Could not inspect converted image size: {error}"))?
-        .len();
+    if let Err(error) = fs::set_permissions(&temp_output, source_metadata.permissions()) {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err(format!("Could not preserve source file permissions: {error}"));
+    }
+    let compressed_bytes = match fs::metadata(&temp_output) {
+        Ok(metadata) => metadata.len(),
+        Err(error) => {
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(format!("Could not inspect converted image size: {error}"));
+        }
+    };
 
     let backup_path = if keep_backup {
-        Some(next_backup_path(path)?)
+        match create_backup_link(path) {
+            Ok(path) => Some(path),
+            Err(error) => {
+                let _ = fs::remove_dir_all(&temp_dir);
+                return Err(error);
+            }
+        }
     } else {
         None
     };
-    let preserved_original = backup_path.as_deref().unwrap_or(&rollback_path);
-    if let Err(error) = fs::rename(path, preserved_original) {
+
+    // Keep a rollback name until the new image has been installed. A backup
+    // hard link is created first so an existing .bak file is never overwritten.
+    if let Err(error) = fs::rename(path, &rollback_path) {
+        if let Some(backup) = &backup_path {
+            let _ = fs::remove_file(backup);
+        }
         let _ = fs::remove_dir_all(&temp_dir);
-        return Err(format!("Could not preserve the original image before replacement: {error}"));
+        return Err(format!("Could not stage the original image for replacement: {error}"));
     }
     if let Err(error) = fs::rename(&temp_output, path) {
-        let rollback = fs::rename(preserved_original, path);
+        let rollback = fs::rename(&rollback_path, path);
+        if rollback.is_ok() {
+            if let Some(backup) = &backup_path {
+                let _ = fs::remove_file(backup);
+            }
+        }
         let _ = fs::remove_dir_all(&temp_dir);
         return Err(match rollback {
             Ok(()) => format!("Could not install compressed image; original restored: {error}"),
             Err(rollback_error) => format!(
-                "Could not install compressed image ({error}) and automatic restoration failed ({rollback_error}). The original remains at {}.",
-                preserved_original.display()
+                "Could not install compressed image ({error}) and automatic restoration failed ({rollback_error}). The original remains at {}{}.",
+                rollback_path.display(),
+                backup_path.as_ref().map(|path| format!(" and {}", path.display())).unwrap_or_default()
             ),
         });
     }
@@ -323,6 +351,22 @@ fn create_temp_directory(parent: &Path) -> Result<PathBuf, String> {
         }
     }
     Err("Could not reserve a unique temporary directory beside the image.".to_owned())
+}
+
+fn create_backup_link(path: &Path) -> Result<PathBuf, String> {
+    for _ in 0..10_001 {
+        let candidate = next_backup_path(path)?;
+        match fs::hard_link(path, &candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "Could not create the original .bak copy without overwriting an existing file: {error}"
+                ));
+            }
+        }
+    }
+    Err("Could not reserve an unused incremented .bak filename.".to_owned())
 }
 
 fn next_backup_path(path: &Path) -> Result<PathBuf, String> {
