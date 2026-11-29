@@ -19,3 +19,14 @@ strip = true
 
 [profile.dev]
 debug = true
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/boxes-image-optimizer", dest = "/usr/bin/boxes-image-optimizer", mode = "755" },
+    { source = "data/desktop/io.github.sprioletta.BoxesImageOptimizer.desktop", dest = "/usr/share/applications/io.github.sprioletta.BoxesImageOptimizer.desktop", mode = "644" },
+    { source = "data/icons/io.github.sprioletta.BoxesImageOptimizer.svg", dest = "/usr/share/icons/hicolor/scalable/apps/io.github.sprioletta.BoxesImageOptimizer.svg", mode = "644" },
+    { source = "data/metainfo/io.github.sprioletta.BoxesImageOptimizer.metainfo.xml", dest = "/usr/share/metainfo/io.github.sprioletta.BoxesImageOptimizer.metainfo.xml", mode = "644" },
+    { source = "packaging/create-desktop-shortcut.sh", dest = "/usr/bin/boxes-image-optimizer-create-desktop-shortcut", mode = "755" },
+]
+requires = ["qemu-img", "gzip"]
+recommends = ["zstd"]
