@@ -830,7 +830,7 @@ mod tests {
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
     use std::ffi::OsString;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::os::unix::process::ExitStatusExt;
     use std::path::PathBuf;
     use std::process::Output;
