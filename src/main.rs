@@ -6,10 +6,10 @@ use std::rc::Rc;
 use boxes_image_optimizer::core::compression::{
     current_format_compression, estimate_current_format_compression,
 };
-use boxes_image_optimizer::core::optimizer::compress_image_in_place;
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
+use boxes_image_optimizer::core::optimizer::compress_image_in_place;
 
 fn main() {
     let application = adw::Application::builder()
@@ -1316,11 +1316,28 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         }
     });
 
-    let has_backing = candidate.details.backing_file.as_ref().is_some_and(|value| !value.is_empty())
-        || candidate.details.backing_chain.as_ref().is_some_and(|chain| chain.len() > 1);
-    let has_snapshots = candidate.details.snapshots.as_ref().is_some_and(|snapshots| !snapshots.is_empty());
-    let qcow2_check_passed = candidate.format != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
-        || candidate.details.consistency_check.as_ref().is_some_and(|check| check.exit_code == 0);
+    let has_backing = candidate
+        .details
+        .backing_file
+        .as_ref()
+        .is_some_and(|value| !value.is_empty())
+        || candidate
+            .details
+            .backing_chain
+            .as_ref()
+            .is_some_and(|chain| chain.len() > 1);
+    let has_snapshots = candidate
+        .details
+        .snapshots
+        .as_ref()
+        .is_some_and(|snapshots| !snapshots.is_empty());
+    let qcow2_check_passed = candidate.format
+        != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
+        || candidate
+            .details
+            .consistency_check
+            .as_ref()
+            .is_some_and(|check| check.exit_code == 0);
     let can_compress = can_estimate
         && image_health(candidate) != ImageHealth::Warning
         && !has_backing
