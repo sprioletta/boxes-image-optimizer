@@ -139,7 +139,7 @@ pub fn compress_image_in_place(
     let output_format = output_info
         .get("format")
         .and_then(serde_json::Value::as_str);
-    if format == ImageFormat::Qcow2 && info.get("bitmaps") != output_info.get("bitmaps") {
+    if format == ImageFormat::Qcow2 && qcow2_bitmaps(&info) != qcow2_bitmaps(&output_info) {
         let _ = fs::remove_dir_all(&temp_dir);
         return Err("Persistent QCOW2 bitmap metadata was not preserved by conversion. The original was not changed.".to_owned());
     }
@@ -372,6 +372,15 @@ fn run_conversion(
         ));
     }
     Ok(())
+}
+
+fn qcow2_bitmaps(info: &serde_json::Value) -> Vec<serde_json::Value> {
+    info.get("format-specific")
+        .and_then(|value| value.get("data"))
+        .and_then(|value| value.get("bitmaps"))
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn read_image_info(path: &Path) -> Result<serde_json::Value, String> {
