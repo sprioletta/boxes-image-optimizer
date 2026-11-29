@@ -930,7 +930,6 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         .spacing(8)
         .margin_bottom(4)
         .build();
-    summary.append(&make_health_badge(candidate));
     let summary_label = gtk::Label::builder()
         .label(summary_text)
         .halign(gtk::Align::Start)
@@ -1071,29 +1070,10 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
                 .split_once(':')
                 .map(|(title, value)| (title.trim(), value.trim()))
                 .unwrap_or(("Details", line.as_str()));
-            let badge_style = match row_title {
-                "zlib (deflate)" | "zstd" | "Deflate (streamOptimized)" | "Native compression" => {
-                    match subtitle {
-                        "Supported" => Some("success"),
-                        "Conditional" => Some("warning"),
-                        "Not supported" => Some("dim-label"),
-                        _ => None,
-                    }
-                }
-                "Compatibility" => Some("accent"),
-                "Compression" => Some("success"),
-                "Refcount bits" => Some("dim-label"),
-                "Lazy refcounts" | "Extended L2" if subtitle == "enabled" => Some("success"),
-                "Lazy refcounts" | "Extended L2" => Some("dim-label"),
-                _ => None,
-            };
             let row = adw::ActionRow::builder()
                 .title(row_title)
-                .subtitle(if badge_style.is_some() { "" } else { subtitle })
+                .subtitle(subtitle)
                 .build();
-            if let Some(style) = badge_style {
-                row.add_suffix(&make_tag_badge(subtitle, style));
-            }
             if row_title.contains("CORRUPTED")
                 || subtitle.contains("CORRUPTED")
                 || subtitle.contains("corrupt")
