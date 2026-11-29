@@ -998,6 +998,53 @@ fn acquire_exclusive_image_lock(path: &Path) -> Result<File, String> {
     Ok(file)
 }
 
+/// Permanently remove a discovered image after validating its location and exclusive access.
+///
+/// Only regular, single-link files below one of the supplied discovery roots are
+/// eligible. The QEMU-compatible lock remains held until the directory entry is
+/// removed and the parent directory has been synchronized.
+pub fn delete_image_file(path: &Path, allowed_roots: &[PathBuf]) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not inspect the selected image: {error}"))?;
+    if !metadata.file_type().is_file() {
+        return Err("Deletion is allowed only for regular image files; symbolic links and special files are refused.".to_owned());
+    }
+    ensure_single_link(&metadata)?;
+
+    let parent = path.parent().ok_or_else(|| "The image has no parent directory.".to_owned())?;
+    let canonical_parent = fs::canonicalize(parent)
+        .map_err(|error| format!("Could not resolve the image directory: {error}"))?;
+    let allowed = allowed_roots.iter().any(|root| {
+        fs::canonicalize(root)
+            .ok()
+            .is_some_and(|canonical_root| canonical_parent.starts_with(canonical_root))
+    });
+    if !allowed {
+        return Err("Deletion is restricted to image files inside the configured GNOME Boxes image folders.".to_owned());
+    }
+
+    ensure_image_not_in_use(path, None)?;
+    let lock = acquire_exclusive_image_lock(path)?;
+    ensure_image_not_in_use(path, Some(lock.as_raw_fd()))?;
+
+    let current = fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not revalidate the image before deletion: {error}"))?;
+    if !current.file_type().is_file()
+        || current.dev() != metadata.dev()
+        || current.ino() != metadata.ino()
+        || current.len() != metadata.len()
+        || current.nlink() != 1
+    {
+        return Err("The image changed after confirmation. Deletion was cancelled.".to_owned());
+    }
+
+    fs::remove_file(path)
+        .map_err(|error| format!("Could not delete the image file: {error}"))?;
+    sync_directory(&canonical_parent)
+        .map_err(|error| format!("The image was deleted, but its directory could not be synchronized: {error}"))?;
+    Ok(())
+}
+
 /// Refuse to optimize an image while any visible process has it open.
 ///
 /// Device and inode identity are used instead of path strings so alternate
