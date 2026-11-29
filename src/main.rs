@@ -536,7 +536,7 @@ fn make_images_page() -> ImagesPage {
         &adw::StatusPage::builder()
             .icon_name("drive-harddisk-symbolic")
             .title("No images found")
-.description("The standard GNOME Boxes folders are checked automatically at startup.")
+            .description("The standard GNOME Boxes folders are checked automatically at startup.")
             .build(),
     ));
 
