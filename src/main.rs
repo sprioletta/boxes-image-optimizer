@@ -307,7 +307,7 @@ fn build_ui(application: &adw::Application) {
         row.set_child(Some(&row_box));
         nav_list.append(&row);
 
-     }
+    }
 
     nav_list.connect_row_selected({
         let stack = stack.clone();
@@ -530,7 +530,7 @@ fn start_dashboard_estimator(
     progress.set_text(Some(&format!("0 / {total} images")));
     savings_value.set_label("Estimating…");
     savings_detail
-        .set_label("Estimated savings are based on sampled data, not a guaranteed result.");
+        .set_label("Savings are estimated from sampled guest data; actual optimization results may differ.");
     status.set_label(
         "Estimates are shared with the selected-image view; calculations run one at a time.",
     );
@@ -554,16 +554,15 @@ fn start_dashboard_estimator(
             progress.set_fraction(done as f64 / total as f64);
             progress.set_text(Some(&format!("{done} / {total} images")));
             status.set_label(&format!(
-                "Estimated {successful}; unavailable {}; remaining {}.",
-                done - successful,
-                total - done
+                "Completed {done} of {total} estimates · {successful} available · {} unavailable.",
+                done - successful
             ));
 
             if done == total {
                 if successful == 0 {
                     savings_value.set_label("—");
                     savings_detail.set_label("No usable estimates were returned.");
-                    status.set_label(&format!("Estimation finished: no successful result across {total} eligible images."));
+                    status.set_label(&format!("No usable estimate was available for any of the {total} eligible images."));
                 } else {
                     let saved = original.saturating_sub(final_size);
                     let percent = if original == 0 { 0.0 } else { saved as f64 * 100.0 / original as f64 };
@@ -572,7 +571,7 @@ fn start_dashboard_estimator(
                         "{percent:.1}% estimated reduction · {successful} images analyzed"
                     ));
                     status.set_label(&format!(
-                        "Combined estimate complete. {} image(s) unavailable; actual results may differ.",
+                        "Dashboard estimate complete. {} of {total} images could not be estimated; actual optimization results may differ.",
                         total - successful
                     ));
                 }
@@ -833,7 +832,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         let click_button = images_button.clone();
         click_button.connect_clicked(move |_| {
             images_button.set_sensitive(false);
-            status_label.set_label("Inspecting GNOME Boxes image folders and running QEMU diagnostics…" );
+            status_label.set_label("Inspecting GNOME Boxes image folders and running QEMU diagnostics…");
 
             while let Some(child) = results_list.first_child() {
                 results_list.remove(&child);
@@ -946,8 +945,10 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
 
     view.dashboard_count.set_label(&image_count.to_string());
     view.dashboard_storage.set_label(&format_size(total_bytes));
-    view.images_count
-        .set_label(&format!("{image_count} images"));
+    view.images_count.set_label(&format!(
+        "{image_count} {}",
+        if image_count == 1 { "image" } else { "images" }
+    ));
 
     if no_roots {
         view.status_label.set_label(
@@ -1485,7 +1486,7 @@ fn show_image_details(
 
     if details_panel.first_child().is_none() {
         let empty_label = gtk::Label::builder()
-            .label("No additional information was reported for this image.")
+            .label("QEMU did not report additional diagnostic or configuration information for this image.")
             .halign(gtk::Align::Start)
             .wrap(true)
             .css_classes(["dim-label"])
@@ -1591,7 +1592,7 @@ fn make_compression_estimator(
         && qcow2_check_passed;
 
     let operation_title = gtk::Label::builder()
-        .label("Optimize image")
+        .label("Image optimization")
         .halign(gtk::Align::Start)
         .css_classes(["heading"])
         .margin_top(8)
@@ -1686,7 +1687,7 @@ fn make_compression_estimator(
             while let Some(child) = results.first_child() {
                 results.remove(&child);
             }
-            status.set_label("Creating an optimized temporary image and verifying its format, capacity and contents…" );
+            status.set_label("Creating an optimized temporary image and verifying its format, capacity and contents…");
 
             let pulse_progress = progress.clone();
             let pulse_source = gtk::glib::timeout_add_local(
