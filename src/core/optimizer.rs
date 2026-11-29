@@ -805,8 +805,7 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 mod tests {
     use super::{
         acquire_exclusive_image_lock, create_backup_copy, create_temp_directory,
-        ensure_image_not_in_use, next_backup_path,
-        qemu_format_name,
+        ensure_image_not_in_use, next_backup_path, qemu_format_name,
     };
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
     use std::ffi::OsString;
@@ -849,7 +848,6 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-
     #[test]
     fn exclusive_image_lock_blocks_a_second_qemu_style_lock() {
         let root = test_directory("exclusive-image-lock");
@@ -878,7 +876,7 @@ mod tests {
         assert!(error.contains("not modified"));
 
         drop(open_handle);
-        ensure_image_not_in_use(&image, None).expect"image is no longer open");
+        ensure_image_not_in_use(&image, None).expect("image is no longer open");
         let _ = fs::remove_dir_all(root);
     }
 
