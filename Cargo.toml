@@ -8,6 +8,7 @@ license = "MIT"
 repository = "https://github.com/sprioletta/boxes-image-optimizer"
 
 [dependencies]
+libc = "0.2"
 serde_json = "1"
 gtk = { package = "gtk4", version = "0.10" }
 adw = { package = "libadwaita", version = "0.8", features = ["v1_5"] }
