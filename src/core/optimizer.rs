@@ -331,8 +331,7 @@ fn run_conversion(
     details: &ImageDetails,
 ) -> Result<(), String> {
     let mut command = Command::new("qemu-img");
-    command
-        .arg("convert");
+    command.arg("convert");
     if format == ImageFormat::Qcow2 {
         command.arg("--bitmaps");
     }
