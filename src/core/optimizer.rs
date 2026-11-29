@@ -624,11 +624,16 @@ mod tests {
             fs::read(&first_backup).expect("read existing backup"),
             b"keep this backup"
         );
-        assert_eq!(fs::read(&backup).expect("read new backup"), b"original image");
-        assert!(fs::symlink_metadata(&symlink_backup)
-            .expect("inspect symlink")
-            .file_type()
-            .is_symlink());
+        assert_eq!(
+            fs::read(&backup).expect("read new backup"),
+            b"original image"
+        );
+        assert!(
+            fs::symlink_metadata(&symlink_backup)
+                .expect("inspect symlink")
+                .file_type()
+                .is_symlink()
+        );
 
         let _ = fs::remove_dir_all(root);
     }
