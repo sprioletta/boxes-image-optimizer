@@ -724,7 +724,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .css_classes(["title-1"])
         .build();
     let description = gtk::Label::builder()
-        .label("Review image health, virtual capacity, storage allocation and compression options. Refreshing the inventory is read-only; shut down the virtual machine before starting compression.")
+        .label("Inspect and optimize virtual disk images.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -932,9 +932,9 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     content.append(&heading);
     content.append(&description);
     content.append(&toolbar);
-    content.append(&compression_monitor);
     content.append(&search_entry);
     content.append(&status_label);
+    content.append(&compression_monitor);
     content.append(&split_view);
 
     ImagesPage {
