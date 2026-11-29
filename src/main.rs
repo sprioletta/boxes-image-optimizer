@@ -750,19 +750,56 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .visible(false)
         .build();
     let compression_status = gtk::Label::builder()
-        .label("No image optimization is currently running.")
+        .label("No optimization running")
         .halign(gtk::Align::Start)
         .wrap(true)
-        .css_classes(["dim-label"])
+        .selectable(true)
+        .css_classes(["body"])
         .build();
     let compression_busy = Rc::new(Cell::new(false));
+
+    let monitor_icon = gtk::Image::from_icon_name("document-save-symbolic");
+    monitor_icon.set_pixel_size(32);
+    monitor_icon.set_valign(gtk::Align::Start);
+
+    let monitor_title = gtk::Label::builder()
+        .label("Optimization activity")
+        .halign(gtk::Align::Start)
+        .css_classes(["title-3"])
+        .build();
+    let monitor_description = gtk::Label::builder()
+        .label("Background progress and result for the current disk optimization.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
+    let monitor_heading = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
+        .hexpand(true)
+        .build();
+    monitor_heading.append(&monitor_title);
+    monitor_heading.append(&monitor_description);
+
+    let monitor_header = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .build();
+    monitor_header.append(&monitor_icon);
+    monitor_header.append(&monitor_heading);
+
     let compression_monitor = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(8)
-        .margin_bottom(8)
+        .spacing(12)
+        .margin_top(8)
+        .margin_bottom(12)
+        .margin_start(16)
+        .margin_end(16)
         .build();
     compression_monitor.add_css_class("card");
+    compression_monitor.append(&monitor_header);
     compression_monitor.append(&compression_status);
+    compression_progress.set_margin_top(4);
     compression_monitor.append(&compression_progress);
 
     let search_entry = gtk::SearchEntry::builder()
