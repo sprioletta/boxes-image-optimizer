@@ -8,11 +8,12 @@ use super::compression::{
     SupportLevel, current_format_compression, estimate_current_format_compression,
 };
 use super::discovery::{ImageDetails, ImageFormat};
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -44,6 +45,24 @@ pub fn compress_image_in_place(
     details: &ImageDetails,
     keep_backup: bool,
 ) -> Result<CompressionRunResult, String> {
+    compress_image_in_place_with_executor(
+        path,
+        format,
+        details,
+        keep_backup,
+        &|args| Command::new("qemu-img").args(args).output(),
+    )
+}
+
+type QemuExecutor = dyn Fn(&[OsString]) -> io::Result<Output>;
+
+fn compress_image_in_place_with_executor(
+    path: &Path,
+    format: ImageFormat,
+    details: &ImageDetails,
+    keep_backup: bool,
+    execute: &QemuExecutor,
+) -> Result<CompressionRunResult, String> {
     let methods = current_format_compression(format, details);
     if !methods
         .iter()
@@ -62,7 +81,7 @@ pub fn compress_image_in_place(
     let original_bytes = source_metadata.len();
     let original_modified = source_metadata.modified().ok();
 
-    let info = read_image_info(path)?;
+    let info = read_image_info(path, execute)?;
     let info_format = info
         .get("format")
         .and_then(serde_json::Value::as_str)
@@ -88,11 +107,7 @@ pub fn compress_image_in_place(
     }
 
     if format == ImageFormat::Qcow2 {
-        let check = Command::new("qemu-img")
-            .arg("check")
-            .arg("--output=json")
-            .arg(path)
-            .output()
+        let check = execute(&["check".into(), "--output=json".into(), path.as_os_str().to_owned()])
             .map_err(|error| format!("Could not start qemu-img check: {error}"))?;
         if !check.status.success() {
             return Err(format!(
@@ -115,12 +130,12 @@ pub fn compress_image_in_place(
     let temp_output = temp_dir.join("compressed-image");
     let rollback_path = temp_dir.join("original-image");
 
-    if let Err(error) = run_conversion(path, &temp_output, format, details) {
+    if let Err(error) = run_conversion(path, &temp_output, format, details, execute) {
         let _ = fs::remove_dir_all(&temp_dir);
         return Err(error);
     }
 
-    let output_info = match read_image_info(&temp_output) {
+    let output_info = match read_image_info(&temp_output, execute) {
         Ok(info) => info,
         Err(error) => {
             let _ = fs::remove_dir_all(&temp_dir);
@@ -162,16 +177,16 @@ pub fn compress_image_in_place(
         return Err("The converted image format, compression configuration, or virtual capacity does not match the requested output. The original was not changed.".to_owned());
     }
 
-    let compare = Command::new("qemu-img")
-        .arg("compare")
-        .arg("-f")
-        .arg(qemu_format_name(format))
-        .arg("-F")
-        .arg(qemu_format_name(format))
-        .arg(path)
-        .arg(&temp_output)
-        .output()
-        .map_err(|error| format!("Could not start qemu-img compare: {error}"));
+    let compare = execute(&[
+        "compare".into(),
+        "-f".into(),
+        qemu_format_name(format).into(),
+        "-F".into(),
+        qemu_format_name(format).into(),
+        path.as_os_str().to_owned(),
+        temp_output.as_os_str().to_owned(),
+    ])
+    .map_err(|error| format!("Could not start qemu-img compare: {error}"));
     let compare = match compare {
         Ok(output) => output,
         Err(error) => {
@@ -188,12 +203,12 @@ pub fn compress_image_in_place(
     }
 
     if format == ImageFormat::Qcow2 {
-        let check = Command::new("qemu-img")
-            .arg("check")
-            .arg("--output=json")
-            .arg(&temp_output)
-            .output()
-            .map_err(|error| format!("Could not validate converted QCOW2 image: {error}"));
+        let check = execute(&[
+            "check".into(),
+            "--output=json".into(),
+            temp_output.as_os_str().to_owned(),
+        ])
+        .map_err(|error| format!("Could not validate converted QCOW2 image: {error}"));
         let check = match check {
             Ok(output) => output,
             Err(error) => {
@@ -338,19 +353,13 @@ fn run_conversion(
     target: &Path,
     format: ImageFormat,
     details: &ImageDetails,
+    execute: &QemuExecutor,
 ) -> Result<(), String> {
-    let mut command = Command::new("qemu-img");
-    command.arg("convert");
+    let mut args: Vec<OsString> = vec!["convert".into()];
     if format == ImageFormat::Qcow2 {
-        command.arg("--bitmaps");
+        args.push("--bitmaps".into());
     }
-    command
-        .arg("-p")
-        .arg("-c")
-        .arg("-f")
-        .arg(qemu_format_name(format))
-        .arg("-O")
-        .arg(qemu_format_name(format));
+    args.extend(["-p".into(), "-c".into(), "-f".into(), qemu_format_name(format).into(), "-O".into(), qemu_format_name(format).into()]);
 
     match format {
         ImageFormat::Qcow2 => {
@@ -359,20 +368,19 @@ fn run_conversion(
                 .as_ref()
                 .and_then(|qcow2| qcow2.compatibility.as_deref())
                 .unwrap_or("1.1");
-            command
-                .arg("-o")
-                .arg(format!("compat={compatibility},compression_type=zlib"));
+            args.push("-o".into());
+            args.push(format!("compat={compatibility},compression_type=zlib").into());
         }
         ImageFormat::Vmdk => {
-            command.arg("-o").arg("subformat=streamOptimized");
+            args.push("-o".into());
+            args.push("subformat=streamOptimized".into());
         }
         _ => {}
     }
 
-    let output = command
-        .arg(source)
-        .arg(target)
-        .output()
+    args.push(source.as_os_str().to_owned());
+    args.push(target.as_os_str().to_owned());
+    let output = execute(&args)
         .map_err(|error| format!("Could not start qemu-img convert: {error}"))?;
     if !output.status.success() {
         return Err(format!(
@@ -392,13 +400,13 @@ fn qcow2_bitmaps(info: &serde_json::Value) -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
-fn read_image_info(path: &Path) -> Result<serde_json::Value, String> {
-    let output = Command::new("qemu-img")
-        .arg("info")
-        .arg("--output=json")
-        .arg(path)
-        .output()
-        .map_err(|error| format!("Could not start qemu-img info: {error}"))?;
+fn read_image_info(path: &Path, execute: &QemuExecutor) -> Result<serde_json::Value, String> {
+    let output = execute(&[
+        "info".into(),
+        "--output=json".into(),
+        path.as_os_str().to_owned(),
+    ])
+    .map_err(|error| format!("Could not start qemu-img info: {error}"))?;
     if !output.status.success() {
         return Err(format!(
             "qemu-img info failed: {}",
