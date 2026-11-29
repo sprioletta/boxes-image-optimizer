@@ -962,9 +962,7 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         }
     }
     if let Some(size) = candidate.details.allocated_size {
-        if size != candidate.file_size {
-            metrics.append(&make_detail_metric("Allocated on disk", &format_size(size)));
-        }
+        metrics.append(&make_detail_metric("Allocated on disk", &format_size(size)));
     }
     if metrics.first_child().is_some() {
         details_panel.append(&metrics);
