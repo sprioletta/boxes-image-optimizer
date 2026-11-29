@@ -531,9 +531,24 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_backup_path, qemu_format_name};
+    use super::{create_backup_copy, create_temp_directory, next_backup_path, qemu_format_name};
     use crate::core::discovery::ImageFormat;
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    fn test_directory(label: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "boxes-image-optimizer-{label}-{}-{}",
+            std::process::id(),
+            TEST_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&root).expect("create test directory");
+        root
+    }
 
     #[test]
     fn increments_backup_names_without_overwriting_existing_files() {
@@ -584,6 +599,46 @@ mod tests {
             fs::read(&backup).expect("read unchanged backup"),
             b"original image bytes"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn backup_creation_never_overwrites_existing_backup_or_symlink() {
+        let root = test_directory("backup-collision-test");
+        let image = root.join("disk.qcow2");
+        fs::write(&image, b"original image").expect("create source image");
+
+        let first_backup = root.join("disk.qcow2.bak");
+        fs::write(&first_backup, b"keep this backup").expect("create existing backup");
+        let symlink_backup = root.join("disk.qcow2.bak.1");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&first_backup, &symlink_backup)
+            .expect("create backup-name symlink");
+
+        let metadata = fs::metadata(&image).expect("source metadata");
+        let backup = create_backup_copy(&image, metadata.len(), metadata.permissions())
+            .expect("create next backup");
+
+        assert_eq!(backup, root.join("disk.qcow2.bak.2"));
+        assert_eq!(fs::read(&first_backup).expect("read existing backup"), b"keep this backup");
+        assert_eq!(fs::read(&backup).expect("read new backup"), b"original image");
+        assert!(fs::symlink_metadata(&symlink_backup)
+            .expect("inspect symlink")
+            .file_type()
+            .is_symlink());
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn temporary_directory_is_private_and_created_beside_image() {
+        let root = test_directory("temporary-directory-test");
+        let temp_dir = create_temp_directory(&root).expect("create private temporary directory");
+        let metadata = fs::metadata(&temp_dir).expect("temporary directory metadata");
+
+        assert_eq!(temp_dir.parent(), Some(root.as_path()));
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o700);
+
         let _ = fs::remove_dir_all(root);
     }
 
