@@ -661,12 +661,14 @@ mod tests {
     #[test]
     fn estimates_final_file_size_and_overall_compression_rate() {
         let estimate = super::build_algorithm_estimate("test", 100, 40, 1_000, 2_000, 2_000);
-        assert_eq!(estimate.estimated_final_file_bytes, 400);
-        assert_eq!(estimate.estimated_savings_percent, 80.0);
+        // The sampled 60% payload reduction applies to 1,000 logical data
+        // bytes, reducing the 2,000-byte QEMU baseline by 600 bytes.
+        assert_eq!(estimate.estimated_final_file_bytes, 1_400);
+        assert_eq!(estimate.estimated_savings_percent, 30.0);
 
         let incompressible = super::build_algorithm_estimate("test", 100, 120, 1_000, 2_000, 2_000);
-        assert_eq!(incompressible.estimated_final_file_bytes, 1_000);
-        assert_eq!(incompressible.estimated_savings_percent, 50.0);
+        assert_eq!(incompressible.estimated_final_file_bytes, 2_000);
+        assert_eq!(incompressible.estimated_savings_percent, 0.0);
 
         let smaller_than_original =
             super::build_algorithm_estimate("test", 100, 0, 5_000, 2_000, 2_000);
