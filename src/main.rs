@@ -250,6 +250,50 @@ fn build_ui(application: &adw::Application) {
         "Discover, inspect and optimize virtual disk images",
     )));
 
+    let app_menu = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .tooltip_text("Application menu")
+        .build();
+    let menu_content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .margin_top(6)
+        .margin_bottom(6)
+        .margin_start(6)
+        .margin_end(6)
+        .build();
+    let about_button = gtk::Button::with_label("About Boxes Image Optimizer");
+    about_button.set_halign(gtk::Align::Fill);
+    let quit_button = gtk::Button::with_label("Quit");
+    quit_button.set_halign(gtk::Align::Fill);
+    menu_content.append(&about_button);
+    menu_content.append(&quit_button);
+    let menu_popover = gtk::Popover::new();
+    menu_popover.set_child(Some(&menu_content));
+    app_menu.set_popover(Some(&menu_popover));
+    header.pack_end(&app_menu);
+
+    about_button.connect_clicked({
+        let window = window.clone();
+        move |_| {
+            let about = adw::AboutWindow::builder()
+                .transient_for(&window)
+                .application_name("Boxes Image Optimizer")
+                .developer_name("Boxes Image Optimizer contributors")
+                .version(env!("CARGO_PKG_VERSION"))
+                .website("https://github.com/sprioletta/boxes-image-optimizer")
+                .issue_url("https://github.com/sprioletta/boxes-image-optimizer/issues")
+                .comments("Inspect and safely optimize virtual disk images used by GNOME Boxes and QEMU.")
+                .license_type(gtk::License::Mit)
+                .build();
+            about.present();
+        }
+    });
+    quit_button.connect_clicked({
+        let application = application.clone();
+        move |_| application.quit()
+    });
+
     let nav_list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::Single)
         .css_classes(["navigation-sidebar"])
