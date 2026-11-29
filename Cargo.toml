@@ -32,7 +32,7 @@ assets = [
 ]
 vendor = "Stéphane Prioletta"
 release = "1"
-requires = ["qemu-img", "qemu-io", "gzip"]
+requires = ["qemu-img", "gzip"]
 recommends = ["zstd"]
 post_install_script = """
 if command -v update-desktop-database >/dev/null 2>&1; then
