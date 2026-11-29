@@ -115,6 +115,7 @@ pub struct AlgorithmEstimate {
 /// Read-only estimate of final file size and overall compression rate.
 #[derive(Debug, Clone)]
 pub struct CompressionEstimate {
+    pub original_file_bytes: u64,
     pub data_bytes: u64,
     pub sample_count: usize,
     pub sample_size: u64,
@@ -228,6 +229,7 @@ pub fn estimate_current_format_compression(
     });
 
     Ok(CompressionEstimate {
+        original_file_bytes,
         data_bytes,
         sample_count: offsets.len(),
         sample_size: COMPRESSION_SAMPLE_SIZE,
@@ -476,6 +478,19 @@ mod tests {
             current_format_compression(ImageFormat::Vmdk, &ImageDetails::default())[0].support,
             SupportLevel::Conditional
         );
+    }
+
+    #[test]
+    fn excludes_already_compressed_extents_from_additional_savings() {
+        let map = serde_json::json!([
+            {"start": 0, "length": 262144, "data": true},
+            {"start": 262144, "length": 262144, "data": true, "compressed": true},
+            {"start": 524288, "length": 262144, "data": true, "zero": true}
+        ]);
+        let extents = super::parse_compression_data_extents(&map);
+        assert_eq!(extents.len(), 1);
+        assert_eq!(extents[0].start, 0);
+        assert_eq!(extents[0].length, 262144);
     }
 
     #[test]
