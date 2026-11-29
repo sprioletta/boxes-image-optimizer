@@ -390,17 +390,6 @@ fn make_images_page() -> ImagesPage {
             .map(|text| text.to_string().to_lowercase().contains(&query))
             .unwrap_or(false)
     });
-    search_entry.connect_search_changed({
-        let results_list = results_list.clone();
-        let details_panel = details_panel.clone();
-        move |_| {
-            results_list.invalidate_filter();
-            if results_list.selected_row().is_none() {
-                reset_details_panel(&details_panel);
-            }
-        }
-    });
-
     let list_scrolled = gtk::ScrolledWindow::builder()
         .min_content_width(300)
         .vexpand(true)
@@ -423,6 +412,17 @@ fn make_images_page() -> ImagesPage {
         )
         .build();
     details_panel.append(&details_placeholder);
+
+    search_entry.connect_search_changed({
+        let results_list = results_list.clone();
+        let details_panel = details_panel.clone();
+        move |_| {
+            results_list.invalidate_filter();
+            if results_list.selected_row().is_none() {
+                reset_details_panel(&details_panel);
+            }
+        }
+    });
 
     let candidates = Rc::new(RefCell::new(Vec::<ImageCandidate>::new()));
     let selected_candidates = candidates.clone();
