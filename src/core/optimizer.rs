@@ -29,6 +29,7 @@ pub struct CompressionRunResult {
     pub estimated_deflate_savings_percent: Option<f64>,
     pub backup_path: Option<PathBuf>,
     pub algorithm: &'static str,
+    pub technical_details: Vec<String>,
     pub stage_timings: Vec<String>,
 }
 
@@ -149,6 +150,13 @@ fn compress_image_in_place_with_operations_and_estimate(
     ensure_single_link(&source_metadata)?;
     let original_bytes = source_metadata.len();
     let original_modified = source_metadata.modified().ok();
+    let mut technical_details = vec![
+        format!("Source path: {}", path.display()),
+        format!("Source format requested: {}", qemu_format_name(format)),
+        format!("Source physical size: {original_bytes} bytes"),
+        format!("Backup requested: {keep_backup}"),
+        "Source opened as a regular file; single-link validation passed".to_owned(),
+    ];
     let cached_estimate = cached_estimate.filter(|(fingerprint, _)| {
         fingerprint == &ImageFingerprint::from_metadata(&source_metadata)
     });
@@ -164,6 +172,29 @@ fn compress_image_in_place_with_operations_and_estimate(
         .get("format")
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| "QEMU did not report the source image format.".to_owned())?;
+    technical_details.push(format!("QEMU detected source format: {info_format}"));
+    if let Some(size) = info.get("virtual-size").and_then(serde_json::Value::as_u64) {
+        technical_details.push(format!("Source virtual capacity: {size} bytes"));
+    }
+    if let Some(size) = info.get("actual-size").and_then(serde_json::Value::as_u64) {
+        technical_details.push(format!("QEMU reported allocated size: {size} bytes"));
+    }
+    if let Some(cluster_size) = info.get("cluster-size").and_then(serde_json::Value::as_u64) {
+        technical_details.push(format!("QCOW cluster size: {cluster_size} bytes"));
+    }
+    if let Some(backing) = info.get("backing-filename").and_then(serde_json::Value::as_str) {
+        technical_details.push(format!("Backing file: {backing}"));
+    }
+    if let Some(snapshots) = info.get("snapshots").and_then(serde_json::Value::as_array) {
+        technical_details.push(format!("Internal snapshot count: {}", snapshots.len()));
+    }
+    if let Some(data) = info.get("format-specific").and_then(|value| value.get("data")) {
+        for key in ["compat", "compression-type", "lazy-refcounts", "refcount-bits", "extended-l2", "create-type"] {
+            if let Some(value) = data.get(key) {
+                technical_details.push(format!("Source {key}: {value}"));
+            }
+        }
+    }
     if !info_format.eq_ignore_ascii_case(qemu_format_name(format)) {
         return Err(
             "The image format changed since it was analyzed. Analyze images again.".to_owned(),
@@ -201,6 +232,7 @@ fn compress_image_in_place_with_operations_and_estimate(
     }
 
     if format == ImageFormat::Qcow2 {
+        technical_details.push("Source QCOW2 consistency check: passed".to_owned());
         stage_timings.push(format!(
             "Source consistency check: {:.2} s",
             source_check_started.elapsed().as_secs_f64()
@@ -226,6 +258,21 @@ fn compress_image_in_place_with_operations_and_estimate(
                         .map(|timing| format!("Estimate — {timing}")),
                 );
             }
+            technical_details.push(format!(
+                "Estimated final file size (zlib/DEFLATE): {} bytes",
+                estimate.deflate.estimated_final_file_bytes
+            ));
+            technical_details.push(format!(
+                "Estimated savings (zlib/DEFLATE): {:.2}%",
+                estimate.deflate.estimated_savings_percent
+            ));
+            technical_details.push(format!("Estimator sampled {} data blocks of {} bytes", estimate.sample_count, estimate.sample_size));
+            technical_details.push(format!("Logical data bytes included in estimate: {}", estimate.data_bytes));
+            technical_details.push(format!("Preallocated unused bytes detected: {}", estimate.preallocated_bytes));
+            if let Some(zstd) = estimate.zstd.as_ref() {
+                technical_details.push(format!("Estimated final file size (zstd): {} bytes", zstd.estimated_final_file_bytes));
+                technical_details.push(format!("Estimated savings (zstd): {:.2}%", zstd.estimated_savings_percent));
+            }
             Some(estimate.deflate.estimated_savings_percent)
         }
         Err(error) => {
@@ -246,11 +293,26 @@ fn compress_image_in_place_with_operations_and_estimate(
     let temp_output = temp_dir.join("compressed-image");
     let rollback_path = temp_dir.join("original-image");
 
+    technical_details.push(format!("Temporary output path: {}", temp_output.display()));
+    technical_details.push(format!(
+        "QEMU conversion command: qemu-img convert{} -p -c -f {} -O {}{} {} {}",
+        if format == ImageFormat::Qcow2 { " --bitmaps" } else { "" },
+        qemu_format_name(format),
+        qemu_format_name(format),
+        match format {
+            ImageFormat::Qcow2 => format!(" -o compat={},compression_type=zlib", details.qcow2.as_ref().and_then(|value| value.compatibility.as_deref()).unwrap_or("1.1")),
+            ImageFormat::Vmdk => " -o subformat=streamOptimized".to_owned(),
+            _ => String::new(),
+        },
+        path.display(),
+        temp_output.display()
+    ));
     let conversion_started = Instant::now();
     if let Err(error) = run_conversion(path, &temp_output, format, details, execute) {
         let _ = fs::remove_dir_all(&temp_dir);
         return Err(error);
     }
+    technical_details.push("QEMU image conversion: completed successfully".to_owned());
     stage_timings.push(format!(
         "Conversion: {:.2} s",
         conversion_started.elapsed().as_secs_f64()
@@ -329,6 +391,11 @@ fn compress_image_in_place_with_operations_and_estimate(
         ));
     }
 
+    technical_details.push("QEMU content comparison: passed; source and converted guest data are identical".to_owned());
+    technical_details.push(format!(
+        "QEMU comparison command: qemu-img compare -f {} -F {} {} {}",
+        qemu_format_name(format), qemu_format_name(format), path.display(), temp_output.display()
+    ));
     stage_timings.push(format!(
         "Content comparison: {:.2} s",
         comparison_started.elapsed().as_secs_f64()
@@ -359,6 +426,7 @@ fn compress_image_in_place_with_operations_and_estimate(
     }
 
     if format == ImageFormat::Qcow2 {
+        technical_details.push("Converted QCOW2 consistency check: passed".to_owned());
         stage_timings.push(format!(
             "Output consistency check: {:.2} s",
             output_check_started.elapsed().as_secs_f64()
@@ -393,6 +461,7 @@ fn compress_image_in_place_with_operations_and_estimate(
         );
     }
 
+    technical_details.push("Source identity and metadata recheck before replacement: passed".to_owned());
     if let Err(error) = copy_file_metadata(path, &temp_output) {
         let _ = fs::remove_dir_all(&temp_dir);
         return Err(format!(
@@ -442,6 +511,10 @@ fn compress_image_in_place_with_operations_and_estimate(
         None
     };
 
+    technical_details.push(match backup_path.as_ref() {
+        Some(path) => format!("Original backup created and verified: {}", path.display()),
+        None => "Original backup disabled by user preference".to_owned(),
+    });
     stage_timings.push(format!(
         "Backup creation and verification: {:.2} s",
         backup_started.elapsed().as_secs_f64()
@@ -581,6 +654,7 @@ fn compress_image_in_place_with_operations_and_estimate(
 
     let _ = fs::remove_dir_all(&temp_dir);
     let _ = sync_directory(parent);
+    technical_details.push("Atomic replacement and directory synchronization: completed".to_owned());
     stage_timings.push(format!(
         "Installation and synchronization: {:.2} s",
         replacement_started.elapsed().as_secs_f64()
@@ -601,6 +675,14 @@ fn compress_image_in_place_with_operations_and_estimate(
         actual_savings_percent,
         estimated_deflate_savings_percent,
         backup_path,
+        technical_details: {
+            let mut details = technical_details;
+            details.push(format!("Final physical file size: {compressed_bytes} bytes"));
+            details.push(format!("Actual space savings: {:.2}%", actual_savings_percent));
+            details.push(format!("Actual space change: {} bytes", original_bytes as i128 - compressed_bytes as i128));
+            details.push("Final image verification: passed".to_owned());
+            details
+        },
         stage_timings,
         algorithm: if format == ImageFormat::Qcow2 {
             "DEFLATE / zlib"
