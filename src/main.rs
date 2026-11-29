@@ -297,7 +297,8 @@ fn build_ui(application: &adw::Application) {
                 .website("https://github.com/sprioletta/boxes-image-optimizer")
                 .issue_url("https://github.com/sprioletta/boxes-image-optimizer/issues")
                 .comments(
-                    "Created by Stéphane Prioletta. Development assistance provided by ChatGPT (OpenAI) for software design, implementation and documentation. Inspect and safely optimize virtual disk images used by GNOME Boxes and QEMU.",                )
+                    "Created by Stéphane Prioletta. Development assistance provided by ChatGPT (OpenAI) for software design, implementation and documentation. Inspect and safely optimize virtual disk images used by GNOME Boxes and QEMU.",
+                )
                 .license_type(gtk::License::MitX11)
                 .build();
             about.present();
@@ -596,7 +597,8 @@ fn start_dashboard_estimator(
     progress: &gtk::ProgressBar,
     status: &gtk::Label,
 ) {
-    let discovered = candidates.len();    let eligible: Vec<_> = candidates
+    let discovered = candidates.len();
+    let eligible: Vec<_> = candidates
         .into_iter()
         .filter(|candidate| {
             ensure_image_not_in_use(&candidate.path, None).is_ok()
@@ -895,7 +897,8 @@ fn make_images_page(
                         _ => "",
                     };
                     candidate.format.as_str() == expected
-                });        let search_matches = query.is_empty()
+                });
+        let search_matches = query.is_empty()
             || row
                 .tooltip_text()
                 .is_some_and(|text| text.to_lowercase().contains(&query));
@@ -1194,7 +1197,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let dashboard_savings_progress = dashboard_savings_progress.clone();
             let dashboard_savings_status = dashboard_savings_status.clone();
             let images_count = images_count.clone();
-            let result_count_label = result_count_label.clone();            let estimate_manager = estimate_manager.clone();
+            let result_count_label = result_count_label.clone();
+            let estimate_manager = estimate_manager.clone();
             let active_technical_popover = active_technical_popover.clone();
 
             gtk::glib::MainContext::default().spawn_local(async move {
@@ -1331,12 +1335,11 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
         );
     } else {
         for candidate in &report.candidates {
-            view.results_list
-                .append(&make_image_inventory_row(
-                    candidate,
-                    view.results_list,
-                    view.active_technical_popover,
-                ));
+            view.results_list.append(&make_image_inventory_row(
+                candidate,
+                view.results_list,
+                view.active_technical_popover,
+            ));
         }
         view.results_list.invalidate_sort();
 
@@ -1490,10 +1493,15 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     if !compression_methods.is_empty() {
         sections[0].1.push("Compression methods:".to_owned());
         for method in compression_methods {
-            sections[0].1.push(format!("{}: {}", method.name, method.support.label()));
-            sections[0].1.push(format!("Explanation: {}", method.explanation));
+            sections[0]
+                .1
+                .push(format!("{}: {}", method.name, method.support.label()));
+            sections[0]
+                .1
+                .push(format!("Explanation: {}", method.explanation));
         }
     }
+
     let mut has_content = false;
     for (section_title, lines) in sections {
         if lines.is_empty() {
@@ -1793,7 +1801,8 @@ fn install_app_typography_css() {
     }
 }
 
-fn make_compact_tag(value: &str, style_class: &str) -> gtk::Button {    let label = gtk::Label::new(Some(value));
+fn make_compact_tag(value: &str, style_class: &str) -> gtk::Button {
+    let label = gtk::Label::new(Some(value));
     label.add_css_class("caption");
 
     let badge = gtk::Button::new();
@@ -2092,7 +2101,8 @@ fn show_image_details(
             detail_rows.push((row_title.to_owned(), value.to_owned(), None));
         }
 
-        for (row_title, value, note) in detail_rows {            let row = gtk::Box::builder()
+        for (row_title, value, note) in detail_rows {
+            let row = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
                 .spacing(3)
                 .build();
@@ -2391,7 +2401,8 @@ fn make_compression_estimator(
                 return;
             }
 
-            let dialog = adw::AlertDialog::new(                Some("Optimize image?"),
+            let dialog = adw::AlertDialog::new(
+                Some("Optimize image?"),
                 Some("This replaces the selected image after verification. Confirm that its virtual machine is shut down and no other process is using the image."),
             );
             dialog.add_response("cancel", "Cancel");
@@ -2691,3 +2702,301 @@ fn make_compression_result_card(
             estimate.estimated_savings_percent
         ))
         .halign(gtk::Align::Start)
+        .css_classes(["heading"])
+        .build();
+
+    content.append(&algorithm);
+    content.append(&final_size);
+    content.append(&final_size_caption);
+    content.append(&rate);
+
+    let frame = gtk::Frame::new(None);
+    frame.add_css_class("card");
+    frame.set_child(Some(&content));
+    frame.upcast()
+}
+
+fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageDetails) -> String {
+    let mut parts = Vec::new();
+
+    if let Some(size) = details.virtual_size {
+        parts.push(format!("Virtual: {}", format_size(size)));
+    }
+    if let Some(size) = details.allocated_size {
+        parts.push(format!("QEMU allocated: {}", format_size(size)));
+    }
+    if let Some(backing) = &details.backing_file {
+        parts.push(format!("Backing file: {backing}"));
+    }
+    if let Some(qcow2) = &details.qcow2 {
+        if let Some(compatibility) = &qcow2.compatibility {
+            parts.push(format!("Compatibility: {compatibility}"));
+        }
+        if let Some(compression) = &qcow2.compression_type {
+            parts.push(format!("Configured compression: {compression}"));
+        }
+        if let Some(bits) = qcow2.refcount_bits {
+            parts.push(format!("Refcount bits: {bits}"));
+        }
+        if let Some(lazy_refcounts) = qcow2.lazy_refcounts {
+            parts.push(format!(
+                "Lazy refcounts: {}",
+                if lazy_refcounts {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
+            ));
+        }
+        if let Some(extended_l2) = qcow2.extended_l2 {
+            parts.push(format!(
+                "Extended L2: {}",
+                if extended_l2 { "enabled" } else { "disabled" }
+            ));
+        }
+        if qcow2.corrupt == Some(true) {
+            parts.push("WARNING: QEMU reports this image as corrupt".to_owned());
+        }
+    }
+
+    if let Some(check) = &details.consistency_check {
+        let status = match check.exit_code {
+            0 => "consistent",
+            2 => "CORRUPTED",
+            3 => "cluster leaks detected",
+            _ => "unknown status",
+        };
+        parts.push(format!(
+            "Consistency check: {status} (qemu-img exit {})",
+            check.exit_code
+        ));
+        if let Some(value) = check.total_clusters {
+            parts.push(format!("Checked clusters: {value}"));
+        }
+        if let Some(value) = check.allocated_clusters {
+            parts.push(format!("Allocated clusters: {value}"));
+        }
+        if let Some(value) = check.fragmented_clusters {
+            parts.push(format!("Fragmented clusters: {value}"));
+        }
+        if let Some(value) = check.compressed_clusters {
+            let ratio = check
+                .total_clusters
+                .filter(|total| *total > 0)
+                .map(|total| {
+                    format!(
+                        " ({:.1}% of total clusters)",
+                        value as f64 * 100.0 / total as f64
+                    )
+                })
+                .unwrap_or_default();
+            parts.push(format!("Compressed clusters: {value}{ratio}"));
+        }
+        if let Some(value) = check.check_errors {
+            parts.push(format!("Check errors: {value}"));
+        }
+        if let Some(value) = check.corruptions {
+            parts.push(format!("Corruptions: {value}"));
+        }
+        if let Some(value) = check.leaks {
+            parts.push(format!("Cluster leaks: {value}"));
+        }
+        for diagnostic in &check.diagnostics {
+            parts.push(format!(
+                "QEMU diagnostic ({} occurrence(s)): {}",
+                diagnostic.count, diagnostic.category
+            ));
+            parts.push(format!("Example: {}", diagnostic.example));
+        }
+    } else if let Some(issue) = &details.consistency_check_issue {
+        parts.push(format!("Consistency check unavailable: {issue}"));
+    }
+
+    if let Some(chain) = &details.backing_chain {
+        for (index, layer) in chain.iter().enumerate().skip(1) {
+            let mut description = format!("Backing file {}: {}", index, layer.filename);
+            if let Some(format) = &layer.format {
+                description.push_str(&format!(" · {format}"));
+            }
+            if let Some(size) = layer.virtual_size {
+                description.push_str(&format!(" · virtual: {}", format_size(size)));
+            }
+            if let Some(size) = layer.allocated_size {
+                description.push_str(&format!(" · allocated: {}", format_size(size)));
+            }
+            if let Some(backing) = &layer.backing_file {
+                description.push_str(&format!(" · backing: {backing}"));
+            }
+            parts.push(description);
+        }
+    } else if let Some(issue) = &details.backing_chain_issue {
+        parts.push(format!("Backing-chain inspection unavailable: {issue}"));
+    }
+    for anomaly in &details.backing_chain_anomalies {
+        parts.push(format!("WARNING: {anomaly}"));
+    }
+
+    if let Some(snapshots) = &details.snapshots {
+        for snapshot in snapshots {
+            let mut snapshot_details = format!("Snapshot {} — {}", snapshot.id, snapshot.name);
+            if let Some(size) = snapshot.vm_state_size {
+                snapshot_details.push_str(&format!(" · VM state: {}", format_size(size)));
+            }
+            if let Some(timestamp) = snapshot.date_sec {
+                snapshot_details.push_str(&format!(" · UTC epoch: {timestamp}"));
+            }
+            parts.push(snapshot_details);
+        }
+    }
+    for anomaly in &details.snapshot_anomalies {
+        parts.push(format!("WARNING: {anomaly}"));
+    }
+
+    if let Some(analysis) = &details.space_analysis {
+        parts.push(format!(
+            "Data extents: {} across {} extent(s)",
+            format_size(analysis.data_bytes),
+            analysis.data_extents
+        ));
+        parts.push(format!(
+            "Known-zero extents: {} across {} extent(s)",
+            format_size(analysis.zero_bytes),
+            analysis.zero_extents
+        ));
+        parts.push(format!(
+            "Unallocated guest extents: {} across {} extent(s) — not a host-space savings estimate",
+            format_size(analysis.unallocated_bytes),
+            analysis.unallocated_extents
+        ));
+        parts.push(format!(
+            "Backing-chain extents: {} across {} extent(s)",
+            format_size(analysis.backing_chain_bytes),
+            analysis.backing_chain_extents
+        ));
+
+        if analysis.preallocated_bytes > 0 {
+            parts.push(format!(
+                "Preallocated unused extents: {} across {} extent(s) — review only, not guaranteed savings",
+                format_size(analysis.preallocated_bytes),
+                analysis.preallocated_extents
+            ));
+        } else {
+            parts.push("No preallocated unused extents reported by qemu-img map".to_owned());
+        }
+    } else if let Some(issue) = &details.space_analysis_issue {
+        parts.push(format!("Allocation map unavailable: {issue}"));
+    }
+
+    if parts.is_empty() {
+        "QEMU did not provide additional image metadata.".to_owned()
+    } else {
+        parts.join("\n")
+    }
+}
+
+fn append_result_message(results_list: &gtk::ListBox, message: &str) {
+    let label = gtk::Label::builder()
+        .label(message)
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    let row = gtk::ListBoxRow::new();
+    row.set_selectable(false);
+    row.set_activatable(false);
+    row.set_child(Some(&label));
+    results_list.append(&row);
+}
+
+fn settings_file_path() -> PathBuf {
+    let config_dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    config_dir
+        .join("boxes-image-optimizer")
+        .join("settings.conf")
+}
+
+fn load_keep_backup_setting() -> bool {
+    fs::read_to_string(settings_file_path())
+        .map(|settings| {
+            settings
+                .lines()
+                .all(|line| line.trim() != "keep_backup=false")
+        })
+        .unwrap_or(true)
+}
+
+fn save_keep_backup_setting(enabled: bool) {
+    let path = settings_file_path();
+    if let Some(parent) = path.parent() {
+        if let Err(error) = fs::create_dir_all(parent) {
+            eprintln!("Could not create application settings directory: {error}");
+            return;
+        }
+    }
+    if let Err(error) = fs::write(
+        path,
+        if enabled {
+            "keep_backup=true\n"
+        } else {
+            "keep_backup=false\n"
+        },
+    ) {
+        eprintln!("Could not save application settings: {error}");
+    }
+}
+
+fn show_preferences(window: &adw::ApplicationWindow, keep_backup_setting: &Rc<Cell<bool>>) {
+    let preferences = adw::PreferencesDialog::builder()
+        .title("Preferences")
+        .build();
+
+    let page = adw::PreferencesPage::new();
+    page.set_title("General");
+    page.set_icon_name(Some("preferences-system-symbolic"));
+
+    let group = adw::PreferencesGroup::new();
+    group.set_title("Optimization");
+    group.set_description(Some("Choose how original virtual disk images are handled."));
+
+    let backup_row = adw::SwitchRow::builder()
+        .title("Keep a backup of the original image")
+        .subtitle("Create a separate .bak copy before replacing an image. Existing backups are never overwritten.")
+        .active(keep_backup_setting.get())
+        .build();
+    backup_row.connect_active_notify({
+        let setting = keep_backup_setting.clone();
+        move |row| {
+            let enabled = row.is_active();
+            setting.set(enabled);
+            save_keep_backup_setting(enabled);
+        }
+    });
+
+    group.add(&backup_row);
+    page.add(&group);
+    preferences.add(&page);
+    preferences.present(Some(window));
+}
+
+fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut size = bytes as f64;
+    let mut unit = 0;
+
+    while size >= 1024.0 && unit < UNITS.len() - 1 {
+        size /= 1024.0;
+        unit += 1;
+    }
+
+    if unit == 0 {
+        format!("{bytes} {}", UNITS[unit])
+    } else {
+        format!("{size:.1} {}", UNITS[unit])
+    }
+}
