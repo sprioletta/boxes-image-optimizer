@@ -36,11 +36,11 @@ The application offers an explicit **Analyze images** action from the Dashboard 
 
 Folders that do not exist are ignored. The scan runs on the GIO blocking-I/O thread pool so the GTK interface remains responsive. The interface displays candidate paths, QEMU-verified formats, filesystem file sizes, QEMU metadata, and non-fatal issues.
 
-The application does not scan the entire home directory, query libvirt, inspect VM activity, or modify files. The consistency check is strictly non-repairing: it never passes `-r`/ `--repair` to QEMU. Internal snapshot metadata and backing-chain details are informational only; the application does not create, apply, delete, merge, or rewrite snapshots or image layers. Custom locations and additional libvirt storage pools are not included in this milestone.
+The discovery scan does not scan the entire home directory, query libvirt, inspect VM activity, or modify files. The consistency check is strictly non-repairing: it never passes `-r`/ `--repair` to QEMU. Internal snapshot metadata and backing-chain details are informational only; the application does not create, apply, delete, merge, or rewrite snapshots or image layers. A separate, explicit compression action is documented below. Custom locations and additional libvirt storage pools are not included in this milestone.
 
 ## Important limitations
 
-QEMU metadata inspection and the non-repairing consistency check do not prove that an image is safe to modify or inactive. Consistency checks may be expensive for large images and can report inconsistent results if another process writes to the image concurrently. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. The allocation map identifies preallocated extents that QEMU reports as not currently in use, known-zero guest ranges, and explicit unallocated guest ranges. These byte totals describe guest-visible ranges, not host filesystem allocation or predicted reclaimable storage. Query results may be inconsistent if another process modifies an image during inspection. No estimate of final host file size or guaranteed storage savings is presented. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
+QEMU metadata inspection and the non-repairing consistency check do not prove that an image is safe to modify or inactive. The application cannot reliably detect every active VM or other writer; users must shut down the VM before compression. Consistency checks may be expensive for large images and can report inconsistent results if another process writes to the image concurrently. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. The allocation map identifies preallocated extents that QEMU reports as not currently in use, known-zero guest ranges, and explicit unallocated guest ranges. These byte totals describe guest-visible ranges, not host filesystem allocation or predicted reclaimable storage. Query results may be inconsistent if another process modifies an image during inspection. No estimate of final host file size or guaranteed storage savings is presented. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
 
 
 ## Current-format compression capabilities
@@ -72,3 +72,21 @@ For formats with confirmed native compression support, the Images detail pane pl
 The QCOW2 consistency check retains QEMU's exit status and numeric JSON counters, and also parses error/warning lines emitted on standard error. Repeated messages are grouped by diagnostic category with an occurrence count and one example, avoiding a large unbounded list of cluster-level messages in the interface. For example, repeated `OFLAG_COPIED data cluster` findings are shown as one category with a count. These diagnostics explain why an image is marked critical; they do not attempt to repair or reinterpret QEMU's findings.
 
 When QEMU reports compressed clusters, the detail pane shows both the count and its share of total clusters when that denominator is available. This is evidence that the inspected QCOW2 image contains compressed clusters; it is not a compression ratio by bytes and must not be confused with the sampled DEFLATE/Zstandard estimate. The estimate remains a separate, read-only prediction based on sampled guest-data payload.
+
+## In-place compression test
+
+The Images detail pane offers an explicit **Compress image** action for supported formats. This is a modifying operation, separate from the read-only sampled estimate.
+
+- Uses QEMU's qemu-img convert -c in the existing format: QCOW, QCOW2, or VMDK streamOptimized. QCOW2 output uses zlib/DEFLATE so the actual result can be compared with the sampled DEFLATE estimate.
+- The original image is never used as the conversion destination. QEMU writes a temporary sibling image first.
+- Before replacing the source, the application checks the output format and virtual capacity, runs qemu-img compare to verify guest-visible content, and runs qemu-img check on QCOW2 output.
+- QCOW2 source images must pass a fresh consistency check. Images with a backing file or internal snapshots are refused because a simple conversion could flatten the backing relationship or omit internal snapshots.
+- The user must explicitly confirm that the VM is shut down. The application cannot reliably detect all active writers; never compress an image in use.
+- **Keep original as .bak** is enabled by default. The original is retained as image-name.bak; if that path already exists, the next copies use .bak.1, .bak.2, and so on. Existing backups are never overwritten. The backup is created as a hard link on the same filesystem before the source is swapped, avoiding a second full-size copy.
+- If backup retention is disabled, the original is staged temporarily for rollback and removed only after the verified conversion is installed.
+- If conversion or verification fails, the original remains in place. If installation fails, the application attempts to restore it automatically.
+- The result reports the original and compressed file sizes, the actual whole-file size change, and the sampled DEFLATE payload estimate when available. These percentages are not identical metrics: the sampled estimate describes guest-data payload, while the actual file-size change also reflects sparse zero-block handling and image metadata.
+- After a successful operation, run **Analyze images** again to refresh inventory and diagnostics.
+
+Compressed QCOW/QCOW2 clusters are read-only and are rewritten uncompressed if later modified by a guest. Compression is therefore best suited to images that are not expected to be actively written.
+
