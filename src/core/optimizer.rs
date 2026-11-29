@@ -755,6 +755,7 @@ fn ensure_image_not_in_use(path: &Path, ignored_fd: Option<i32>) -> Result<(), S
             if descriptor_metadata.dev() == device && descriptor_metadata.ino() == inode {
                 let pid = process_name.to_string_lossy();
                 let name = fs::read_to_string(process_path.join("comm"))
+                    .ok()
                     .map(|name| name.trim().to_owned())
                     .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| "unknown process".to_owned());
