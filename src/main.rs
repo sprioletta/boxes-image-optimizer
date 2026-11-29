@@ -283,8 +283,10 @@ fn build_ui(application: &adw::Application) {
                 .version(env!("CARGO_PKG_VERSION"))
                 .website("https://github.com/sprioletta/boxes-image-optimizer")
                 .issue_url("https://github.com/sprioletta/boxes-image-optimizer/issues")
-                .comments("Inspect and safely optimize virtual disk images used by GNOME Boxes and QEMU.")
-                .license_type(gtk::License::Mit)
+                .comments(
+                    "Inspect and safely optimize virtual disk images used by GNOME Boxes and QEMU.",
+                )
+                .license_type(gtk::License::MitX11)
                 .build();
             about.present();
         }
