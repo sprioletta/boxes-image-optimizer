@@ -1883,14 +1883,76 @@ fn show_image_details(
         }
         section_content.append(&group);
 
-        let expand_by_default =
-            title == "Integrity and diagnostics" && health != ImageHealth::NoAnomalyReported;
-        let expander = gtk::Expander::builder()
-            .label(title)
-            .expanded(expand_by_default)
-            .child(&section_content)
-            .build();
-        details_panel.append(&expander);
+        if title == "Integrity and diagnostics" {
+            let scan_card = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(8)
+                .margin_top(4)
+                .build();
+            scan_card.add_css_class("card");
+
+            let scan_content = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(8)
+                .margin_top(12)
+                .margin_bottom(12)
+                .margin_start(12)
+                .margin_end(12)
+                .build();
+
+            let scan_header = gtk::Box::builder()
+                .orientation(gtk::Orientation::Horizontal)
+                .spacing(8)
+                .build();
+            let scan_title = gtk::Label::builder()
+                .label("Scan results")
+                .halign(gtk::Align::Start)
+                .hexpand(true)
+                .css_classes(["heading"])
+                .build();
+            let scan_button = gtk::Button::with_label("View scan details");
+            scan_button.add_css_class("flat");
+            scan_header.append(&scan_title);
+            scan_header.append(&scan_button);
+
+            let scan_summary = gtk::Label::builder()
+                .label(summary_text)
+                .halign(gtk::Align::Start)
+                .wrap(true)
+                .css_classes([summary_style])
+                .build();
+
+            let scan_revealer = gtk::Revealer::builder()
+                .transition_type(gtk::RevealerTransitionType::SlideDown)
+                .reveal_child(false)
+                .child(&section_content)
+                .build();
+            scan_button.connect_clicked({
+                let scan_revealer = scan_revealer.clone();
+                move |button| {
+                    let reveal = !scan_revealer.reveals_child();
+                    scan_revealer.set_reveal_child(reveal);
+                    button.set_label(if reveal {
+                        "Hide scan details"
+                    } else {
+                        "View scan details"
+                    });
+                }
+            });
+
+            scan_content.append(&scan_header);
+            scan_content.append(&scan_summary);
+            scan_content.append(&scan_revealer);
+            scan_card.append(&scan_content);
+            details_panel.append(&scan_card);
+        } else {
+            let expander = gtk::Expander::builder()
+                .label(title)
+                .expanded(false)
+                .child(&section_content)
+                .build();
+            details_panel.append(&expander);
+        }
     }
 
     if details_panel.first_child().is_none() {
