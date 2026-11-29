@@ -22,6 +22,7 @@ The discovery module is a UI-independent, read-only filesystem enumerator and QE
 - The unallocated classification is intentionally conservative: it requires all four fields to be present with the stated values. Missing fields are not treated as holes. These classifications are independent indicators; they must not be added together as unique coverage or interpreted as host allocation or guaranteed savings.
 - Displays map-inspection failures separately from image-discovery failures; missing map fields are never inferred.
 - Displays available metadata alongside each image in the Images page; missing optional fields remain unspecified.
+- Keeps the selected image's health summary and key capacity metrics visible; technical metadata is grouped into collapsed, expandable sections so the inventory remains readable at a glance.
 - Skips symbolic links.
 - Returns filesystem and QEMU execution problems as non-fatal issues.
 - Sorts results for deterministic presentation.
