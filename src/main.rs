@@ -4,15 +4,14 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::SystemTime;
-
 use boxes_image_optimizer::core::compression::{
-    current_format_compression, estimate_current_format_compression,
+    current_format_compression, estimate_current_format_compression, CompressionEstimate,
+    ImageFingerprint,
 };
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
-use boxes_image_optimizer::core::optimizer::{compress_image_in_place, ensure_image_not_in_use};
+use boxes_image_optimizer::core::optimizer::ensure_image_not_in_use;
 
 use boxes_image_optimizer::core::compression::CompressionEstimate;
 
@@ -60,15 +59,13 @@ struct EstimateQueue {
 }
 
 struct CachedEstimate {
-    file_size: u64,
-    modified: Option<SystemTime>,
+    fingerprint: ImageFingerprint,
     estimate: CompressionEstimate,
 }
 
 struct EstimateJob {
     candidate: ImageCandidate,
-    file_size: u64,
-    modified: Option<SystemTime>,
+    fingerprint: ImageFingerprint,
     callbacks: Vec<EstimateCallback>,
 }
 
@@ -94,27 +91,19 @@ impl EstimateManager {
         callback: impl FnOnce(Result<CompressionEstimate, String>) + 'static,
     ) {
         let path = candidate.path.clone();
-        let metadata = match fs::metadata(&path) {
-            Ok(metadata) if metadata.is_file() => metadata,
-            Ok(_) => {
-                callback(Err(
-                    "The selected path is no longer a regular file.".to_owned()
-                ));
-                return;
-            }
+        let fingerprint = match ImageFingerprint::from_path(&path) {
+            Ok(fingerprint) => fingerprint,
             Err(error) => {
-                callback(Err(format!("Could not inspect image file: {error}")));
+                callback(Err(error));
                 return;
             }
         };
-        let file_size = metadata.len();
-        let modified = metadata.modified().ok();
         let mut callback: Option<EstimateCallback> = Some(Box::new(callback));
 
         {
             let mut state = self.state.borrow_mut();
             if let Some(cached) = state.cache.get(&path) {
-                if cached.file_size == file_size && cached.modified == modified {
+                if cached.fingerprint == fingerprint {
                     self.logs.log(
                         "DEBUG",
                         format!("Cached estimate reused: {}", path.display()),
@@ -147,8 +136,7 @@ impl EstimateManager {
 
             let job = EstimateJob {
                 candidate,
-                file_size,
-                modified,
+                fingerprint,
                 callbacks: vec![callback.take().expect("callback is present")],
             };
             if priority {
@@ -158,6 +146,17 @@ impl EstimateManager {
             }
         }
         self.pump();
+    }
+
+    fn cached_estimate(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<(ImageFingerprint, CompressionEstimate)> {
+        let fingerprint = ImageFingerprint::from_path(path).ok()?;
+        let state = self.state.borrow();
+        let cached = state.cache.get(path)?;
+        (cached.fingerprint == fingerprint)
+            .then(|| (cached.fingerprint.clone(), cached.estimate.clone()))
     }
 
     fn pump(&self) {
@@ -186,14 +185,26 @@ impl EstimateManager {
                 .log("INFO", format!("Estimation started: {path_label}"));
             let format = job.candidate.format;
             let details = job.candidate.details.clone();
+            let estimate_path = path.clone();
             let result = gtk::gio::spawn_blocking(move || {
-                estimate_current_format_compression(&path, format, &details)
+                estimate_current_format_compression(&estimate_path, format, &details)
             })
             .await
             .map_err(|error| {
                 format!("The image optimization process could not be completed: {error:?}")
             })
             .and_then(|result| result);
+            let result = match result {
+                Ok(estimate) => match ImageFingerprint::from_path(&path) {
+                    Ok(current) if current == job.fingerprint => Ok(estimate),
+                    Ok(_) => Err(
+                        "The image changed while its compression estimate was being calculated. Analyze it again."
+                            .to_owned(),
+                    ),
+                    Err(error) => Err(error),
+                },
+                Err(error) => Err(error),
+            };
 
             match &result {
                 Ok(estimate) => {
@@ -218,8 +229,7 @@ impl EstimateManager {
                     state.cache.insert(
                         job.candidate.path.clone(),
                         CachedEstimate {
-                            file_size: job.file_size,
-                            modified: job.modified,
+                            fingerprint: job.fingerprint.clone(),
                             estimate: estimate.clone(),
                         },
                     );
@@ -2432,6 +2442,7 @@ fn make_compression_estimator(
         ..
     } = context;
     let logs = estimate_manager.logs.clone();
+    let estimate_manager = estimate_manager.clone();
 
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -2589,6 +2600,7 @@ fn make_compression_estimator(
         let window = window.clone();
         let scan_button = scan_button.clone();
         let logs = logs.clone();
+        let estimate_manager = estimate_manager.clone();
         move |_| {
             if compression_busy.get() {
                 persistent_status.set_label(
@@ -2617,6 +2629,7 @@ fn make_compression_estimator(
             let keep_backup_setting = keep_backup_setting.clone();
             let scan_button = scan_button.clone();
             let logs = logs.clone();
+            let estimate_manager = estimate_manager.clone();
 
             dialog.connect_response(None, move |_, response| {
                 if response != "optimize" {
@@ -2664,10 +2677,17 @@ fn make_compression_estimator(
                 let compression_busy = compression_busy.clone();
                 let scan_button = scan_button.clone();
                 let logs = logs.clone();
+                let cached_estimate = estimate_manager.cached_estimate(&path);
 
                 gtk::glib::MainContext::default().spawn_local(async move {
                     let result = gtk::gio::spawn_blocking(move || {
-                        compress_image_in_place(&path, format, &details, keep_backup_value)
+                        boxes_image_optimizer::core::optimizer::compress_image_in_place_with_cached_estimate(
+                            &path,
+                            format,
+                            &details,
+                            keep_backup_value,
+                            cached_estimate,
+                        )
                     })
                     .await;
 
