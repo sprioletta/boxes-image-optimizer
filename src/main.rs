@@ -1648,7 +1648,8 @@ fn make_image_inventory_row(
             popover_for_button.popdown();
             active_for_button.borrow_mut().take();
         } else {
-            if let Some(previous) = active_for_button.borrow_mut().take() {
+            let previous = active_for_button.borrow_mut().take();
+            if let Some(previous) = previous {
                 previous.popdown();
             }
             *active_for_button.borrow_mut() = Some(popover_for_button.clone());
