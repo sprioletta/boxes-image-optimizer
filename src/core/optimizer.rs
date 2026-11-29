@@ -8,7 +8,8 @@ use super::compression::{
     SupportLevel, current_format_compression, estimate_current_format_compression,
 };
 use super::discovery::{ImageDetails, ImageFormat};
-use std::fs;
+use std::fs::{self, File, OpenOptions};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -210,7 +211,7 @@ pub fn compress_image_in_place(
     };
 
     let backup_path = if keep_backup {
-        match create_backup_link(path) {
+        match create_backup_copy(path, original_bytes, source_metadata.permissions()) {
             Ok(path) => Some(path),
             Err(error) => {
                 let _ = fs::remove_dir_all(&temp_dir);
@@ -221,8 +222,30 @@ pub fn compress_image_in_place(
         None
     };
 
-    // Keep a rollback name until the new image has been installed. A backup
-    // hard link is created first so an existing .bak file is never overwritten.
+    let source_after_backup = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            if let Some(backup) = &backup_path {
+                let _ = fs::remove_file(backup);
+            }
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(format!("Could not recheck source image after creating backup: {error}"));
+        }
+    };
+    if !source_after_backup.file_type().is_file()
+        || source_after_backup.len() != original_bytes
+        || (original_modified.is_some()
+            && source_after_backup.modified().ok() != original_modified)
+    {
+        if let Some(backup) = &backup_path {
+            let _ = fs::remove_file(backup);
+        }
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err("The source image changed while its backup was being created. The original was not replaced.".to_owned());
+    }
+
+    // Keep a rollback name until the new image has been installed. The .bak
+    // file is an independent copy and is never allowed to overwrite an older backup.
     if let Err(error) = fs::rename(path, &rollback_path) {
         if let Some(backup) = &backup_path {
             let _ = fs::remove_file(backup);
@@ -352,18 +375,59 @@ fn create_temp_directory(parent: &Path) -> Result<PathBuf, String> {
     Err("Could not reserve a unique temporary directory beside the image.".to_owned())
 }
 
-fn create_backup_link(path: &Path) -> Result<PathBuf, String> {
+fn create_backup_copy(
+    path: &Path,
+    expected_size: u64,
+    permissions: fs::Permissions,
+) -> Result<PathBuf, String> {
     for _ in 0..10_001 {
         let candidate = next_backup_path(path)?;
-        match fs::hard_link(path, &candidate) {
-            Ok(()) => return Ok(candidate),
+        let mut destination = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => {
                 return Err(format!(
                     "Could not create the original .bak copy without overwriting an existing file: {error}"
                 ));
             }
+        };
+
+        let mut source = match File::open(path) {
+            Ok(file) => file,
+            Err(error) => {
+                drop(destination);
+                let _ = fs::remove_file(&candidate);
+                return Err(format!("Could not open the original image for backup: {error}"));
+            }
+        };
+        let copied = match io::copy(&mut source, &mut destination) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                drop(destination);
+                let _ = fs::remove_file(&candidate);
+                return Err(format!("Could not finish copying the original image to .bak: {error}"));
+            }
+        };
+        if copied != expected_size {
+            drop(destination);
+            let _ = fs::remove_file(&candidate);
+            return Err("The .bak copy size did not match the original image. Compression was cancelled.".to_owned());
         }
+        if let Err(error) = destination.sync_all() {
+            drop(destination);
+            let _ = fs::remove_file(&candidate);
+            return Err(format!("Could not flush the original .bak copy to disk: {error}"));
+        }
+        drop(destination);
+        if let Err(error) = fs::set_permissions(&candidate, permissions) {
+            let _ = fs::remove_file(&candidate);
+            return Err(format!("Could not preserve permissions on the .bak copy: {error}"));
+        }
+        return Ok(candidate);
     }
     Err("Could not reserve an unused incremented .bak filename.".to_owned())
 }
