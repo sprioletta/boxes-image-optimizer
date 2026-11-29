@@ -434,8 +434,14 @@ fn make_images_page() -> ImagesPage {
             reset_details_panel(&selected_details_panel);
             return;
         };
-        let index = row.index() as usize;
-        let candidate = selected_candidates.borrow().get(index).cloned();
+        // Resolve the selected image by its stable path, not its current
+        // ListBox index: filtering changes visible row positions.
+        let selected_path = row.widget_name().to_string();
+        let candidate = selected_candidates
+            .borrow()
+            .iter()
+            .find(|candidate| candidate.path.to_string_lossy() == selected_path)
+            .cloned();
         if let Some(candidate) = candidate {
             if image_health(&candidate) == ImageHealth::Critical {
                 reset_details_panel(&selected_details_panel);
@@ -735,6 +741,9 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     row_content.append(&metadata);
 
     let row = gtk::ListBoxRow::new();
+    // Keep a stable identity on the row so selection remains correct after
+    // the ListBox filter hides preceding images.
+    row.set_widget_name(&candidate.path.to_string_lossy());
     row.set_tooltip_text(Some(&format!(
         "{} {} {}",
         candidate.path.display(),
