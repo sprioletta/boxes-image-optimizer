@@ -182,7 +182,9 @@ fn build_ui(application: &adw::Application) {
         let scan_button = discovery_ui.scan_button.clone();
         let initial_scan_started = initial_scan_started.clone();
         move |stack| {
-            if stack.visible_child_name().is_some_and(|name| name == "images")
+            if stack
+                .visible_child_name()
+                .is_some_and(|name| name == "images")
                 && !initial_scan_started.replace(true)
             {
                 scan_button.emit_clicked();
@@ -1611,7 +1613,10 @@ fn make_compression_result_card(
         .css_classes(["heading"])
         .build();
     let original = gtk::Label::builder()
-        .label(format!("Current size: {}", format_size(original_file_bytes)))
+        .label(format!(
+            "Current size: {}",
+            format_size(original_file_bytes)
+        ))
         .halign(gtk::Align::Start)
         .css_classes(["dim-label", "caption"])
         .build();
