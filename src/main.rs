@@ -448,7 +448,6 @@ fn make_dashboard_page() -> (
     metrics.append(&savings_card);
     content.append(&metrics);
     content.append(&savings_detail);
-    content.append(&savings_progress);
     content.append(&savings_status);
 
     let section_title = gtk::Label::builder()
@@ -568,7 +567,9 @@ fn start_dashboard_estimator(
             if let Ok(estimate) = result {
                 state.1 += 1;
                 state.2 = state.2.saturating_add(estimate.original_file_bytes);
-                state.3 = state.3.saturating_add(estimate.deflate.estimated_final_file_bytes);
+                state.3 = state
+                    .3
+                    .saturating_add(estimate.deflate.estimated_final_file_bytes);
             }
             let (done, successful, original, final_size) = *state;
             progress.set_fraction(done as f64 / total as f64);
@@ -583,10 +584,16 @@ fn start_dashboard_estimator(
                     savings_value.set_label("—");
                     reduction_value.set_label("—");
                     savings_detail.set_label("No usable estimates were returned.");
-                    status.set_label(&format!("No usable estimate was available for any of the {total} eligible images."));
+                    status.set_label(&format!(
+                        "No usable estimate was available for any of the {total} eligible images."
+                    ));
                 } else {
                     let saved = original.saturating_sub(final_size);
-                    let percent = if original == 0 { 0.0 } else { saved as f64 * 100.0 / original as f64 };
+                    let percent = if original == 0 {
+                        0.0
+                    } else {
+                        saved as f64 * 100.0 / original as f64
+                    };
                     savings_value.set_label(&format_size(saved));
                     reduction_value.set_label(&format!("{percent:.1}%"));
                     savings_detail.set_label("");
