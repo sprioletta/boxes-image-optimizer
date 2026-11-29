@@ -1550,17 +1550,20 @@ fn image_health(candidate: &ImageCandidate) -> ImageHealth {
         return ImageHealth::Warning;
     }
 
+    // A live image is not a clean bill of health: deeper diagnostics are
+    // intentionally skipped while another process owns the image. Prefer this
+    // availability state over "Partial" when missing checks are expected
+    // because the image is active. Known corruption and review findings above
+    // still retain their higher-severity health states.
+    if ensure_image_not_in_use(&candidate.path, None).is_err() {
+        return ImageHealth::InUse;
+    }
+
     if details.consistency_check_issue.is_some()
         || details.backing_chain_issue.is_some()
         || details.space_analysis_issue.is_some()
     {
         return ImageHealth::Partial;
-    }
-
-    // A live image is not a clean bill of health: deeper diagnostics are
-    // intentionally skipped while another process owns the image.
-    if ensure_image_not_in_use(&candidate.path, None).is_err() {
-        return ImageHealth::InUse;
     }
 
     ImageHealth::NoAnomalyReported
