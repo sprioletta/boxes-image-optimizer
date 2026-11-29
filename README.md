@@ -1,6 +1,6 @@
 # Boxes Image Optimizer
 
-Boxes Image Optimizer is a native GNOME desktop application for inspecting and optimizing virtual disk images used by GNOME Boxes and QEMU. It combines an automatically refreshed image inventory, read-only diagnostics, sampled compression estimates, and a verified in-place optimization workflow.
+Boxes Image Optimizer is a native GNOME desktop application for inspecting and optimizing virtual disk images used by GNOME Boxes and QEMU. It combines an image inventory populated at startup and refreshed on demand, read-only diagnostics, sampled compression estimates, and a verified in-place optimization workflow.
 
 The interface is built with GTK 4 and libadwaita. QEMU tools provide image-format detection, metadata inspection, consistency checks, allocation maps, conversion, and content verification.
 
