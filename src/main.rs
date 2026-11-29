@@ -359,7 +359,9 @@ fn make_images_page() -> ImagesPage {
     ));
 
     let status_label = gtk::Label::builder()
-        .label("Ready to scan. Close running VMs, then select Analyze images. The scan is read-only.")
+        .label(
+            "Ready to scan. Close running VMs, then select Analyze images. The scan is read-only.",
+        )
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -643,7 +645,8 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
         *view.candidates.borrow_mut() = report.candidates.clone();
 
         for candidate in &report.candidates {
-            view.results_list.append(&make_image_inventory_row(candidate));
+            view.results_list
+                .append(&make_image_inventory_row(candidate));
         }
 
         let first_usable_row = view
@@ -720,8 +723,7 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
         .spacing(3)
         .halign(gtk::Align::End)
         .build();
-    let format_badge =
-        make_tag_badge(&candidate.format.as_str().to_ascii_lowercase(), "accent");
+    let format_badge = make_tag_badge(&candidate.format.as_str().to_ascii_lowercase(), "accent");
     let size_label = gtk::Label::new(Some(&format_size(candidate.file_size)));
     size_label.add_css_class("numeric");
     metadata.append(&make_health_badge(candidate));
@@ -1111,8 +1113,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         && current_format_compression(candidate.format, &candidate.details)
             .iter()
             .any(|method| {
-                method.support
-                    == boxes_image_optimizer::core::compression::SupportLevel::Supported
+                method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported
             });
     button.set_sensitive(can_estimate);
 
