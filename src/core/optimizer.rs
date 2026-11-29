@@ -45,13 +45,9 @@ pub fn compress_image_in_place(
     details: &ImageDetails,
     keep_backup: bool,
 ) -> Result<CompressionRunResult, String> {
-    compress_image_in_place_with_executor(
-        path,
-        format,
-        details,
-        keep_backup,
-        &|args| Command::new("qemu-img").args(args).output(),
-    )
+    compress_image_in_place_with_executor(path, format, details, keep_backup, &|args| {
+        Command::new("qemu-img").args(args).output()
+    })
 }
 
 type QemuExecutor = dyn Fn(&[OsString]) -> io::Result<Output>;
@@ -107,8 +103,12 @@ fn compress_image_in_place_with_executor(
     }
 
     if format == ImageFormat::Qcow2 {
-        let check = execute(&["check".into(), "--output=json".into(), path.as_os_str().to_owned()])
-            .map_err(|error| format!("Could not start qemu-img check: {error}"))?;
+        let check = execute(&[
+            "check".into(),
+            "--output=json".into(),
+            path.as_os_str().to_owned(),
+        ])
+        .map_err(|error| format!("Could not start qemu-img check: {error}"))?;
         if !check.status.success() {
             return Err(format!(
                 "The source QCOW2 image did not pass its consistency check; compression was cancelled. {}",
@@ -387,8 +387,8 @@ fn run_conversion(
 
     args.push(source.as_os_str().to_owned());
     args.push(target.as_os_str().to_owned());
-    let output = execute(&args)
-        .map_err(|error| format!("Could not start qemu-img convert: {error}"))?;
+    let output =
+        execute(&args).map_err(|error| format!("Could not start qemu-img convert: {error}"))?;
     if !output.status.success() {
         return Err(format!(
             "qemu-img compression failed: {}",
@@ -550,7 +550,8 @@ mod tests {
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
     use std::ffi::OsString;
     use std::fs;
-    use std::os::unix::fs::{ExitStatusExt, PermissionsExt};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::ExitStatusExt;
     use std::path::PathBuf;
     use std::process::Output;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -747,7 +748,10 @@ mod tests {
         );
 
         assert!(result.is_err());
-        assert_eq!(fs::read(&image).expect("read original image"), b"original virtual disk");
+        assert_eq!(
+            fs::read(&image).expect("read original image"),
+            b"original virtual disk"
+        );
         assert!(!root.join("disk.vmdk.bak").exists());
         let _ = fs::remove_dir_all(root);
     }
