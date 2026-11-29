@@ -134,6 +134,7 @@ fn compress_image_in_place_with_operations(
         return Err("This image contains internal snapshots. Compression is blocked because a standard conversion would not preserve them.".to_owned());
     }
 
+    let source_check_started = Instant::now();
     if format == ImageFormat::Qcow2 {
         let check = execute(&[
             "check".into(),
@@ -147,6 +148,13 @@ fn compress_image_in_place_with_operations(
                 String::from_utf8_lossy(&check.stderr).trim()
             ));
         }
+    }
+
+    if format == ImageFormat::Qcow2 {
+        stage_timings.push(format!(
+            "Source consistency check: {:.2} s",
+            source_check_started.elapsed().as_secs_f64()
+        ));
     }
 
     let estimate_started = Instant::now();
@@ -170,8 +178,7 @@ fn compress_image_in_place_with_operations(
         return Err(error);
     }
     stage_timings.push(format!("Conversion: {:.2} s", conversion_started.elapsed().as_secs_f64()));
-    let verification_started = Instant::now();
-
+    let output_inspection_started = Instant::now();
     let output_info = match read_image_info(&temp_output, execute) {
         Ok(info) => info,
         Err(error) => {
@@ -214,6 +221,12 @@ fn compress_image_in_place_with_operations(
         return Err("The converted image format, compression configuration, or virtual capacity does not match the requested output. The original was not changed.".to_owned());
     }
 
+    stage_timings.push(format!(
+        "Output metadata inspection: {:.2} s",
+        output_inspection_started.elapsed().as_secs_f64()
+    ));
+
+    let comparison_started = Instant::now();
     let compare = execute(&[
         "compare".into(),
         "-f".into(),
@@ -239,6 +252,12 @@ fn compress_image_in_place_with_operations(
         ));
     }
 
+    stage_timings.push(format!(
+        "Content comparison: {:.2} s",
+        comparison_started.elapsed().as_secs_f64()
+    ));
+
+    let output_check_started = Instant::now();
     if format == ImageFormat::Qcow2 {
         let check = execute(&[
             "check".into(),
@@ -262,7 +281,13 @@ fn compress_image_in_place_with_operations(
         }
     }
 
-    stage_timings.push(format!("Output validation and comparison: {:.2} s", verification_started.elapsed().as_secs_f64()));
+    if format == ImageFormat::Qcow2 {
+        stage_timings.push(format!(
+            "Output consistency check: {:.2} s",
+            output_check_started.elapsed().as_secs_f64()
+        ));
+    }
+
     let current_metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -476,7 +501,14 @@ fn compress_image_in_place_with_operations(
 
     let _ = fs::remove_dir_all(&temp_dir);
     let _ = sync_directory(parent);
-    stage_timings.push(format!("Installation and synchronization: {:.2} s", replacement_started.elapsed().as_secs_f64()));
+    stage_timings.push(format!(
+        "Installation and synchronization: {:.2} s",
+        replacement_started.elapsed().as_secs_f64()
+    ));
+    stage_timings.push(format!(
+        "Total optimization time: {:.2} s",
+        diagnostic_started.elapsed().as_secs_f64()
+    ));
     let actual_savings_percent = if original_bytes == 0 {
         0.0
     } else {
