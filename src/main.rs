@@ -873,7 +873,8 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
                     candidate.format.as_str() == expected
                 });
         let search_matches = query.is_empty()
-            || row.tooltip_text()
+            || row
+                .tooltip_text()
                 .is_some_and(|text| text.to_lowercase().contains(&query));
         format_matches && search_matches
     });
@@ -896,7 +897,8 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
                 let ordering = match sort_order.selected() {
                     1 => {
                         let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
-                        let right_name = right.path.file_name().unwrap_or_default().to_string_lossy();
+                        let right_name =
+                            right.path.file_name().unwrap_or_default().to_string_lossy();
                         right_name.to_lowercase().cmp(&left_name.to_lowercase())
                     }
                     2 => left.format.as_str().cmp(right.format.as_str()),
@@ -1319,7 +1321,6 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
     }
 }
 
-
 fn update_inventory_result_count(
     label: &gtk::Label,
     candidates: &Rc<RefCell<Vec<ImageCandidate>>>,
@@ -1344,13 +1345,8 @@ fn update_inventory_result_count(
                     _ => true,
                 };
             let (health, _) = health_label(image_health(candidate));
-            let searchable = format!(
-                "{} {} {}",
-                candidate.path.display(),
-                format,
-                health
-            )
-            .to_lowercase();
+            let searchable =
+                format!("{} {} {}", candidate.path.display(), format, health).to_lowercase();
             format_matches && (query.is_empty() || searchable.contains(&query))
         })
         .count();
