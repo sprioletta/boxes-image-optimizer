@@ -1555,8 +1555,12 @@ fn image_health(candidate: &ImageCandidate) -> ImageHealth {
     // availability state over "Partial" when missing checks are expected
     // because the image is active. Known corruption and review findings above
     // still retain their higher-severity health states.
-    if ensure_image_not_in_use(&candidate.path, None).is_err() {
-        return ImageHealth::InUse;
+    match ensure_image_not_in_use(&candidate.path, None) {
+        Ok(()) => {}
+        Err(error) if error.starts_with("This image is currently open by process ") => {
+            return ImageHealth::InUse;
+        }
+        Err(_) => return ImageHealth::Partial,
     }
 
     if details.consistency_check_issue.is_some()
@@ -1711,8 +1715,12 @@ fn show_image_details(
     image_heading.append(&format_badge);
     details_panel.append(&image_heading);
 
-    let in_use_reason = ensure_image_not_in_use(&candidate.path, None).err();
-    let in_use = in_use_reason.is_some();
+    let usage_check = ensure_image_not_in_use(&candidate.path, None);
+    let in_use = matches!(
+        &usage_check,
+        Err(error) if error.starts_with("This image is currently open by process ")
+    );
+    let in_use_reason = usage_check.err();
     let health = image_health(candidate);
     let (summary_text, summary_style) = if in_use {
         (
