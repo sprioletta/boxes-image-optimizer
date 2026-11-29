@@ -1,19 +1,17 @@
 use adw::prelude::*;
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
-use std::fs;
-use std::path::PathBuf;
-use std::rc::Rc;
 use boxes_image_optimizer::core::compression::{
-    current_format_compression, estimate_current_format_compression, CompressionEstimate,
-    ImageFingerprint,
+    CompressionEstimate, ImageFingerprint, current_format_compression,
+    estimate_current_format_compression,
 };
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
 use boxes_image_optimizer::core::optimizer::ensure_image_not_in_use;
-
-use boxes_image_optimizer::core::compression::CompressionEstimate;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
 
 type EstimateCallback = Box<dyn FnOnce(Result<CompressionEstimate, String>)>;
 
