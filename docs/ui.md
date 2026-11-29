@@ -21,7 +21,7 @@ The Images page is the primary workspace for inspecting and optimizing virtual d
 
 Each row presents the filename, parent folder, detected format, file size, and diagnostic status. The search field filters by filename, location, or format. The refresh control reruns discovery and diagnostics.
 
-Critical images remain visible for context but cannot be selected for optimization. The diagnostic status is intentionally conservative: a clean result means only that the available checks did not report an issue.
+Critical images remain selectable for diagnostics but are not eligible for optimization. The diagnostic status is intentionally conservative: a clean result means only that the available checks did not report an issue.
 
 ### Selected-image details
 
