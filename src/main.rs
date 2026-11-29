@@ -306,7 +306,6 @@ fn build_ui(application: &adw::Application) {
         row_box.append(&text);
         row.set_child(Some(&row_box));
         nav_list.append(&row);
-
     }
 
     nav_list.connect_row_selected({
@@ -529,8 +528,9 @@ fn start_dashboard_estimator(
     progress.set_fraction(0.0);
     progress.set_text(Some(&format!("0 / {total} images")));
     savings_value.set_label("Estimating…");
-    savings_detail
-        .set_label("Savings are estimated from sampled guest data; actual optimization results may differ.");
+    savings_detail.set_label(
+        "Savings are estimated from sampled guest data; actual optimization results may differ.",
+    );
     status.set_label(
         "Estimates are shared with the selected-image view; calculations run one at a time.",
     );
