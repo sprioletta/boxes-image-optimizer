@@ -30,7 +30,7 @@ Missing metadata is not treated as zero, and unavailable checks are not treated 
 
 The application restricts in-place optimization to supported formats and image states. Images with backing files, internal snapshots, critical integrity findings, review warnings, or an unsuccessful QCOW2 consistency check are not eligible.
 
-The user must explicitly confirm that the virtual machine is shut down. This confirmation is not an automated activity check: the application cannot reliably detect every running VM, QEMU process, mount, or external writer. The user must ensure that no process is reading or writing the image in a way that conflicts with replacement.
+The user must explicitly confirm that the virtual machine is shut down. In addition, the optimizer refuses symbolic links and files with multiple hard links, scans visible `/proc/<pid>/fd` entries for open handles to the same device/inode, and obtains an exclusive Linux OFD byte-range lock over the complete image before backup and replacement. The lock is compatible with QEMU's Linux OFD locking behavior. If process inspection or lock acquisition fails, optimization is blocked. These checks reduce concurrency risks but cannot detect every running VM, inaccessible process, mount, external writer, remote host, or storage system that does not provide the expected locking semantics. The user remains responsible for ensuring that no external access conflicts with replacement.
 
 ## Temporary output and verification
 
@@ -43,7 +43,7 @@ Optimization does not convert directly over the source image.
 5. QCOW2 output receives a non-repairing consistency check.
 6. Persistent QCOW2 bitmap metadata is requested during conversion and checked against the source when present.
 7. The source is rechecked for unexpected changes before installation.
-8. Source permissions are applied to the verified output before replacement.
+8. Source ownership, permission bits, POSIX ACLs, and extended attributes (including SELinux labels when exposed as xattrs) are copied to the verified output before replacement. Metadata-copy failures block installation.
 
 If conversion or verification fails, the source is not replaced.
 
@@ -51,7 +51,8 @@ If conversion or verification fails, the source is not replaced.
 
 The option to retain the original image as a backup is enabled by default.
 
-- The backup is a full independent copy of the source image.
+- The backup is a full independent copy of the source image, verified byte-for-byte against the source before it is accepted.
+- Ownership, permissions, POSIX ACLs, and extended attributes are preserved on the backup; failures block the operation.
 - The first backup uses the `.bak` suffix. Existing backup names are never overwritten; numbered suffixes are used for subsequent copies.
 - A full backup requires additional free space approximately equal to the current source file size.
 - If backup retention is disabled, the original is staged temporarily for rollback and removed only after the verified output is installed.
