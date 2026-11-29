@@ -401,12 +401,20 @@ fn compress_image_in_place_with_operations(
                     "Could not make the staged original durable; original restored and directory entries synchronized: {error}"
                 ))
             }
-            Err(restore_error) => Err(format!(
-                "Could not make the staged original durable ({error}) or restore and synchronize it ({restore_error}). The original remains at {}{}.",
+            Err(RestoreError::Rename(restore_error)) => Err(format!(
+                "Could not make the staged original durable ({error}) or restore it ({restore_error}). The original remains at {}{}.",
                 rollback_path.display(),
                 backup_path
                     .as_ref()
                     .map(|path| format!(" and {}", path.display()))
+                    .unwrap_or_default()
+            )),
+            Err(RestoreError::Sync(sync_error)) => Err(format!(
+                "The original was restored to {}, but its directory changes could not be confirmed durable ({sync_error}); the initial staging sync also failed ({error}).{}",
+                path.display(),
+                backup_path
+                    .as_ref()
+                    .map(|path| format!(" Backup retained at {}.", path.display()))
                     .unwrap_or_default()
             )),
         };
@@ -422,12 +430,20 @@ fn compress_image_in_place_with_operations(
                     "Could not install compressed image; original restored and directory entries synchronized: {error}"
                 ))
             }
-            Err(rollback_error) => Err(format!(
-                "Could not install compressed image ({error}) and automatic restoration or its durability check failed ({rollback_error}). The original remains at {}{}.",
+            Err(RestoreError::Rename(rollback_error)) => Err(format!(
+                "Could not install compressed image ({error}) and automatic restoration failed ({rollback_error}). The original remains at {}{}.",
                 rollback_path.display(),
                 backup_path
                     .as_ref()
                     .map(|path| format!(" and {}", path.display()))
+                    .unwrap_or_default()
+            )),
+            Err(RestoreError::Sync(sync_error)) => Err(format!(
+                "Could not install compressed image ({error}). The original was restored to {}, but its directory changes could not be confirmed durable ({sync_error}).{}",
+                path.display(),
+                backup_path
+                    .as_ref()
+                    .map(|path| format!(" Backup retained at {}.", path.display()))
                     .unwrap_or_default()
             )),
         };
@@ -845,19 +861,24 @@ fn ensure_image_not_in_use(path: &Path, ignored_fd: Option<i32>) -> Result<(), S
     Ok(())
 }
 
+enum RestoreError {
+    Rename(io::Error),
+    Sync(io::Error),
+}
+
 fn restore_original(
     rollback_path: &Path,
     original_path: &Path,
     parent: &Path,
     temp_dir: &Path,
     rename_file: &FileRenamer,
-) -> io::Result<()> {
-    rename_file(rollback_path, original_path)?;
+) -> Result<(), RestoreError> {
+    rename_file(rollback_path, original_path).map_err(RestoreError::Rename)?;
     // Both directory entries changed: the original name was recreated in the
     // parent and removed from the private staging directory.
-    sync_directory(parent)?;
-    sync_directory(temp_dir)?;
-    Ok(())
+    sync_directory(parent)
+        .and_then(|()| sync_directory(temp_dir))
+        .map_err(RestoreError::Sync)
 }
 
 fn sync_directory(path: &Path) -> io::Result<()> {
