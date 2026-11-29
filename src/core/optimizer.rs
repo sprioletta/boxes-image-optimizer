@@ -231,21 +231,20 @@ pub fn compress_image_in_place(
         return Err(format!("Could not stage the original image for replacement: {error}"));
     }
     if let Err(error) = fs::rename(&temp_output, path) {
-        let rollback = fs::rename(&rollback_path, path);
-        if rollback.is_ok() {
-            if let Some(backup) = &backup_path {
-                let _ = fs::remove_file(backup);
+        return match fs::rename(&rollback_path, path) {
+            Ok(()) => {
+                if let Some(backup) = &backup_path {
+                    let _ = fs::remove_file(backup);
+                }
+                let _ = fs::remove_dir_all(&temp_dir);
+                Err(format!("Could not install compressed image; original restored: {error}"))
             }
-        }
-        let _ = fs::remove_dir_all(&temp_dir);
-        return Err(match rollback {
-            Ok(()) => format!("Could not install compressed image; original restored: {error}"),
-            Err(rollback_error) => format!(
+            Err(rollback_error) => Err(format!(
                 "Could not install compressed image ({error}) and automatic restoration failed ({rollback_error}). The original remains at {}{}.",
                 rollback_path.display(),
                 backup_path.as_ref().map(|path| format!(" and {}", path.display())).unwrap_or_default()
-            ),
-        });
+            )),
+        };
     }
 
     let _ = fs::remove_dir_all(&temp_dir);
@@ -375,12 +374,12 @@ fn next_backup_path(path: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| "The image path has no filename for a backup.".to_owned())?
         .to_string_lossy();
     let first = path.with_file_name(format!("{file_name}.bak"));
-    if !first.exists() {
+    if fs::symlink_metadata(&first).is_err() {
         return Ok(first);
     }
     for index in 1..=10_000_u32 {
         let candidate = path.with_file_name(format!("{file_name}.bak.{index}"));
-        if !candidate.exists() {
+        if fs::symlink_metadata(&candidate).is_err() {
             return Ok(candidate);
         }
     }
