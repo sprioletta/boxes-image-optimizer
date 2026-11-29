@@ -805,6 +805,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.dashboard_savings_progress.clone(),
         ui.dashboard_savings_status.clone(),
         ui.images_count.clone(),
+        ui.estimate_manager.clone(),
     );
 
     {
@@ -821,6 +822,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             dashboard_savings_progress,
             dashboard_savings_status,
             images_count,
+            estimate_manager,
         ) = scan_ui.clone();
 
         let click_button = images_button.clone();
