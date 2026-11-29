@@ -854,6 +854,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let dashboard_savings_progress = dashboard_savings_progress.clone();
             let dashboard_savings_status = dashboard_savings_status.clone();
             let images_count = images_count.clone();
+            let estimate_manager = estimate_manager.clone();
 
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
@@ -877,6 +878,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
                             dashboard_savings_detail: &dashboard_savings_detail,
                             dashboard_savings_progress: &dashboard_savings_progress,
                             dashboard_savings_status: &dashboard_savings_status,
+                            estimate_manager: &estimate_manager,
                         },
                     ),
                     Err(_) => {
