@@ -1438,19 +1438,7 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
         .ellipsize(gtk::pango::EllipsizeMode::Middle)
         .css_classes(["body"])
         .build();
-    let location = candidate
-        .path
-        .parent()
-        .map(|path| path.display().to_string())
-        .unwrap_or_default();
-    let path_label = gtk::Label::builder()
-        .label(location)
-        .halign(gtk::Align::Start)
-        .ellipsize(gtk::pango::EllipsizeMode::Middle)
-        .css_classes(["dim-label", "caption"])
-        .build();
     summary.append(&name_label);
-    summary.append(&path_label);
 
     let metadata = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -1705,6 +1693,16 @@ fn show_image_details(
     image_heading.append(&image_name_label);
     image_heading.append(&format_badge);
     details_panel.append(&image_heading);
+
+    let image_path_label = gtk::Label::builder()
+        .label(candidate.path.display().to_string())
+        .halign(gtk::Align::Start)
+        .hexpand(true)
+        .wrap(true)
+        .selectable(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
+    details_panel.append(&image_path_label);
 
     let usage_check = ensure_image_not_in_use(&candidate.path, None);
     let in_use = matches!(
