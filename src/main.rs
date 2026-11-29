@@ -272,6 +272,7 @@ struct DiscoveryUi {
     result_count_label: gtk::Label,
     estimate_manager: EstimateManager,
     active_technical_popover: Rc<RefCell<Option<gtk::Popover>>>,
+    optimize_action_area: gtk::Box,
     window: adw::ApplicationWindow,
 }
 
@@ -285,6 +286,7 @@ struct ImagesPage {
     images_count: gtk::Label,
     result_count_label: gtk::Label,
     active_technical_popover: Rc<RefCell<Option<gtk::Popover>>>,
+    optimize_action_area: gtk::Box,
 }
 
 struct DiscoveryView<'a> {
@@ -303,6 +305,7 @@ struct DiscoveryView<'a> {
     dashboard_savings_status: &'a gtk::Label,
     estimate_manager: &'a EstimateManager,
     active_technical_popover: &'a Rc<RefCell<Option<gtk::Popover>>>,
+    optimize_action_area: &'a gtk::Box,
     scan_button: &'a gtk::Button,
     window: &'a adw::ApplicationWindow,
 }
@@ -427,6 +430,7 @@ fn build_ui(application: &adw::Application) {
     let images_count = images_page.images_count.clone();
     let result_count_label = images_page.result_count_label.clone();
     let active_technical_popover = images_page.active_technical_popover.clone();
+    let optimize_action_area = images_page.optimize_action_area.clone();
 
     let pages = [
         ("Dashboard", "view-grid-symbolic"),
@@ -515,6 +519,7 @@ fn build_ui(application: &adw::Application) {
         result_count_label,
         estimate_manager,
         active_technical_popover,
+        optimize_action_area,
         window: window.clone(),
     };
     connect_discovery(&discovery_ui);
@@ -1172,7 +1177,6 @@ fn make_images_page(
         .spacing(8)
         .build();
     left_panel.append(&list_scrolled);
-    left_panel.append(&optimize_action_area);
 
     let details_panel = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -1341,6 +1345,7 @@ fn make_images_page(
         images_count,
         result_count_label,
         active_technical_popover,
+        optimize_action_area,
     }
 }
 
@@ -1362,6 +1367,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.result_count_label.clone(),
         ui.estimate_manager.clone(),
         ui.active_technical_popover.clone(),
+        ui.optimize_action_area.clone(),
         ui.window.clone(),
     );
 
@@ -1383,6 +1389,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             result_count_label,
             estimate_manager,
             active_technical_popover,
+            optimize_action_area,
             window,
         ) = scan_ui.clone();
 
@@ -1419,6 +1426,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let result_count_label = result_count_label.clone();
             let estimate_manager = estimate_manager.clone();
             let active_technical_popover = active_technical_popover.clone();
+            let optimize_action_area = optimize_action_area.clone();
             let window = window.clone();
             let scan_button_for_rows = images_button.clone();
 
@@ -1448,6 +1456,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
                             dashboard_savings_status: &dashboard_savings_status,
                             estimate_manager: &estimate_manager,
                             active_technical_popover: &active_technical_popover,
+                            optimize_action_area: &optimize_action_area,
                             scan_button: &scan_button_for_rows,
                             window: &window,
                         },
@@ -1562,6 +1571,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
                 candidate,
                 view.results_list,
                 view.active_technical_popover,
+                view.optimize_action_area,
                 view.window,
                 view.scan_button,
                 &view.estimate_manager.logs,
@@ -1878,6 +1888,7 @@ fn make_image_inventory_row(
     candidate: &ImageCandidate,
     results_list: &gtk::ListBox,
     active_technical_popover: &Rc<RefCell<Option<gtk::Popover>>>,
+    optimize_action_area: &gtk::Box,
     window: &adw::ApplicationWindow,
     scan_button: &gtk::Button,
     logs: &LogManager,
@@ -1958,6 +1969,34 @@ fn make_image_inventory_row(
     });
     metadata.append(&technical_button);
 
+    let (can_optimize, optimize_tooltip) = image_optimization_availability(candidate);
+    let optimize_button = gtk::Button::from_icon_name("system-run-symbolic");
+    optimize_button.add_css_class("flat");
+    optimize_button.add_css_class("circular");
+    optimize_button.set_tooltip_text(Some(optimize_tooltip));
+    optimize_button.set_sensitive(can_optimize);
+    let row_for_optimize = row.clone();
+    let list_for_optimize = results_list.clone();
+    let action_area_for_optimize = optimize_action_area.clone();
+    optimize_button.connect_clicked(move |_| {
+        // Selecting the row builds its image-specific optimization controls.
+        // Defer the activation until the row-selected handler has populated them.
+        list_for_optimize.select_row(Some(&row_for_optimize));
+        let action_area = action_area_for_optimize.clone();
+        gtk::glib::idle_add_local_once(move || {
+            let Some(action_row) = action_area.first_child() else {
+                return;
+            };
+            let Some(button) = action_row.first_child().and_downcast::<gtk::Button>() else {
+                return;
+            };
+            if button.is_sensitive() {
+                button.emit_clicked();
+            }
+        });
+    });
+    metadata.append(&optimize_button);
+
     let delete_button = gtk::Button::from_icon_name("user-trash-symbolic");
     delete_button.add_css_class("flat");
     delete_button.add_css_class("circular");
@@ -1983,6 +2022,43 @@ fn make_image_inventory_row(
 
     row
 }
+fn image_optimization_availability(candidate: &ImageCandidate) -> (bool, &'static str) {
+    let in_use = ensure_image_not_in_use(&candidate.path, None).is_err();
+    if in_use {
+        return (false, "Unavailable: this image is currently open by another process.");
+    }
+    if image_health(candidate) == ImageHealth::Critical {
+        return (false, "Unavailable: QEMU reported corruption or consistency-check errors.");
+    }
+    let can_estimate = current_format_compression(candidate.format, &candidate.details)
+        .iter()
+        .any(|method| {
+            method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported
+        });
+    if !can_estimate {
+        return (false, "A compression estimate is not available for this format or its detected subformat.");
+    }
+    if image_health(candidate) == ImageHealth::Warning {
+        return (false, "Unavailable: resolve the reported image warnings before optimization.");
+    }
+    let has_backing = candidate.details.backing_file.as_ref().is_some_and(|value| !value.is_empty())
+        || candidate.details.backing_chain.as_ref().is_some_and(|chain| chain.len() > 1);
+    if has_backing {
+        return (false, "Unavailable: this image depends on a backing file.");
+    }
+    let has_snapshots = candidate.details.snapshots.as_ref().is_some_and(|snapshots| !snapshots.is_empty());
+    if has_snapshots {
+        return (false, "Unavailable: internal snapshots must be preserved before optimization.");
+    }
+    let qcow2_check_passed = candidate.format
+        != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
+        || candidate.details.consistency_check.as_ref().is_some_and(|check| check.exit_code == 0);
+    if !qcow2_check_passed {
+        return (false, "Unavailable: a successful QCOW2 integrity check is required.");
+    }
+    (true, "Optimize image")
+}
+
 fn reset_details_panel(details_panel: &gtk::Box) {
     while let Some(child) = details_panel.first_child() {
         details_panel.remove(&child);
