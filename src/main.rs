@@ -1394,7 +1394,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
 
     let compress_button = gtk::Button::with_label("Compress image");
     compress_button.set_halign(gtk::Align::Start);
-    compress_button.add_css_class("suggested-action");
+    compress_button.add_css_class("destructive-action");
     compress_button.set_sensitive(false);
 
     confirm_shutdown.connect_toggled({
