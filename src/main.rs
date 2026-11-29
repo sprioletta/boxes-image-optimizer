@@ -1418,6 +1418,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         move |_| {
             button.set_sensitive(false);
             backup.set_sensitive(false);
+            confirmation.set_sensitive(false);
             progress.set_visible(true);
             results.set_visible(false);
             while let Some(child) = results.first_child() {
