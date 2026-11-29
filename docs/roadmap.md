@@ -1,38 +1,39 @@
-# Roadmap
+# Product roadmap
 
-## Phase 0 — foundation
-- [x] Establish repository and architecture baseline
-- [x] Compile-ready application skeleton and CI
-- [x] Documentation and safety constraints
+This document separates capabilities that are part of the current application from optional extensions. It is not a description of unfinished prototype phases.
 
-## Phase 1 — GNOME application shell
-- [x] Adwaita navigation and page structure
-- [x] Dashboard and explicit empty states
-- [ ] Keyboard/accessibility and responsive layout
+## Current product capabilities
 
-## Phase 2 — discovery
-- [x] Read-only filesystem discovery engine
-- [x] Initial extension-based candidate classification
-- [x] Unit tests for formats, recursion, and missing roots
-- [x] Discover existing native and Flatpak GNOME Boxes image folders
-- [x] Explicit asynchronous scan action from Dashboard and Images pages
-- [x] Display discovered paths, extension-derived formats, file sizes, totals, and filesystem issues
-- [ ] User-configured locations and additional libvirt storage pools
-- [ ] File signature and QEMU metadata verification
-- [ ] More complete UI treatment for inaccessible paths and scan cancellation
+- Native GTK 4/libadwaita desktop application.
+- Automatic discovery of images in the standard native and Flatpak GNOME Boxes directories.
+- QEMU-based format identification and metadata inspection.
+- QCOW2 integrity, allocation-map, backing-chain, and internal-snapshot diagnostics.
+- Image inventory search, health summaries, capacity information, and expandable technical details.
+- Shared, cached sampled compression estimates.
+- In-place optimization for supported QCOW, QCOW2, and VMDK streamOptimized images.
+- Temporary output generation, content comparison, QCOW2 verification, backup retention, and rollback handling.
+- GitHub Actions checks for formatting, compilation, unit tests, and Clippy.
 
-## Phase 3 — analysis
-- Storage and virtual-capacity reporting
-- Read-only image inspection
-- Conservative savings estimation
+## Potential future extensions
 
-## Phase 4 — optimization
-- Candidate output generation
-- Validation and reporting
-- Recovery-oriented workflow
+The following items are not part of the current user interface or supported workflow. They should be designed and implemented only when there is a clear product requirement:
 
-## Phase 5 — polish
-- Tasks, history, preferences, notifications, localization
+- User-configured image directories and additional libvirt storage pools.
+- Reliable VM activity integration, if a safe and supported source of state becomes available.
+- Persistent operation history and detailed operation reports.
+- A task queue for multiple long-running operations.
+- Preferences, notifications, and desktop integration improvements.
+- Additional packaging and distribution channels, including Flatpak.
+- Expanded localization and accessibility review.
 
-## Phase 6 — packaging
-- CI/release pipeline, Flatpak, documentation, releases
+## Release-quality principles
+
+Future changes should preserve the following product standards:
+
+1. Never describe an estimate as a guaranteed result.
+2. Keep read-only inspection separate from operations that modify images.
+3. Explain why an operation is unavailable and what the user can do next.
+4. Preserve the original until the converted output has passed all required checks.
+5. Never overwrite an existing backup.
+6. Keep primary workflows clear and advanced diagnostics discoverable without overwhelming the interface.
+7. Update user documentation whenever behavior, supported formats, safety conditions, or visible terminology changes.
