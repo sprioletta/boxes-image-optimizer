@@ -1401,6 +1401,34 @@ fn show_image_details(
         details_panel.remove(&child);
     }
 
+    let image_heading = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+    let image_name = candidate
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| candidate.path.display().to_string());
+    let image_name_label = gtk::Label::builder()
+        .label(image_name)
+        .halign(gtk::Align::Start)
+        .hexpand(true)
+        .ellipsize(gtk::pango::EllipsizeMode::Middle)
+        .css_classes(["title-2"])
+        .build();
+    let format_badge = make_tag_badge(&candidate.format.as_str().to_ascii_uppercase(), "accent");
+    image_heading.append(&image_name_label);
+    image_heading.append(&format_badge);
+    details_panel.append(&image_heading);
+
+    let file_size_label = gtk::Label::builder()
+        .label(format!("File size: {}", format_size(candidate.file_size)))
+        .halign(gtk::Align::Start)
+        .css_classes(["caption", "dim-label"])
+        .build();
+    details_panel.append(&file_size_label);
+
     let health = image_health(candidate);
     let (summary_text, summary_style) = match health {
         ImageHealth::Critical => ("Image unavailable: corruption was reported.", "error"),
@@ -1414,11 +1442,6 @@ fn show_image_details(
         ),
         ImageHealth::NoAnomalyReported => ("No issue reported by the available checks.", "success"),
     };
-    let summary = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(8)
-        .margin_bottom(4)
-        .build();
     let summary_label = gtk::Label::builder()
         .label(summary_text)
         .halign(gtk::Align::Start)
@@ -1426,8 +1449,7 @@ fn show_image_details(
         .wrap(true)
         .css_classes([summary_style])
         .build();
-    summary.append(&summary_label);
-    details_panel.append(&summary);
+    details_panel.append(&summary_label);
 
     let metrics = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
