@@ -1,5 +1,5 @@
 use adw::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -21,7 +21,6 @@ fn main() {
 
 struct DiscoveryUi {
     scan_button: gtk::Button,
-    dashboard_scan_button: gtk::Button,
     status_label: gtk::Label,
     results_list: gtk::ListBox,
     details_panel: gtk::Box,
@@ -79,12 +78,7 @@ fn build_ui(application: &adw::Application) {
         .vexpand(true)
         .build();
 
-    let dashboard_scan_button = gtk::Button::with_label("Analyze images");
-    dashboard_scan_button.add_css_class("suggested-action");
-    dashboard_scan_button.set_halign(gtk::Align::Start);
-
-    let (dashboard, dashboard_count, dashboard_storage) =
-        make_dashboard_page(&dashboard_scan_button);
+    let (dashboard, dashboard_count, dashboard_storage) = make_dashboard_page();
     stack.add_named(&dashboard, Some("dashboard"));
 
     let images_page = make_images_page();
@@ -173,7 +167,6 @@ fn build_ui(application: &adw::Application) {
 
     let discovery_ui = DiscoveryUi {
         scan_button,
-        dashboard_scan_button,
         status_label,
         results_list,
         details_panel,
@@ -184,10 +177,23 @@ fn build_ui(application: &adw::Application) {
     };
     connect_discovery(&discovery_ui);
 
+    let initial_scan_started = Rc::new(Cell::new(false));
+    stack.connect_visible_child_notify({
+        let scan_button = discovery_ui.scan_button.clone();
+        let initial_scan_started = initial_scan_started.clone();
+        move |stack| {
+            if stack.visible_child_name().is_some_and(|name| name == "images")
+                && !initial_scan_started.replace(true)
+            {
+                scan_button.emit_clicked();
+            }
+        }
+    });
+
     window.present();
 }
 
-fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, gtk::Label) {
+fn make_dashboard_page() -> (gtk::Widget, gtk::Label, gtk::Label) {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(24)
@@ -259,7 +265,6 @@ fn make_dashboard_page(scan_button: &gtk::Button) -> (gtk::Widget, gtk::Label, g
         .build();
     getting_started.append(&start_title);
     getting_started.append(&start_description);
-    getting_started.append(scan_button);
     let getting_started_frame = gtk::Frame::new(None);
     getting_started_frame.add_css_class("card");
     getting_started_frame.set_child(Some(&getting_started));
@@ -340,8 +345,9 @@ fn make_images_page() -> ImagesPage {
         .orientation(gtk::Orientation::Horizontal)
         .spacing(12)
         .build();
-    let scan_button = gtk::Button::with_label("Analyze images");
-    scan_button.add_css_class("suggested-action");
+    let scan_button = gtk::Button::from_icon_name("view-refresh-symbolic");
+    scan_button.set_tooltip_text(Some("Refresh image analysis"));
+    scan_button.set_accessible_label(Some("Refresh image analysis"));
     let images_count = gtk::Label::builder()
         .label("0 images")
         .halign(gtk::Align::End)
@@ -360,9 +366,7 @@ fn make_images_page() -> ImagesPage {
     ));
 
     let status_label = gtk::Label::builder()
-        .label(
-            "Ready to scan. Close running VMs, then select Analyze images. The scan is read-only.",
-        )
+        .label("Open this page to analyze GNOME Boxes images. The scan is read-only.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -492,7 +496,6 @@ fn make_images_page() -> ImagesPage {
 fn connect_discovery(ui: &DiscoveryUi) {
     let scan_ui = (
         ui.scan_button.clone(),
-        ui.dashboard_scan_button.clone(),
         ui.status_label.clone(),
         ui.results_list.clone(),
         ui.details_panel.clone(),
@@ -502,10 +505,9 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.images_count.clone(),
     );
 
-    for button in [&ui.scan_button, &ui.dashboard_scan_button] {
+    {
         let (
             images_button,
-            dashboard_button,
             status_label,
             results_list,
             details_panel,
@@ -515,9 +517,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
             images_count,
         ) = scan_ui.clone();
 
-        button.connect_clicked(move |_| {
+        images_button.connect_clicked(move |_| {
             images_button.set_sensitive(false);
-            dashboard_button.set_sensitive(false);
             status_label.set_label("Inspecting GNOME Boxes files with qemu-img… ");
 
             while let Some(child) = results_list.first_child() {
@@ -533,7 +534,6 @@ fn connect_discovery(ui: &DiscoveryUi) {
             // Fn callback and may run more than once, so its captured handles
             // must remain available for subsequent clicks.
             let images_button = images_button.clone();
-            let dashboard_button = dashboard_button.clone();
             let status_label = status_label.clone();
             let results_list = results_list.clone();
             let details_panel = details_panel.clone();
@@ -574,7 +574,6 @@ fn connect_discovery(ui: &DiscoveryUi) {
                 }
 
                 images_button.set_sensitive(true);
-                dashboard_button.set_sensitive(true);
             });
         });
     }
