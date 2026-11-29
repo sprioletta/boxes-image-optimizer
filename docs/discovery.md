@@ -23,7 +23,7 @@ For each recognized image, the application records the filesystem file size and 
 
 ### Health assessment
 
-The inventory presents diagnostic states plus a separate availability state:
+The inventory presents diagnostic states plus a separate availability state. Known corruption and review findings take precedence; otherwise an active image is labeled **In use** rather than being presented as clean:
 
 - **In use:** another process has the image open. Full diagnostics and compression estimates are skipped, and optimization is disabled. This is an availability state, not a health assessment.
 
