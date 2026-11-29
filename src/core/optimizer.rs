@@ -10,6 +10,7 @@ use super::compression::{
 use super::discovery::{ImageDetails, ImageFormat};
 use std::fs::{self, File, OpenOptions};
 use std::io;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -397,12 +398,14 @@ fn create_temp_directory(parent: &Path) -> Result<PathBuf, String> {
             ".boxes-image-optimizer-{}-{sequence}",
             std::process::id()
         ));
-        match fs::create_dir(&path) {
+        let mut builder = fs::DirBuilder::new();
+        builder.mode(0o700);
+        match builder.create(&path) {
             Ok(()) => return Ok(path),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => {
                 return Err(format!(
-                    "Could not create a temporary directory beside the image: {error}"
+                    "Could not create a private temporary directory beside the image: {error}"
                 ));
             }
         }
