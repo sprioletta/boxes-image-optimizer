@@ -1458,9 +1458,7 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
         .halign(gtk::Align::End)
         .valign(gtk::Align::Center)
         .build();
-    let format_badge = make_tag_badge(&candidate.format.as_str().to_ascii_lowercase(), "accent");
     metadata.append(&make_health_badge(candidate));
-    metadata.append(&format_badge);
 
     row_content.append(&icon);
     row_content.append(&summary);
