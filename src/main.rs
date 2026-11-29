@@ -2268,7 +2268,6 @@ fn show_image_details(
     }
     details_panel.append(&metrics);
 
-
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
     details_panel.append(&make_compression_estimator(candidate, context));
@@ -2525,8 +2524,6 @@ fn show_image_details(
             .build();
         details_panel.append(&empty_label);
     }
-
-
 }
 
 fn make_compression_estimator(
