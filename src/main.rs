@@ -281,11 +281,11 @@ fn build_ui(application: &adw::Application) {
     let images_count = images_page.images_count.clone();
 
     let pages = [
-        ("dashboard", "Dashboard", "view-grid-symbolic"),
-        ("images", "Images", "drive-harddisk-symbolic"),
+        ("Dashboard", "view-grid-symbolic"),
+        ("Images", "drive-harddisk-symbolic"),
     ];
 
-    for (name, label, icon_name) in pages {
+    for (label, icon_name) in pages {
         let row = gtk::ListBoxRow::new();
         let row_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -2162,11 +2162,3 @@ fn format_size(bytes: u64) -> String {
     }
 }
 
-fn make_page(title: &str, description: &str) -> gtk::Widget {
-    let status = adw::StatusPage::builder()
-        .title(title)
-        .description(description)
-        .icon_name("drive-harddisk-symbolic")
-        .build();
-    status.upcast()
-}
