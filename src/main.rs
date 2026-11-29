@@ -798,8 +798,10 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .build();
     compression_monitor.add_css_class("card");
     compression_monitor.append(&monitor_header);
+    compression_status.set_margin_start(36);
     compression_monitor.append(&compression_status);
     compression_progress.set_margin_top(4);
+    compression_progress.set_margin_start(36);
     compression_monitor.append(&compression_progress);
 
     let search_entry = gtk::SearchEntry::builder()
