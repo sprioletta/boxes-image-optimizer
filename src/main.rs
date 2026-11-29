@@ -2453,7 +2453,7 @@ fn show_image_details(
             dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
             dialog.set_default_response(Some("cancel"));
             dialog.set_close_response("cancel");
-            dialog.connect_response({
+            dialog.connect_response(Some("delete"), {
                 let path = path.clone();
                 let scan_button = scan_button.clone();
                 let logs = logs.clone();
