@@ -2592,6 +2592,8 @@ fn make_compression_estimator(
         let path = candidate.path.clone();
         let format = candidate.format;
         let details = candidate.details.clone();
+        let source_file_size = candidate.file_size;
+        let source_virtual_size = candidate.details.virtual_size;
         let button = optimize_button.clone();
         let results = operation_results.clone();
         let keep_backup_setting = keep_backup_setting.clone();
@@ -2644,8 +2646,8 @@ fn make_compression_estimator(
                 compression_busy.set(true);
                 logs.log("INFO", format!("Conversion started: {}", path.display()));
                 logs.log("DEBUG", format!("Source format: {}", format.as_str()));
-                logs.log("DEBUG", format!("Source physical size: {} bytes", candidate.file_size));
-                if let Some(size) = candidate.details.virtual_size {
+                logs.log("DEBUG", format!("Source physical size: {source_file_size} bytes"));
+                if let Some(size) = source_virtual_size {
                     logs.log("DEBUG", format!("Source virtual capacity: {size} bytes"));
                 }
                 logs.log("DEBUG", format!("Backup enabled: {}", keep_backup_setting.get()));
