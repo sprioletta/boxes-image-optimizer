@@ -240,8 +240,8 @@ fn build_ui(application: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(application)
         .title("Boxes Image Optimizer")
-        .default_width(1120)
-        .default_height(760)
+        .default_width(1360)
+        .default_height(900)
         .build();
 
     let header = adw::HeaderBar::new();
@@ -711,11 +711,11 @@ fn make_metric_card(title: &str, value: &str, detail: &str) -> (gtk::Widget, gtk
 fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(16)
-        .margin_top(24)
-        .margin_bottom(24)
-        .margin_start(24)
-        .margin_end(24)
+        .spacing(12)
+        .margin_top(20)
+        .margin_bottom(20)
+        .margin_start(20)
+        .margin_end(20)
         .build();
 
     let heading = gtk::Label::builder()
@@ -723,13 +723,6 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .halign(gtk::Align::Start)
         .css_classes(["title-1"])
         .build();
-    let description = gtk::Label::builder()
-        .label("Inspect and optimize virtual disk images.")
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .css_classes(["dim-label"])
-        .build();
-
     let toolbar = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(12)
@@ -742,6 +735,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .hexpand(true)
         .css_classes(["dim-label"])
         .build();
+    toolbar.append(&heading);
     toolbar.append(&scan_button);
     toolbar.append(&images_count);
 
@@ -758,54 +752,30 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .build();
     let compression_busy = Rc::new(Cell::new(false));
 
-    let monitor_icon = gtk::Image::from_icon_name("document-save-symbolic");
-    monitor_icon.set_pixel_size(24);
-    monitor_icon.set_valign(gtk::Align::Center);
-
     let monitor_title = gtk::Label::builder()
         .label("Optimization activity")
         .halign(gtk::Align::Start)
-        .css_classes(["title-3"])
+        .css_classes(["heading"])
         .build();
-    let monitor_description = gtk::Label::builder()
-        .label("Background progress and result for the current disk optimization.")
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .css_classes(["dim-label", "caption"])
-        .build();
-    let monitor_heading = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(4)
-        .hexpand(true)
-        .build();
-    monitor_heading.append(&monitor_title);
-    monitor_heading.append(&monitor_description);
 
+    // A single content column keeps the title, status and progress bar on
+    // the same visual axis without spacer widgets or icon-width offsets.
     let compression_monitor = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(8)
-        .margin_top(16)
-        .margin_bottom(16)
+        .spacing(6)
+        .margin_top(12)
+        .margin_bottom(12)
         .margin_start(16)
         .margin_end(16)
         .build();
     compression_monitor.add_css_class("card");
-
-    // Keep the icon in its own column and align every text element to the
-    // same second column. A grid avoids relying on an empty spacer widget.
-    let monitor_layout = gtk::Grid::builder()
-        .column_spacing(12)
-        .row_spacing(8)
-        .hexpand(true)
-        .build();
-    monitor_icon.set_valign(gtk::Align::Start);
-    monitor_layout.attach(&monitor_icon, 0, 0, 1, 1);
-    monitor_layout.attach(&monitor_heading, 1, 0, 1, 1);
-    monitor_layout.attach(&compression_status, 1, 1, 1, 1);
-    compression_progress.set_margin_top(4);
+    compression_status.set_halign(gtk::Align::Fill);
+    compression_status.set_wrap(false);
+    compression_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
     compression_progress.set_hexpand(true);
-    monitor_layout.attach(&compression_progress, 1, 2, 1, 1);
-    compression_monitor.append(&monitor_layout);
+    compression_monitor.append(&monitor_title);
+    compression_monitor.append(&compression_status);
+    compression_monitor.append(&compression_progress);
 
     let search_entry = gtk::SearchEntry::builder()
         .placeholder_text("Search images by name, location or format")
@@ -816,10 +786,11 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     ));
 
     let status_label = gtk::Label::builder()
-        .label("The inventory is refreshed automatically at startup. Refresh runs read-only discovery and diagnostics.")
+        .label("Inventory is refreshed automatically at startup.")
         .halign(gtk::Align::Start)
-        .wrap(true)
-        .css_classes(["dim-label"])
+        .wrap(false)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["dim-label", "caption"])
         .build();
 
     let results_list = gtk::ListBox::builder()
@@ -846,18 +817,18 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
             .unwrap_or(false)
     });
     let list_scrolled = gtk::ScrolledWindow::builder()
-        .min_content_width(300)
+        .min_content_width(260)
         .vexpand(true)
         .child(&results_list)
         .build();
 
     let details_panel = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(16)
-        .margin_bottom(16)
-        .margin_start(20)
-        .margin_end(20)
+        .spacing(10)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(16)
+        .margin_end(16)
         .build();
     let details_placeholder = adw::StatusPage::builder()
         .icon_name("document-properties-symbolic")
@@ -918,24 +889,22 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     });
 
     let details_scrolled = gtk::ScrolledWindow::builder()
-        .min_content_width(420)
+        .min_content_width(360)
         .vexpand(true)
         .child(&details_panel)
         .build();
 
     let split_view = gtk::Paned::builder()
         .orientation(gtk::Orientation::Horizontal)
-        .position(360)
+        .position(400)
         .wide_handle(true)
-        .shrink_start_child(false)
-        .shrink_end_child(false)
+        .shrink_start_child(true)
+        .shrink_end_child(true)
         .start_child(&list_scrolled)
         .end_child(&details_scrolled)
         .vexpand(true)
         .build();
 
-    content.append(&heading);
-    content.append(&description);
     content.append(&toolbar);
     content.append(&search_entry);
     content.append(&status_label);
