@@ -315,7 +315,7 @@ fn build_ui(application: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(application)
         .title("Boxes Image Optimizer")
-        .default_width(1360)
+        .default_width(1600)
         .default_height(900)
         .build();
 
