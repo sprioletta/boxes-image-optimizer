@@ -2597,7 +2597,7 @@ fn show_preferences(
 
     let page = adw::PreferencesPage::new();
     page.set_title("General");
-    page.set_icon_name("preferences-system-symbolic");
+    page.set_icon_name(Some("preferences-system-symbolic"));
 
     let group = adw::PreferencesGroup::new();
     group.set_title("Optimization");
