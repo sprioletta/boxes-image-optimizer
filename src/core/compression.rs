@@ -135,9 +135,9 @@ const MAX_COMPRESSION_SAMPLES: usize = 16;
 
 /// Estimate final file size and overall reduction from read-only guest-data samples.
 ///
-/// Compression savings are extrapolated across allocated, not-already-compressed data
-/// extents. Preallocated-but-unused extents reported by QEMU are counted separately as
-/// reclaimable space. This remains an estimate, not a guarantee.
+/// QEMU's required output size is used as a conservative baseline. The sampled
+/// compression ratio is applied to all allocated logical data, including extents
+/// already compressed in the source. This remains an estimate, not a guarantee.
 pub fn estimate_current_format_compression(
     path: &std::path::Path,
     format: ImageFormat,
@@ -179,6 +179,7 @@ pub fn estimate_current_format_compression(
         .iter()
         .map(|extent| extent.length)
         .fold(0_u64, u64::saturating_add);
+    let required_bytes = measure_required_output_bytes(path, format, details)?;
     let offsets = select_compression_sample_offsets(&extents);
     if offsets.is_empty() {
         return Err("Not enough contiguous allocated guest data for a 256 KiB sample.".to_owned());
@@ -219,7 +220,7 @@ pub fn estimate_current_format_compression(
         sampled_bytes,
         deflate_compressed,
         data_bytes,
-        preallocated_bytes,
+        required_bytes,
         original_file_bytes,
     );
     let zstd = zstd_compressed.map(|compressed| {
@@ -228,7 +229,7 @@ pub fn estimate_current_format_compression(
             sampled_bytes,
             compressed,
             data_bytes,
-            preallocated_bytes,
+            required_bytes,
             original_file_bytes,
         )
     });
@@ -251,10 +252,6 @@ fn parse_compression_data_extents(map: &serde_json::Value) -> Vec<DataExtent> {
         .filter_map(|extent| {
             if extent.get("data").and_then(serde_json::Value::as_bool) != Some(true)
                 || extent.get("zero").and_then(serde_json::Value::as_bool) == Some(true)
-                || extent
-                    .get("compressed")
-                    .and_then(serde_json::Value::as_bool)
-                    == Some(true)
             {
                 return None;
             }
@@ -278,6 +275,62 @@ fn estimate_preallocated_bytes(map: &serde_json::Value) -> u64 {
         })
         .filter_map(|extent| extent.get("length").and_then(serde_json::Value::as_u64))
         .fold(0_u64, u64::saturating_add)
+}
+
+/// Ask QEMU for a conservative output-size baseline using the destination options
+/// used by conversion. `measure` does not model `convert -c`; sampled savings are
+/// applied separately to the logical data extents.
+fn measure_required_output_bytes(
+    path: &std::path::Path,
+    format: ImageFormat,
+    details: &ImageDetails,
+) -> Result<u64, String> {
+    let mut command = Command::new("qemu-img");
+    command
+        .arg("measure")
+        .arg("--output=json")
+        .arg("-f")
+        .arg(qemu_format_name(format))
+        .arg("-O")
+        .arg(qemu_format_name(format));
+
+    match format {
+        ImageFormat::Qcow | ImageFormat::Qcow2 => {
+            let compatibility = details
+                .qcow2
+                .as_ref()
+                .and_then(|qcow2| qcow2.compatibility.as_deref())
+                .unwrap_or("1.1");
+            command.arg("-o").arg(format!(
+                "compat={compatibility},compression_type=zlib"
+            ));
+        }
+        ImageFormat::Vmdk => {
+            command.arg("-o").arg("subformat=streamOptimized");
+        }
+        _ => {}
+    }
+
+    let output = command.arg(path).output().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            "Required QEMU utility not found: qemu-img".to_owned()
+        } else {
+            format!("Could not start qemu-img measure: {error}")
+        }
+    })?;
+    if !output.status.success() {
+        return Err(format!(
+            "qemu-img measure failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+
+    let measured: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("qemu-img measure returned invalid JSON: {error}"))?;
+    measured
+        .get("required")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| "qemu-img measure did not return a required output size.".to_owned())
 }
 
 fn select_compression_sample_offsets(extents: &[DataExtent]) -> Vec<u64> {
@@ -429,25 +482,24 @@ fn build_algorithm_estimate(
     algorithm: &'static str,
     sampled_bytes: u64,
     compressed_sample_bytes: u64,
-    uncompressed_data_bytes: u64,
-    preallocated_bytes: u64,
+    logical_data_bytes: u64,
+    required_output_bytes: u64,
     original_file_bytes: u64,
 ) -> AlgorithmEstimate {
     let compressed_sample_bytes = compressed_sample_bytes.min(sampled_bytes);
     let estimated_payload_savings = if sampled_bytes == 0 {
         0
     } else {
-        ((uncompressed_data_bytes as u128 * (sampled_bytes - compressed_sample_bytes) as u128)
+        ((logical_data_bytes as u128 * (sampled_bytes - compressed_sample_bytes) as u128)
             / sampled_bytes as u128) as u64
     };
-    let estimated_savings_bytes = estimated_payload_savings
-        .saturating_add(preallocated_bytes)
-        .min(original_file_bytes);
-    let estimated_final_file_bytes = original_file_bytes.saturating_sub(estimated_savings_bytes);
+    let estimated_final_file_bytes = required_output_bytes.saturating_sub(estimated_payload_savings);
     let estimated_savings_percent = if original_file_bytes == 0 {
         0.0
     } else {
-        estimated_savings_bytes as f64 / original_file_bytes as f64 * 100.0
+        (original_file_bytes as f64 - estimated_final_file_bytes as f64)
+            / original_file_bytes as f64
+            * 100.0
     };
     AlgorithmEstimate {
         algorithm,
@@ -505,16 +557,18 @@ mod tests {
     }
 
     #[test]
-    fn excludes_already_compressed_extents_from_additional_savings() {
+    fn includes_already_compressed_logical_data_but_excludes_zero_extents() {
         let map = serde_json::json!([
             {"start": 0, "length": 262144, "data": true},
             {"start": 262144, "length": 262144, "data": true, "compressed": true},
             {"start": 524288, "length": 262144, "data": true, "zero": true}
         ]);
         let extents = super::parse_compression_data_extents(&map);
-        assert_eq!(extents.len(), 1);
+        assert_eq!(extents.len(), 2);
         assert_eq!(extents[0].start, 0);
         assert_eq!(extents[0].length, 262144);
+        assert_eq!(extents[1].start, 262144);
+        assert_eq!(extents[1].length, 262144);
     }
 
     #[test]
@@ -593,17 +647,24 @@ mod tests {
 
     #[test]
     fn estimates_final_file_size_and_overall_compression_rate() {
-        let estimate = super::build_algorithm_estimate("test", 100, 40, 1_000, 200, 2_000);
-        assert_eq!(estimate.estimated_final_file_bytes, 1_200);
-        assert_eq!(estimate.estimated_savings_percent, 40.0);
+        let estimate = super::build_algorithm_estimate("test", 100, 40, 1_000, 2_000, 2_000);
+        assert_eq!(estimate.estimated_final_file_bytes, 400);
+        assert_eq!(estimate.estimated_savings_percent, 80.0);
 
-        let incompressible = super::build_algorithm_estimate("test", 100, 120, 1_000, 200, 2_000);
-        assert_eq!(incompressible.estimated_final_file_bytes, 1_800);
-        assert_eq!(incompressible.estimated_savings_percent, 10.0);
+        let incompressible =
+            super::build_algorithm_estimate("test", 100, 120, 1_000, 2_000, 2_000);
+        assert_eq!(incompressible.estimated_final_file_bytes, 1_000);
+        assert_eq!(incompressible.estimated_savings_percent, 50.0);
 
-        let capped = super::build_algorithm_estimate("test", 100, 0, 5_000, 0, 2_000);
-        assert_eq!(capped.estimated_final_file_bytes, 0);
-        assert_eq!(capped.estimated_savings_percent, 100.0);
+        let smaller_than_original =
+            super::build_algorithm_estimate("test", 100, 0, 5_000, 2_000, 2_000);
+        assert_eq!(smaller_than_original.estimated_final_file_bytes, 0);
+        assert_eq!(smaller_than_original.estimated_savings_percent, 100.0);
+
+        let larger_than_original =
+            super::build_algorithm_estimate("test", 100, 100, 1_000, 2_500, 2_000);
+        assert_eq!(larger_than_original.estimated_final_file_bytes, 2_500);
+        assert_eq!(larger_than_original.estimated_savings_percent, -25.0);
     }
 
     #[test]
