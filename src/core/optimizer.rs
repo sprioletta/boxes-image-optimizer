@@ -265,6 +265,11 @@ fn compress_image_in_place_with_operations(
         || current_metadata.dev() != source_metadata.dev()
         || current_metadata.ino() != source_metadata.ino()
         || current_metadata.nlink() != source_metadata.nlink()
+        || current_metadata.uid() != source_metadata.uid()
+        || current_metadata.gid() != source_metadata.gid()
+        || current_metadata.mode() != source_metadata.mode()
+        || current_metadata.ctime() != source_metadata.ctime()
+        || current_metadata.ctime_nsec() != source_metadata.ctime_nsec()
         || current_metadata.len() != original_bytes
         || (original_modified.is_some() && current_metadata.modified().ok() != original_modified)
     {
@@ -275,10 +280,10 @@ fn compress_image_in_place_with_operations(
         );
     }
 
-    if let Err(error) = fs::set_permissions(&temp_output, source_metadata.permissions()) {
+    if let Err(error) = copy_file_metadata(path, &temp_output) {
         let _ = fs::remove_dir_all(&temp_dir);
         return Err(format!(
-            "Could not preserve source file permissions: {error}"
+            "Could not preserve source ownership, permissions, ACLs, or extended attributes: {error}"
         ));
     }
 
@@ -339,6 +344,11 @@ fn compress_image_in_place_with_operations(
         || source_after_backup.dev() != source_metadata.dev()
         || source_after_backup.ino() != source_metadata.ino()
         || source_after_backup.nlink() != source_metadata.nlink()
+        || source_after_backup.uid() != source_metadata.uid()
+        || source_after_backup.gid() != source_metadata.gid()
+        || source_after_backup.mode() != source_metadata.mode()
+        || source_after_backup.ctime() != source_metadata.ctime()
+        || source_after_backup.ctime_nsec() != source_metadata.ctime_nsec()
         || source_after_backup.len() != original_bytes
         || (original_modified.is_some() && source_after_backup.modified().ok() != original_modified)
     {
@@ -627,15 +637,61 @@ fn create_backup_copy(
                 ));
             }
         }
-        if let Err(error) = fs::set_permissions(&candidate, permissions) {
+        if let Err(error) = copy_file_metadata(path, &candidate) {
             let _ = fs::remove_file(&candidate);
             return Err(format!(
-                "Could not preserve permissions on the .bak copy: {error}"
+                "Could not preserve ownership, permissions, ACLs, or extended attributes on the .bak copy: {error}"
+            ));
+        }
+        if let Err(error) = File::open(&candidate).and_then(|file| file.sync_all()) {
+            let _ = fs::remove_file(&candidate);
+            return Err(format!(
+                "Could not flush .bak metadata to disk: {error}"
             ));
         }
         return Ok(candidate);
     }
     Err("Could not reserve an unused incremented .bak filename.".to_owned())
+}
+
+/// Copy Unix ownership, mode bits, POSIX ACLs, and extended attributes.
+///
+/// POSIX ACLs and SELinux labels are represented as extended attributes on
+/// Linux. Ownership is applied before permissions because chown may clear
+/// set-user-ID and set-group-ID mode bits.
+fn copy_file_metadata(source: &Path, destination: &Path) -> io::Result<()> {
+    let source_metadata = fs::metadata(source)?;
+    let destination_file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(destination)?;
+    let destination_metadata = destination_file.metadata()?;
+
+    if destination_metadata.uid() != source_metadata.uid()
+        || destination_metadata.gid() != source_metadata.gid()
+    {
+        // SAFETY: the descriptor is valid and owned by destination_file.
+        let result = unsafe {
+            libc::fchown(
+                destination_file.as_raw_fd(),
+                source_metadata.uid(),
+                source_metadata.gid(),
+            )
+        };
+        if result == -1 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+
+    fs::set_permissions(destination, source_metadata.permissions())?;
+
+    for name in xattr::list(source)? {
+        if let Some(value) = xattr::get(source, &name)? {
+            xattr::set(destination, &name, &value)?;
+        }
+    }
+
+    Ok(())
 }
 
 fn files_are_identical(left: &Path, right: &Path) -> io::Result<bool> {
@@ -825,7 +881,8 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 mod tests {
     use super::{
         acquire_exclusive_image_lock, create_backup_copy, create_temp_directory,
-        ensure_image_not_in_use, ensure_single_link, next_backup_path, qemu_format_name,
+        copy_file_metadata, ensure_image_not_in_use, ensure_single_link, next_backup_path,
+        qemu_format_name,
     };
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
     use std::ffi::OsString;
@@ -896,6 +953,34 @@ mod tests {
         assert_eq!(metadata.nlink(), 2);
         let error = ensure_single_link(&metadata).expect_err("hard-linked image must be refused");
         assert!(error.contains("multiple hard links"));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn copies_owner_permissions_and_extended_attributes() {
+        let root = test_directory("file-metadata-copy");
+        let source = root.join("source");
+        let destination = root.join("destination");
+        fs::write(&source, b"source data").expect("create source");
+        fs::write(&destination, b"destination data").expect("create destination");
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o640))
+            .expect("set source permissions");
+        xattr::set(&source, "user.boxes-image-optimizer-test", b"metadata")
+            .expect("set source extended attribute");
+
+        copy_file_metadata(&source, &destination).expect("copy source metadata");
+
+        let source_metadata = fs::metadata(&source).expect("source metadata");
+        let destination_metadata = fs::metadata(&destination).expect("destination metadata");
+        assert_eq!(destination_metadata.uid(), source_metadata.uid());
+        assert_eq!(destination_metadata.gid(), source_metadata.gid());
+        assert_eq!(destination_metadata.permissions().mode() & 0o7777, 0o640);
+        assert_eq!(
+            xattr::get(&destination, "user.boxes-image-optimizer-test")
+                .expect("read destination attribute"),
+            Some(b"metadata".to_vec())
+        );
 
         let _ = fs::remove_dir_all(root);
     }
