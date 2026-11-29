@@ -541,6 +541,7 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 mod tests {
     use super::{create_backup_copy, create_temp_directory, next_backup_path, qemu_format_name};
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
+    use std::ffi::OsString;
     use std::fs;
     use std::os::unix::fs::{ExitStatusExt, PermissionsExt};
     use std::path::PathBuf;
