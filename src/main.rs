@@ -1585,13 +1585,13 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Button {
 fn install_app_typography_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
-        "label.title-1 { font-size: 1.6rem; font-weight: 700; }\
-         label.title-2 { font-size: 1.3rem; font-weight: 650; }\
-         label.heading { font-size: 1.05rem; font-weight: 650; }\
-         label.body { font-size: 1rem; font-weight: 400; }\
-         label.caption { font-size: 0.875rem; }\
+        "label.title-1 { font-size: 26px; font-weight: 700; }\
+         label.title-2 { font-size: 21px; font-weight: 600; }\
+         label.heading { font-size: 17px; font-weight: 600; }\
+         label.body { font-size: 16px; font-weight: 400; }\
+         label.caption { font-size: 14px; }\
          button.compact-tag.pill { font-size: 0.88em; padding: 0.12em 0.48em; min-height: 0; min-width: 0; }\
-         button.compact-tag label { font-size: inherit; padding: 0; margin: 0; }",
+         button.compact-tag label { font-size: 0.88em; padding: 0; margin: 0; }",
     );
 
     if let Some(display) = gtk::gdk::Display::default() {
