@@ -745,7 +745,10 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     toolbar.append(&scan_button);
     toolbar.append(&images_count);
 
-    let compression_progress = gtk::ProgressBar::builder().pulse_step(0.08).visible(false).build();
+    let compression_progress = gtk::ProgressBar::builder()
+        .pulse_step(0.08)
+        .visible(false)
+        .build();
     let compression_status = gtk::Label::builder()
         .label("No image optimization is currently running.")
         .halign(gtk::Align::Start)
@@ -1434,7 +1437,13 @@ fn show_image_details(
 
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
-    details_panel.append(&make_compression_estimator(candidate, estimate_manager, compression_status, compression_progress, compression_busy));
+    details_panel.append(&make_compression_estimator(
+        candidate,
+        estimate_manager,
+        compression_status,
+        compression_progress,
+        compression_busy,
+    ));
 
     let sections = [
         (
