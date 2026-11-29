@@ -1694,19 +1694,26 @@ fn show_image_details(
     let in_use = in_use_reason.is_some();
     let health = image_health(candidate);
     let (summary_text, summary_style) = if in_use {
-        ("Image is currently in use by another process. Estimation and optimization are disabled.", "warning")
-    } else { match health {
-        ImageHealth::Critical => ("Image unavailable: corruption was reported.", "error"),
-        ImageHealth::Warning => (
-            "Review recommended: one or more anomalies were reported.",
+        (
+            "Image is currently in use by another process. Estimation and optimization are disabled.",
             "warning",
-        ),
-        ImageHealth::Partial => (
-            "Partial inspection: some diagnostic checks were unavailable.",
-            "dim-label",
-        ),
-        ImageHealth::NoAnomalyReported => ("No issue reported by the available checks.", "success"),
-    }};
+        )
+    } else {
+        match health {
+            ImageHealth::Critical => ("Image unavailable: corruption was reported.", "error"),
+            ImageHealth::Warning => (
+                "Review recommended: one or more anomalies were reported.",
+                "warning",
+            ),
+            ImageHealth::Partial => (
+                "Partial inspection: some diagnostic checks were unavailable.",
+                "dim-label",
+            ),
+            ImageHealth::NoAnomalyReported => {
+                ("No issue reported by the available checks.", "success")
+            }
+        }
+    };
     let metrics = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
