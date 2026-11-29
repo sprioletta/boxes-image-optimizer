@@ -315,7 +315,7 @@ fn build_ui(application: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(application)
         .title("Boxes Image Optimizer")
-        .default_width(1600)
+        .default_width(1360)
         .default_height(900)
         .build();
 
@@ -1294,7 +1294,7 @@ fn make_images_page(
 
     let split_view = gtk::Paned::builder()
         .orientation(gtk::Orientation::Horizontal)
-        .position(380)
+        .position(600)
         .wide_handle(true)
         .shrink_start_child(true)
         .shrink_end_child(true)
