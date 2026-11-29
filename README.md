@@ -1,37 +1,140 @@
 # Boxes Image Optimizer
 
-A native GNOME application for discovering, inspecting, and safely optimizing virtual disk images used by GNOME Boxes and QEMU.
+Boxes Image Optimizer is a native GNOME desktop application for inspecting and optimizing virtual disk images used by GNOME Boxes and QEMU. It combines an automatically refreshed image inventory, read-only diagnostics, sampled compression estimates, and a verified in-place optimization workflow.
 
-**Status:** Early development. Phase 0 foundation is in place and Phase 1 includes the initial dashboard and navigation shell. No disk scanning or image modifications are implemented.
+The interface is built with GTK 4 and libadwaita. QEMU tools provide image-format detection, metadata inspection, consistency checks, allocation maps, conversion, and content verification.
 
-## Features planned
-- Intelligent, read-only image discovery
-- Image metadata and storage summaries
-- Conservative compression estimates
-- Safe optimization to separate candidate files
-- Validation, recovery, and history
-- Native GTK4/libadwaita UI
+## Capabilities
 
-## Safety
-The current app does not scan or modify files. The project requires read-only discovery, conservative activity checks, and validated separate outputs before considering replacement.
+### Image inventory
 
-## Fedora prerequisites
+- Automatically scans the standard per-user image directories used by native and Flatpak installations of GNOME Boxes when the application starts.
+- Refreshes the inventory on request.
+- Identifies supported image formats from QEMU metadata rather than relying only on filename extensions.
+- Displays image location, detected format, file size, virtual capacity, and QEMU-reported allocated size when available.
+- Supports searching by filename, folder path, and detected format.
+- Does not follow symbolic links or scan the entire home directory.
+
+### Image diagnostics
+
+- Provides a concise image-health assessment based on the diagnostic information available.
+- Runs non-repairing QCOW2 consistency checks.
+- Inspects QCOW2 allocation maps, backing-file chains, and internal snapshot metadata.
+- Groups repeated QEMU diagnostics to keep the detail view readable.
+- Keeps advanced metadata in expandable sections so the inventory remains focused on the information needed for everyday decisions.
+
+### Compression assessment
+
+- Reports compression capabilities for the image's existing format.
+- Estimates final file size and potential reduction using a bounded sample of guest data.
+- Uses zlib/DEFLATE for the primary estimate and Zstandard when supported by the detected format and compatibility settings.
+- Shares estimates between the Dashboard and selected-image view, reuses cached results while the file metadata remains unchanged, and processes one estimate at a time.
+
+Estimates are analytical guidance, not a guarantee. Sampling cannot represent every region of an image, and the final result also depends on image metadata, sparse regions, and conversion behavior.
+
+### Verified image optimization
+
+- Optimizes supported QCOW, QCOW2, and VMDK streamOptimized images in their existing format.
+- Creates a temporary output instead of converting directly over the source.
+- Verifies the output format and virtual capacity, compares guest-visible content, and checks QCOW2 consistency before installation.
+- Preserves persistent QCOW2 bitmaps when present and verifies their metadata.
+- Keeps an independent `.bak` backup by default. Existing backup names are preserved; subsequent backups use `.bak.1`, `.bak.2`, and so on.
+- Replaces the selected image only after successful verification and attempts rollback if installation fails.
+- Reports the measured file-size change and the optimization method used.
+
+Optimization is a modifying operation. The virtual machine must be shut down, and no other process may be writing to the image. The application cannot reliably detect every active VM or external writer.
+
+## Supported image formats
+
+| Format | Inspection | Compression estimate | In-place optimization |
+|---|---:|---:|---:|
+| QCOW | Yes | zlib/DEFLATE | Yes |
+| QCOW2 | Yes | zlib/DEFLATE; Zstandard when compatible | Yes, zlib/DEFLATE |
+| VMDK | Yes | Conditional on streamOptimized support | Yes, streamOptimized only |
+| RAW | Yes, with an explicit `.img` or `.raw` extension | No native compressed output | No |
+| VDI | Yes | No native compressed output | No |
+| VHD | Yes | No native compressed output | No |
+| VHDX | Yes | No native compressed output | No |
+
+QEMU may recognize additional formats that the application does not currently manage.
+
+## Storage locations
+
+The automatic inventory checks only these standard GNOME Boxes locations:
+
+- Native installation: `~/.local/share/gnome-boxes/images`
+- Flatpak installation: `~/.var/app/org.gnome.Boxes/data/gnome-boxes/images`
+
+Directories that do not exist are ignored. Custom folders, additional libvirt storage pools, and system-wide locations are not scanned.
+
+## Requirements
+
+On Fedora:
+
 ```bash
-sudo dnf install gtk4-devel libadwaita-devel qemu-img
+sudo dnf install gtk4-devel libadwaita-devel qemu-img qemu-io gzip
 ```
 
-## Build and checks
+The optional Zstandard estimate also requires the `zstd` command:
+
 ```bash
+sudo dnf install zstd
+```
+
+The application is written in Rust and requires a Rust toolchain compatible with the edition and minimum version declared in `Cargo.toml`.
+
+## Build and run
+
+```bash
+git clone https://github.com/sprioletta/boxes-image-optimizer.git
+cd boxes-image-optimizer
+cargo build --release
+cargo run --release
+```
+
+## Typical workflow
+
+1. Open Boxes Image Optimizer. The Dashboard and image inventory are populated automatically from the standard GNOME Boxes locations.
+2. Select an image in **Images** to review its health assessment, capacity, diagnostics, and compression estimate.
+3. Review any warnings, incomplete checks, backing files, or internal snapshots before considering optimization.
+4. Shut down the virtual machine and make sure no other process is using the image.
+5. Keep the recommended backup option enabled unless you have a separate, verified recovery plan.
+6. Confirm that the virtual machine is shut down, then start **Optimize image**.
+7. Wait for conversion and verification to finish. Review the final image size and measured space change.
+8. Refresh the inventory to read the updated metadata and diagnostics.
+
+## Safety and operational limits
+
+- Discovery, metadata inspection, consistency checks, and compression estimates are read-only.
+- Optimization is explicit and requires a separate confirmation that the VM is shut down.
+- The application does not automatically detect all active VMs or external writers.
+- Images with backing files, internal snapshots, critical integrity findings, or unresolved warnings are not eligible for in-place optimization.
+- A retained backup is a full independent copy and requires additional free disk space.
+- The application does not repair damaged images, modify backing chains, or manage internal snapshots.
+- A successful comparison verifies guest-visible content; it does not guarantee that every external workflow or application-specific dependency is preserved.
+- Compressed QCOW/QCOW2 clusters are read-only and may be rewritten uncompressed when a guest later modifies them.
+
+Read the [Discovery and analysis guide](docs/discovery.md) and [Safety model](docs/safety.md) before optimizing important virtual machines.
+
+## Development checks
+
+```bash
+cargo fmt -- --check
 cargo build
 cargo test
-cargo fmt -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-## Documentation
-- [Architecture](docs/architecture.md)
-- [Safety model](docs/safety.md)
-- [UI guidelines](docs/ui.md)
-- [Roadmap](docs/roadmap.md)
+GitHub Actions runs the same formatting, build, test, and Clippy checks for changes to the main branch and pull requests.
 
-License: MIT.
+## Project documentation
+
+- [Architecture](docs/architecture.md)
+- [Discovery, diagnostics, and compression](docs/discovery.md)
+- [Safety model](docs/safety.md)
+- [User interface](docs/ui.md)
+- [Product roadmap](docs/roadmap.md)
+
+## License
+
+MIT.
