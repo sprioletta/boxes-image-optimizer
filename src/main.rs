@@ -1409,7 +1409,6 @@ fn update_inventory_result_count(
 fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     let health = image_health(candidate);
     let is_critical = health == ImageHealth::Critical;
-    let in_use = ensure_image_not_in_use(&candidate.path, None).is_err();
     let (health_text, _) = health_label(health);
 
     let row_content = gtk::Box::builder()
