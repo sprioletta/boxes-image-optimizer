@@ -912,10 +912,16 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .vexpand(true)
         .build();
 
+    let inventory_controls = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
+        .build();
+    inventory_controls.append(&search_entry);
+    inventory_controls.append(&status_label);
+
     content.append(&toolbar);
-    content.append(&search_entry);
-    content.append(&status_label);
     content.append(&compression_monitor);
+    content.append(&inventory_controls);
     content.append(&split_view);
 
     ImagesPage {
