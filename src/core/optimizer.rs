@@ -705,18 +705,23 @@ fn acquire_exclusive_image_lock(path: &Path) -> Result<File, String> {
 /// Device and inode identity are used instead of path strings so alternate
 /// paths and symlinks to the same file are detected.
 fn ensure_image_not_in_use(path: &Path, ignored_fd: Option<i32>) -> Result<(), String> {
-    let metadata = fs::metadata(path)
-        .map_err(|error| format!("Could not inspect image usage: {error}"))?;
+    let metadata =
+        fs::metadata(path).map_err(|error| format!("Could not inspect image usage: {error}"))?;
     let device = metadata.dev();
     let inode = metadata.ino();
-    let proc_entries = fs::read_dir("/proc")
-        .map_err(|error| format!("Could not inspect running processes; optimization is blocked: {error}"))?;
+    let proc_entries = fs::read_dir("/proc").map_err(|error| {
+        format!("Could not inspect running processes; optimization is blocked: {error}")
+    })?;
 
     for process_entry in proc_entries {
-        let process_entry = process_entry
-            .map_err(|error| format!("Could not inspect running processes; optimization is blocked: {error}"))?;
+        let process_entry = process_entry.map_err(|error| {
+            format!("Could not inspect running processes; optimization is blocked: {error}")
+        })?;
         let process_name = process_entry.file_name();
-        if !process_name.to_string_lossy().bytes().all(|byte| byte.is_ascii_digit())
+        if !process_name
+            .to_string_lossy()
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
             || process_name.is_empty()
         {
             continue;
@@ -741,9 +746,8 @@ fn ensure_image_not_in_use(path: &Path, ignored_fd: Option<i32>) -> Result<(), S
 
         for descriptor in descriptors.flatten() {
             if process_name.to_string_lossy() == std::process::id().to_string()
-                && ignored_fd.is_some_and(|fd| {
-                    descriptor.file_name().to_string_lossy() == fd.to_string()
-                })
+                && ignored_fd
+                    .is_some_and(|fd| descriptor.file_name().to_string_lossy() == fd.to_string())
             {
                 continue;
             }
@@ -873,8 +877,7 @@ mod tests {
         fs::write(&image, b"virtual disk").expect("create image");
         let open_handle = fs::File::open(&image).expect("open image");
 
-        let error = ensure_image_not_in_use(&image, None)
-            .expect_err("open image must be detected");
+        let error = ensure_image_not_in_use(&image, None).expect_err("open image must be detected");
         assert!(error.contains("PID"));
         assert!(error.contains("not modified"));
 
