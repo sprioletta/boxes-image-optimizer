@@ -48,7 +48,9 @@ pub fn compress_image_in_place(
         .iter()
         .any(|method| method.support == SupportLevel::Supported)
     {
-        return Err("Compression is not confirmed as supported for this image format/subformat.".to_owned());
+        return Err(
+            "Compression is not confirmed as supported for this image format/subformat.".to_owned(),
+        );
     }
 
     let source_metadata = fs::symlink_metadata(path)
@@ -65,7 +67,9 @@ pub fn compress_image_in_place(
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| "QEMU did not report the source image format.".to_owned())?;
     if !info_format.eq_ignore_ascii_case(qemu_format_name(format)) {
-        return Err("The image format changed since it was analyzed. Analyze images again.".to_owned());
+        return Err(
+            "The image format changed since it was analyzed. Analyze images again.".to_owned(),
+        );
     }
     if info
         .get("backing-filename")
@@ -97,9 +101,10 @@ pub fn compress_image_in_place(
         }
     }
 
-    let estimated_deflate_savings_percent = estimate_current_format_compression(path, format, details)
-        .ok()
-        .map(|estimate| estimate.deflate.estimated_savings_percent);
+    let estimated_deflate_savings_percent =
+        estimate_current_format_compression(path, format, details)
+            .ok()
+            .map(|estimate| estimate.deflate.estimated_savings_percent);
 
     let parent = path
         .parent()
@@ -128,8 +133,7 @@ pub fn compress_image_in_place(
     let output_virtual_size = output_info
         .get("virtual-size")
         .and_then(serde_json::Value::as_u64);
-    if output_format != Some(qemu_format_name(format))
-        || source_virtual_size != output_virtual_size
+    if output_format != Some(qemu_format_name(format)) || source_virtual_size != output_virtual_size
     {
         let _ = fs::remove_dir_all(&temp_dir);
         return Err("The converted image format or virtual capacity does not match the source. The original was not changed.".to_owned());
@@ -187,7 +191,9 @@ pub fn compress_image_in_place(
         Ok(metadata) => metadata,
         Err(error) => {
             let _ = fs::remove_dir_all(&temp_dir);
-            return Err(format!("Could not recheck source image before replacement: {error}"));
+            return Err(format!(
+                "Could not recheck source image before replacement: {error}"
+            ));
         }
     };
     if !current_metadata.file_type().is_file()
@@ -195,12 +201,17 @@ pub fn compress_image_in_place(
         || (original_modified.is_some() && current_metadata.modified().ok() != original_modified)
     {
         let _ = fs::remove_dir_all(&temp_dir);
-        return Err("The source image changed during compression. The original was not replaced.".to_owned());
+        return Err(
+            "The source image changed during compression. The original was not replaced."
+                .to_owned(),
+        );
     }
 
     if let Err(error) = fs::set_permissions(&temp_output, source_metadata.permissions()) {
         let _ = fs::remove_dir_all(&temp_dir);
-        return Err(format!("Could not preserve source file permissions: {error}"));
+        return Err(format!(
+            "Could not preserve source file permissions: {error}"
+        ));
     }
     let compressed_bytes = match fs::metadata(&temp_output) {
         Ok(metadata) => metadata.len(),
@@ -251,7 +262,9 @@ pub fn compress_image_in_place(
             let _ = fs::remove_file(backup);
         }
         let _ = fs::remove_dir_all(&temp_dir);
-        return Err(format!("Could not stage the original image for replacement: {error}"));
+        return Err(format!(
+            "Could not stage the original image for replacement: {error}"
+        ));
     }
     if let Err(error) = fs::rename(&temp_output, path) {
         return match fs::rename(&rollback_path, path) {
@@ -260,12 +273,17 @@ pub fn compress_image_in_place(
                     let _ = fs::remove_file(backup);
                 }
                 let _ = fs::remove_dir_all(&temp_dir);
-                Err(format!("Could not install compressed image; original restored: {error}"))
+                Err(format!(
+                    "Could not install compressed image; original restored: {error}"
+                ))
             }
             Err(rollback_error) => Err(format!(
                 "Could not install compressed image ({error}) and automatic restoration failed ({rollback_error}). The original remains at {}{}.",
                 rollback_path.display(),
-                backup_path.as_ref().map(|path| format!(" and {}", path.display())).unwrap_or_default()
+                backup_path
+                    .as_ref()
+                    .map(|path| format!(" and {}", path.display()))
+                    .unwrap_or_default()
             )),
         };
     }
