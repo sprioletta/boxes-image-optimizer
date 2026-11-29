@@ -1176,8 +1176,8 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 mod tests {
     use super::{
         acquire_exclusive_image_lock, copy_file_metadata, create_backup_copy,
-        create_temp_directory, ensure_image_not_in_use, ensure_single_link, next_backup_path,
-        qemu_format_name,
+        create_temp_directory, delete_image_file, ensure_image_not_in_use, ensure_single_link,
+        next_backup_path, qemu_format_name,
     };
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
     use std::ffi::OsString;
@@ -1250,6 +1250,38 @@ mod tests {
         assert!(error.contains("multiple hard links"));
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn permanently_deletes_only_the_selected_image_and_preserves_backups() {
+        let root = test_directory("safe-image-deletion");
+        let image = root.join("disk.qcow2");
+        let backup = root.join("disk.qcow2.bak");
+        fs::write(&image, b"image data").expect("create image");
+        fs::write(&backup, b"backup data").expect("create backup");
+
+        delete_image_file(&image, std::slice::from_ref(&root))
+            .expect("delete image below the allowed root");
+
+        assert!(!image.exists());
+        assert_eq!(fs::read(&backup).expect("read preserved backup"), b"backup data");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn refuses_to_delete_images_outside_allowed_roots() {
+        let root = test_directory("image-deletion-outside-root");
+        let allowed = test_directory("image-deletion-allowed-root");
+        let image = root.join("disk.qcow2");
+        fs::write(&image, b"image data").expect("create image");
+
+        let error = delete_image_file(&image, std::slice::from_ref(&allowed))
+            .expect_err("outside image must be refused");
+
+        assert!(error.contains("restricted"));
+        assert!(image.exists());
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(allowed);
     }
 
     #[test]
