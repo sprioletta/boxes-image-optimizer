@@ -6,6 +6,7 @@ use std::rc::Rc;
 use boxes_image_optimizer::core::compression::{
     current_format_compression, estimate_current_format_compression,
 };
+use boxes_image_optimizer::core::optimizer::compress_image_in_place;
 use boxes_image_optimizer::core::discovery::{
     DEFAULT_MAX_DEPTH, DiscoveryReport, ImageCandidate, discover_images,
 };
@@ -1179,7 +1180,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         .build();
     let icon = gtk::Image::from_icon_name("weather-clear-symbolic");
     let title = gtk::Label::builder()
-        .label("Compression estimate")
+        .label("Compression estimate and test")
         .halign(gtk::Align::Start)
         .hexpand(true)
         .css_classes(["heading"])
@@ -1187,52 +1188,50 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     heading.append(&icon);
     heading.append(&title);
 
-    let button = gtk::Button::with_label("Estimate compression");
-    button.set_halign(gtk::Align::Start);
-    button.add_css_class("suggested-action");
     let can_estimate = image_health(candidate) != ImageHealth::Critical
         && current_format_compression(candidate.format, &candidate.details)
             .iter()
             .any(|method| {
                 method.support == boxes_image_optimizer::core::compression::SupportLevel::Supported
             });
-    button.set_sensitive(can_estimate);
+    let estimate_button = gtk::Button::with_label("Estimate compression");
+    estimate_button.set_halign(gtk::Align::Start);
+    estimate_button.add_css_class("suggested-action");
+    estimate_button.set_sensitive(can_estimate);
 
-    let progress = gtk::ProgressBar::builder()
+    let estimate_progress = gtk::ProgressBar::builder()
         .show_text(false)
         .pulse_step(0.08)
         .visible(false)
         .build();
-
-    let status_text = if image_health(candidate) == ImageHealth::Critical {
-        "Unavailable: QEMU reported corruption. Resolve the image issue before estimating."
+    let estimate_status_text = if image_health(candidate) == ImageHealth::Critical {
+        "Unavailable: QEMU reported corruption."
     } else if can_estimate {
         "Samples up to 1 MiB of allocated guest data. Read-only; the image is not modified."
     } else {
         "No native compression estimate is available for this format or subformat."
     };
-    let status = gtk::Label::builder()
-        .label(status_text)
+    let estimate_status = gtk::Label::builder()
+        .label(estimate_status_text)
         .halign(gtk::Align::Start)
         .wrap(true)
         .selectable(true)
         .css_classes(["dim-label", "caption"])
         .build();
-
-    let results = gtk::Box::builder()
+    let estimate_results = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)
         .visible(false)
         .build();
 
-    button.connect_clicked({
+    estimate_button.connect_clicked({
         let path = candidate.path.clone();
         let format = candidate.format;
         let details = candidate.details.clone();
-        let button = button.clone();
-        let progress = progress.clone();
-        let status = status.clone();
-        let results = results.clone();
+        let button = estimate_button.clone();
+        let progress = estimate_progress.clone();
+        let status = estimate_status.clone();
+        let results = estimate_results.clone();
         move |_| {
             button.set_sensitive(false);
             progress.set_visible(true);
@@ -1317,13 +1316,244 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         }
     });
 
+    let has_backing = candidate.details.backing_file.as_ref().is_some_and(|value| !value.is_empty())
+        || candidate.details.backing_chain.as_ref().is_some_and(|chain| chain.len() > 1);
+    let has_snapshots = candidate.details.snapshots.as_ref().is_some_and(|snapshots| !snapshots.is_empty());
+    let qcow2_check_passed = candidate.format != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
+        || candidate.details.consistency_check.as_ref().is_some_and(|check| check.exit_code == 0);
+    let can_compress = can_estimate
+        && image_health(candidate) != ImageHealth::Warning
+        && !has_backing
+        && !has_snapshots
+        && qcow2_check_passed;
+
+    let operation_title = gtk::Label::builder()
+        .label("Compress selected image")
+        .halign(gtk::Align::Start)
+        .css_classes(["heading"])
+        .margin_top(8)
+        .build();
+    let operation_note_text = if has_backing {
+        "Unavailable: this image depends on a backing file. Converting it could change the image chain."
+    } else if has_snapshots {
+        "Unavailable: internal snapshots must be preserved before this image can be compressed."
+    } else if !qcow2_check_passed {
+        "Unavailable: a successful QCOW2 integrity check is required before compression."
+    } else if image_health(candidate) == ImageHealth::Warning {
+        "Unavailable: resolve the reported image warnings before compression."
+    } else if can_compress {
+        "This replaces the selected image after verification. Close the VM first; the application cannot reliably detect every active writer."
+    } else {
+        "Compression is unavailable for this format or image state."
+    };
+    let operation_note = gtk::Label::builder()
+        .label(operation_note_text)
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
+
+    let keep_backup = gtk::CheckButton::with_label("Keep original as .bak (recommended)");
+    keep_backup.set_active(true);
+    keep_backup.set_sensitive(can_compress);
+    let confirm_shutdown =
+        gtk::CheckButton::with_label("I confirm that the virtual machine is shut down");
+    confirm_shutdown.set_sensitive(can_compress);
+
+    let compress_button = gtk::Button::with_label("Compress image");
+    compress_button.set_halign(gtk::Align::Start);
+    compress_button.add_css_class("suggested-action");
+    compress_button.set_sensitive(false);
+
+    confirm_shutdown.connect_toggled({
+        let button = compress_button.clone();
+        move |check| button.set_sensitive(can_compress && check.is_active())
+    });
+
+    let operation_progress = gtk::ProgressBar::builder()
+        .show_text(false)
+        .pulse_step(0.08)
+        .visible(false)
+        .build();
+    let operation_status = gtk::Label::builder()
+        .label("The original is preserved until the converted image passes verification.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .selectable(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
+    let operation_results = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .visible(false)
+        .build();
+
+    compress_button.connect_clicked({
+        let path = candidate.path.clone();
+        let format = candidate.format;
+        let details = candidate.details.clone();
+        let button = compress_button.clone();
+        let backup = keep_backup.clone();
+        let progress = operation_progress.clone();
+        let status = operation_status.clone();
+        let results = operation_results.clone();
+        move |_| {
+            button.set_sensitive(false);
+            backup.set_sensitive(false);
+            progress.set_visible(true);
+            results.set_visible(false);
+            while let Some(child) = results.first_child() {
+                results.remove(&child);
+            }
+            status.set_label("Compressing to a temporary image, then verifying its contents…");
+
+            let pulse_progress = progress.clone();
+            let pulse_source = gtk::glib::timeout_add_local(
+                std::time::Duration::from_millis(100),
+                move || {
+                    pulse_progress.pulse();
+                    gtk::glib::ControlFlow::Continue
+                },
+            );
+
+            let path = path.clone();
+            let details = details.clone();
+            let keep_backup_value = backup.is_active();
+            let button = button.clone();
+            let backup = backup.clone();
+            let progress = progress.clone();
+            let status = status.clone();
+            let results = results.clone();
+            gtk::glib::MainContext::default().spawn_local(async move {
+                let result = gtk::gio::spawn_blocking(move || {
+                    compress_image_in_place(&path, format, &details, keep_backup_value)
+                })
+                .await;
+
+                pulse_source.remove();
+                progress.set_visible(false);
+
+                match result {
+                    Ok(Ok(compression)) => {
+                        let savings_description = if compression.savings_bytes() >= 0 {
+                            format!(
+                                "Saved {} ({:.1}% smaller)",
+                                format_size(compression.savings_bytes() as u64),
+                                compression.actual_savings_percent
+                            )
+                        } else {
+                            format!(
+                                "Image grew by {} ({:.1}%)",
+                                format_size(compression.savings_bytes().unsigned_abs() as u64),
+                                compression.actual_savings_percent.abs()
+                            )
+                        };
+                        status.set_label("Compression completed and content verification passed.");
+
+                        append_compression_result(
+                            &results,
+                            "Original file size",
+                            &format_size(compression.original_bytes),
+                        );
+                        append_compression_result(
+                            &results,
+                            "Compressed file size",
+                            &format_size(compression.compressed_bytes),
+                        );
+                        append_compression_result(&results, "Actual result", &savings_description);
+                        if let Some(estimate) = compression.estimated_deflate_savings_percent {
+                            append_compression_result(
+                                &results,
+                                "Sampled DEFLATE estimate",
+                                &format!("{estimate:.1}% payload reduction"),
+                            );
+                            append_compression_result(
+                                &results,
+                                "Difference",
+                                &format!(
+                                    "{:.1} percentage points (actual file-size change minus estimated payload reduction)",
+                                    compression.actual_savings_percent - estimate
+                                ),
+                            );
+                        } else {
+                            append_compression_result(
+                                &results,
+                                "Sampled estimate",
+                                "Unavailable; the actual compression result is still measured.",
+                            );
+                        }
+                        if let Some(backup_path) = compression.backup_path {
+                            append_compression_result(
+                                &results,
+                                "Original backup",
+                                &backup_path.display().to_string(),
+                            );
+                        } else {
+                            append_compression_result(
+                                &results,
+                                "Original backup",
+                                "Not retained (backup option was disabled).",
+                            );
+                        }
+                        let caveat = gtk::Label::builder()
+                            .label("The estimate measures sampled guest-data payload. The actual result measures the whole image file and also reflects sparse zero-block handling and metadata, so the percentages are useful to compare but are not identical metrics. Run Analyze images again to refresh the inventory.")
+                            .halign(gtk::Align::Start)
+                            .wrap(true)
+                            .css_classes(["dim-label", "caption"])
+                            .build();
+                        results.append(&caveat);
+                        results.set_visible(true);
+                    }
+                    Ok(Err(error)) => {
+                        status.set_label(&format!("Compression cancelled or failed: {error}"));
+                    }
+                    Err(error) => {
+                        status.set_label(&format!("Compression worker failed: {error:?}"));
+                    }
+                }
+
+                backup.set_sensitive(can_compress);
+                button.set_sensitive(can_compress);
+            });
+        }
+    });
+
     content.append(&heading);
-    content.append(&button);
-    content.append(&progress);
-    content.append(&status);
-    content.append(&results);
+    content.append(&estimate_button);
+    content.append(&estimate_progress);
+    content.append(&estimate_status);
+    content.append(&estimate_results);
+    content.append(&operation_title);
+    content.append(&operation_note);
+    content.append(&keep_backup);
+    content.append(&confirm_shutdown);
+    content.append(&compress_button);
+    content.append(&operation_progress);
+    content.append(&operation_status);
+    content.append(&operation_results);
     container.append(&content);
     container.upcast()
+}
+
+fn append_compression_result(results: &gtk::Box, title: &str, value: &str) {
+    let row = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(2)
+        .build();
+    let title_label = gtk::Label::builder()
+        .label(title)
+        .halign(gtk::Align::Start)
+        .css_classes(["caption", "dim-label"])
+        .build();
+    let value_label = gtk::Label::builder()
+        .label(value)
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .selectable(true)
+        .build();
+    row.append(&title_label);
+    row.append(&value_label);
+    results.append(&row);
 }
 
 fn make_compression_result_card(
