@@ -2056,7 +2056,6 @@ fn make_compression_estimator(
             dialog.set_close_response("cancel");
 
             let path = path.clone();
-            let format = format;
             let details = details.clone();
             let button = button.clone();
             let results = results.clone();
