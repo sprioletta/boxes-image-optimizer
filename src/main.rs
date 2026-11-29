@@ -371,6 +371,7 @@ fn make_dashboard_page() -> (
     gtk::Label,
     gtk::Label,
     gtk::Label,
+    gtk::Label,
     gtk::ProgressBar,
     gtk::Label,
 ) {
@@ -826,6 +827,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.dashboard_count.clone(),
         ui.dashboard_storage.clone(),
         ui.dashboard_savings_value.clone(),
+        ui.dashboard_reduction_value.clone(),
         ui.dashboard_savings_detail.clone(),
         ui.dashboard_savings_progress.clone(),
         ui.dashboard_savings_status.clone(),
@@ -982,6 +984,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
             Vec::new(),
             view.estimate_manager,
             view.dashboard_savings_value,
+            view.dashboard_reduction_value,
             view.dashboard_savings_detail,
             view.dashboard_savings_progress,
             view.dashboard_savings_status,
