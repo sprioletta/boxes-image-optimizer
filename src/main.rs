@@ -446,6 +446,9 @@ fn make_dashboard_page() -> (
     metrics.append(&storage_card);
     metrics.append(&savings_card);
     content.append(&metrics);
+    content.append(&savings_detail);
+    content.append(&savings_progress);
+    content.append(&savings_status);
 
     let section_title = gtk::Label::builder()
         .label("Image discovery")
