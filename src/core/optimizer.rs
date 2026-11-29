@@ -513,6 +513,36 @@ mod tests {
     }
 
     #[test]
+    fn backup_is_an_independent_copy_of_the_original_file() {
+        let root = std::env::temp_dir().join(format!(
+            "boxes-image-optimizer-backup-copy-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("create test directory");
+        let image = root.join("disk.qcow2");
+        fs::write(&image, b"original image bytes").expect("create source image");
+        let metadata = fs::metadata(&image).expect("source metadata");
+        let backup = super::create_backup_copy(
+            &image,
+            metadata.len(),
+            metadata.permissions(),
+        )
+        .expect("create independent backup");
+
+        assert_eq!(
+            fs::read(&backup).expect("read backup"),
+            b"original image bytes"
+        );
+        fs::write(&image, b"new compressed image").expect("replace source contents");
+        assert_eq!(
+            fs::read(&backup).expect("read unchanged backup"),
+            b"original image bytes"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn maps_formats_to_qemu_names() {
         assert_eq!(qemu_format_name(ImageFormat::Qcow2), "qcow2");
         assert_eq!(qemu_format_name(ImageFormat::Vhd), "vpc");
