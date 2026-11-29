@@ -1421,7 +1421,11 @@ mod tests {
             &rename_file,
         );
 
-        assert!(result.expect_err("staging must fail").contains("Could not stage the original"));
+        assert!(
+            result
+                .expect_err("staging must fail")
+                .contains("Could not stage the original")
+        );
         assert_eq!(
             fs::read(&image).expect("read untouched original"),
             b"original virtual disk"
@@ -1465,8 +1469,11 @@ mod tests {
         );
 
         let error = result.expect_err("installation and restoration must fail");
-        assert!(error.contains("automatic restoration or its durability check failed"));
-        assert!(!image.exists(), "original path must not contain compressed output");
+        assert!(error.contains("automatic restoration failed"));
+        assert!(
+            !image.exists(),
+            "original path must not contain compressed output"
+        );
         let recovery = fs::read_dir(&root)
             .expect("read staging directory")
             .filter_map(Result::ok)
