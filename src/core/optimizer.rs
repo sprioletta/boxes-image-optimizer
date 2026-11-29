@@ -138,10 +138,26 @@ pub fn compress_image_in_place(
     let output_virtual_size = output_info
         .get("virtual-size")
         .and_then(serde_json::Value::as_u64);
-    if output_format != Some(qemu_format_name(format)) || source_virtual_size != output_virtual_size
+    let output_format_data = output_info
+        .get("format-specific")
+        .and_then(|value| value.get("data"));
+    let output_compression_is_valid = match format {
+        ImageFormat::Qcow2 => output_format_data
+            .and_then(|data| data.get("compression-type"))
+            .and_then(serde_json::Value::as_str)
+            == Some("zlib"),
+        ImageFormat::Vmdk => output_format_data
+            .and_then(|data| data.get("create-type"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|value| value.eq_ignore_ascii_case("streamOptimized")),
+        _ => true,
+    };
+    if output_format != Some(qemu_format_name(format))
+        || source_virtual_size != output_virtual_size
+        || !output_compression_is_valid
     {
         let _ = fs::remove_dir_all(&temp_dir);
-        return Err("The converted image format or virtual capacity does not match the source. The original was not changed.".to_owned());
+        return Err("The converted image format, compression configuration, or virtual capacity does not match the requested output. The original was not changed.".to_owned());
     }
 
     let compare = Command::new("qemu-img")
