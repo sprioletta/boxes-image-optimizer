@@ -5,7 +5,8 @@
 //! temporary rollback location) and the converted image is installed.
 
 use super::compression::{
-    SupportLevel, current_format_compression, estimate_current_format_compression,
+    CompressionEstimate, ImageFingerprint, SupportLevel, current_format_compression,
+    estimate_current_format_compression,
 };
 use super::discovery::{ImageDetails, ImageFormat};
 use std::ffi::OsString;
@@ -48,9 +49,27 @@ pub fn compress_image_in_place(
     details: &ImageDetails,
     keep_backup: bool,
 ) -> Result<CompressionRunResult, String> {
-    compress_image_in_place_with_executor(path, format, details, keep_backup, &|args| {
-        Command::new("qemu-img").args(args).output()
-    })
+    compress_image_in_place_with_cached_estimate(path, format, details, keep_backup, None)
+}
+
+/// Reuse an estimate only when its filesystem fingerprint still matches the source.
+pub fn compress_image_in_place_with_cached_estimate(
+    path: &Path,
+    format: ImageFormat,
+    details: &ImageDetails,
+    keep_backup: bool,
+    cached_estimate: Option<(ImageFingerprint, CompressionEstimate)>,
+) -> Result<CompressionRunResult, String> {
+    compress_image_in_place_with_operations_and_estimate(
+        path,
+        format,
+        details,
+        keep_backup,
+        &|args| Command::new("qemu-img").args(args).output(),
+        &|source, size, permissions| create_backup_copy(source, size, permissions),
+        &|source, destination| fs::rename(source, destination),
+        cached_estimate,
+    )
 }
 
 type QemuExecutor = dyn Fn(&[OsString]) -> io::Result<Output>;
@@ -85,6 +104,22 @@ fn compress_image_in_place_with_operations(
     create_backup: &BackupCreator,
     rename_file: &FileRenamer,
 ) -> Result<CompressionRunResult, String> {
+    compress_image_in_place_with_operations_and_estimate(
+        path, format, details, keep_backup, execute, create_backup, rename_file, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compress_image_in_place_with_operations_and_estimate(
+    path: &Path,
+    format: ImageFormat,
+    details: &ImageDetails,
+    keep_backup: bool,
+    execute: &QemuExecutor,
+    create_backup: &BackupCreator,
+    rename_file: &FileRenamer,
+    cached_estimate: Option<(ImageFingerprint, CompressionEstimate)>,
+) -> Result<CompressionRunResult, String> {
     let diagnostic_started = Instant::now();
     let mut stage_timings = Vec::new();
     let methods = current_format_compression(format, details);
@@ -105,6 +140,9 @@ fn compress_image_in_place_with_operations(
     ensure_single_link(&source_metadata)?;
     let original_bytes = source_metadata.len();
     let original_modified = source_metadata.modified().ok();
+    let cached_estimate = cached_estimate.filter(|(fingerprint, _)| {
+        fingerprint == &ImageFingerprint::from_metadata(&source_metadata)
+    });
 
     ensure_image_not_in_use(path, None)?;
 
@@ -161,15 +199,25 @@ fn compress_image_in_place_with_operations(
     }
 
     let estimate_started = Instant::now();
-    let estimate_result = estimate_current_format_compression(path, format, details);
+    let estimate_was_cached = cached_estimate.is_some();
+    let estimate_result = match cached_estimate {
+        Some((_, estimate)) => Ok(estimate),
+        None => estimate_current_format_compression(path, format, details),
+    };
     let estimated_deflate_savings_percent = match estimate_result {
         Ok(estimate) => {
-            stage_timings.extend(
-                estimate
-                    .stage_timings
-                    .iter()
-                    .map(|timing| format!("Estimate — {timing}")),
-            );
+            if estimate_was_cached {
+                stage_timings.push(
+                    "Cached compression estimate reused; analysis skipped".to_owned(),
+                );
+            } else {
+                stage_timings.extend(
+                    estimate
+                        .stage_timings
+                        .iter()
+                        .map(|timing| format!("Estimate — {timing}")),
+                );
+            }
             Some(estimate.deflate.estimated_savings_percent)
         }
         Err(error) => {
