@@ -1252,9 +1252,9 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     row.set_child(Some(&row_content));
 
     if is_critical {
-        row.set_selectable(false);
-        row.set_activatable(false);
-        row.set_opacity(0.45);
+        // Critical images remain selectable for inspection, but stay visually muted.
+        // Compression remains blocked by the health and safety checks.
+        row.set_opacity(0.72);
     }
 
     row
