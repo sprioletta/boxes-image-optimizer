@@ -11,7 +11,7 @@ use super::discovery::{ImageDetails, ImageFormat};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -99,6 +99,8 @@ fn compress_image_in_place_with_operations(
     }
     let original_bytes = source_metadata.len();
     let original_modified = source_metadata.modified().ok();
+
+    ensure_image_not_in_use(path)?;
 
     let info = read_image_info(path, execute)?;
     let info_format = info
@@ -322,6 +324,14 @@ fn compress_image_in_place_with_operations(
         }
         let _ = fs::remove_dir_all(&temp_dir);
         return Err("The source image changed while its backup was being created. The original was not replaced.".to_owned());
+    }
+
+    if let Err(error) = ensure_image_not_in_use(path) {
+        if let Some(backup) = &backup_path {
+            let _ = fs::remove_file(backup);
+        }
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err(error);
     }
 
     if backup_path.is_some() {
@@ -634,6 +644,67 @@ fn read_chunk(reader: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
     Ok(total)
 }
 
+
+/// Refuse to optimize an image while any visible process has it open.
+///
+/// Device and inode identity are used instead of path strings so alternate
+/// paths and symlinks to the same file are detected.
+fn ensure_image_not_in_use(path: &Path) -> Result<(), String> {
+    let metadata = fs::metadata(path)
+        .map_err(|error| format!("Could not inspect image usage: {error}"))?;
+    let device = metadata.dev();
+    let inode = metadata.ino();
+    let proc_entries = fs::read_dir("/proc")
+        .map_err(|error| format!("Could not inspect running processes; optimization is blocked: {error}"))?;
+
+    for process_entry in proc_entries {
+        let process_entry = process_entry
+            .map_err(|error| format!("Could not inspect running processes; optimization is blocked: {error}"))?;
+        let process_name = process_entry.file_name();
+        if !process_name.to_string_lossy().bytes().all(|byte| byte.is_ascii_digit())
+            || process_name.is_empty()
+        {
+            continue;
+        }
+
+        let process_path = process_entry.path();
+        let descriptors_path = process_path.join("fd");
+        let descriptors = match fs::read_dir(&descriptors_path) {
+            Ok(descriptors) => descriptors,
+            // Processes may exit or become inaccessible while /proc is scanned.
+            // Their descriptors cannot be attributed reliably from this process.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => continue,
+        };
+
+        for descriptor in descriptors.flatten() {
+            let descriptor_metadata = match fs::metadata(descriptor.path()) {
+                Ok(metadata) => metadata,
+                Err(_) => continue,
+            };
+            if descriptor_metadata.dev() == device && descriptor_metadata.ino() == inode {
+                let pid = process_name.to_string_lossy();
+                let name = fs::read_to_string(process_path.join("comm"))
+                    .map(|name| name.trim().to_owned())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| "unknown process".to_owned());
+                return Err(format!(
+                    "This image is currently open by process {name} (PID {pid}). Close the application or shut down the virtual machine using it, then try again. The image was not modified."
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn sync_directory(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
 }
@@ -670,7 +741,10 @@ fn qemu_format_name(format: ImageFormat) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{create_backup_copy, create_temp_directory, next_backup_path, qemu_format_name};
+    use super::{
+        create_backup_copy, create_temp_directory, ensure_image_not_in_use, next_backup_path,
+        qemu_format_name,
+    };
     use crate::core::discovery::{ImageDetails, ImageFormat, VmdkDetails};
     use std::ffi::OsString;
     use std::fs;
@@ -709,6 +783,23 @@ mod tests {
 
         fs::write(&backup, b"same-size-original").expect("restore matching backup");
         assert!(super::files_are_identical(&original, &backup).expect("compare matching files"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+
+    #[test]
+    fn detects_image_open_by_current_process() {
+        let root = test_directory("image-in-use");
+        let image = root.join("disk.qcow2");
+        fs::write(&image, b"virtual disk").expect("create image");
+        let open_handle = fs::File::open(&image).expect("open image");
+
+        let error = ensure_image_not_in_use(&image).expect_err("open image must be detected");
+        assert!(error.contains("PID"));
+        assert!(error.contains("not modified"));
+
+        drop(open_handle);
+        ensure_image_not_in_use(&image).expect("image is no longer open");
         let _ = fs::remove_dir_all(root);
     }
 
