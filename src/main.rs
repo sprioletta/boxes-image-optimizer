@@ -1394,6 +1394,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         let details = candidate.details.clone();
         let button = compress_button.clone();
         let backup = keep_backup.clone();
+        let confirmation = confirm_shutdown.clone();
         let progress = operation_progress.clone();
         let status = operation_status.clone();
         let results = operation_results.clone();
@@ -1421,6 +1422,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
             let keep_backup_value = backup.is_active();
             let button = button.clone();
             let backup = backup.clone();
+            let confirmation = confirmation.clone();
             let progress = progress.clone();
             let status = status.clone();
             let results = results.clone();
@@ -1513,7 +1515,8 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                 }
 
                 backup.set_sensitive(can_compress);
-                button.set_sensitive(can_compress);
+                confirmation.set_sensitive(can_compress);
+                button.set_sensitive(can_compress && confirmation.is_active());
             });
         }
     });
