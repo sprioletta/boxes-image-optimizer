@@ -1276,7 +1276,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
                             .build();
                         algorithm_cards.append(&make_compression_result_card(
                             &estimate.deflate,
-                            candidate.file_size,
+                            estimate.original_file_bytes,
                         ));
                         if let Some(zstd) = &estimate.zstd {
                             algorithm_cards.append(&make_compression_result_card(
