@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use boxes_image_optimizer::core::compression::{
     current_format_compression, estimate_current_format_compression,
@@ -21,6 +21,20 @@ type EstimateCallback = Box<dyn FnOnce(Result<CompressionEstimate, String>)>;
 #[derive(Clone)]
 struct EstimateManager {
     state: Rc<RefCell<EstimateQueue>>,
+    logs: LogManager,
+}
+
+#[derive(Clone)]
+struct LogManager {
+    buffer: gtk::TextBuffer,
+}
+
+impl LogManager {
+    fn log(&self, level: &str, message: impl AsRef<str>) {
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|duration| duration.as_secs()).unwrap_or_default();
+        let mut end = self.buffer.end_iter();
+        self.buffer.insert(&mut end, &format!("[{timestamp}] [{level}] {}\n", message.as_ref()));
+    }
 }
 
 struct EstimateQueue {
@@ -43,8 +57,8 @@ struct EstimateJob {
     callbacks: Vec<EstimateCallback>,
 }
 
-impl Default for EstimateManager {
-    fn default() -> Self {
+impl EstimateManager {
+    fn new(logs: LogManager) -> Self {
         Self {
             state: Rc::new(RefCell::new(EstimateQueue {
                 cache: HashMap::new(),
@@ -52,6 +66,7 @@ impl Default for EstimateManager {
                 in_flight: HashMap::new(),
                 active: false,
             })),
+            logs,
         }
     }
 }
@@ -146,6 +161,7 @@ impl EstimateManager {
         let manager = self.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let path = job.candidate.path.clone();
+            manager.logs.log("INFO", format!("Estimation started: {}", path.display()));
             let format = job.candidate.format;
             let details = job.candidate.details.clone();
             let result = gtk::gio::spawn_blocking(move || {
@@ -156,6 +172,16 @@ impl EstimateManager {
                 format!("The image optimization process could not be completed: {error:?}")
             })
             .and_then(|result| result);
+
+            match &result {
+                Ok(estimate) => {
+                    for timing in &estimate.stage_timings {
+                        manager.logs.log("PERF", format!("Estimate {} — {timing}", path.display()));
+                    }
+                    manager.logs.log("INFO", format!("Estimation completed: {}", path.display()));
+                }
+                Err(error) => manager.logs.log("ERROR", format!("Estimation failed for {}: {error}", path.display())),
+            }
 
             let callbacks = {
                 let mut state = manager.state.borrow_mut();
@@ -342,7 +368,9 @@ fn build_ui(application: &adw::Application) {
     ) = make_dashboard_page();
     stack.add_named(&dashboard, Some("dashboard"));
 
-    let estimate_manager = EstimateManager::default();
+    let (logs_page, logs_buffer) = make_logs_page();
+    stack.add_named(&logs_page, Some("logs"));
+    let estimate_manager = EstimateManager::new(LogManager { buffer: logs_buffer });
     let images_page = make_images_page(
         estimate_manager.clone(),
         keep_backup_setting.clone(),
@@ -361,6 +389,7 @@ fn build_ui(application: &adw::Application) {
     let pages = [
         ("Dashboard", "view-grid-symbolic"),
         ("Images", "drive-harddisk-symbolic"),
+        ("Logs", "text-x-generic-symbolic"),
     ];
 
     for (label, icon_name) in pages {
@@ -391,6 +420,7 @@ fn build_ui(application: &adw::Application) {
                 match row.index() {
                     0 => stack.set_visible_child_name("dashboard"),
                     1 => stack.set_visible_child_name("images"),
+                    2 => stack.set_visible_child_name("logs"),
                     _ => {}
                 }
             }
@@ -449,6 +479,34 @@ fn build_ui(application: &adw::Application) {
     discovery_ui.scan_button.emit_clicked();
 }
 
+fn make_logs_page() -> (gtk::Widget, gtk::TextBuffer) {
+    let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12)
+        .margin_top(24).margin_bottom(24).margin_start(24).margin_end(24).build();
+    let heading = gtk::Label::builder().label("Performance logs").halign(gtk::Align::Start)
+        .css_classes(["title-1"]).build();
+    let description = gtk::Label::builder()
+        .label("Internal timings for compression estimates and image conversions. Entries remain until cleared or the application closes.")
+        .halign(gtk::Align::Start).wrap(true).css_classes(["dim-label"]).build();
+    let toolbar = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
+    let copy_button = gtk::Button::with_label("Copy logs");
+    let clear_button = gtk::Button::with_label("Clear logs");
+    toolbar.append(&copy_button); toolbar.append(&clear_button);
+    let buffer = gtk::TextBuffer::new(None);
+    let view = gtk::TextView::builder().buffer(&buffer).editable(false).cursor_visible(false)
+        .monospace(true).wrap_mode(gtk::WrapMode::None).left_margin(12).right_margin(12)
+        .top_margin(12).bottom_margin(12).build();
+    let scrolled = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).child(&view).build();
+    clear_button.connect_clicked({ let buffer = buffer.clone(); move |_| buffer.set_text("") });
+    copy_button.connect_clicked({
+        let buffer = buffer.clone();
+        move |_| if let Some(display) = gtk::gdk::Display::default() {
+            let start = buffer.start_iter(); let end = buffer.end_iter();
+            display.clipboard().set_text(&buffer.text(&start, &end, false));
+        }
+    });
+    content.append(&heading); content.append(&description); content.append(&toolbar); content.append(&scrolled);
+    (content.upcast(), buffer)
+}
 fn make_dashboard_page() -> (
     gtk::Widget,
     gtk::Label,
