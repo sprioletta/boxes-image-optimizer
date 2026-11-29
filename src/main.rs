@@ -589,13 +589,13 @@ fn start_dashboard_estimator(
                     let percent = if original == 0 { 0.0 } else { saved as f64 * 100.0 / original as f64 };
                     savings_value.set_label(&format_size(saved));
                     reduction_value.set_label(&format!("{percent:.1}%"));
-                    savings_detail.set_label(&format!(
-                        "{successful} images analyzed. Actual optimization results may differ."
-                    ));
-                    status.set_label(&format!(
-                        "Dashboard estimate complete. {} of {total} images could not be estimated; actual optimization results may differ.",
-                        total - successful
-                    ));
+                    savings_detail.set_label("");
+                    let unavailable = total - successful;
+                    status.set_label(if unavailable == 0 {
+                        ""
+                    } else {
+                        &format!("{unavailable} estimates unavailable.")
+                    });
                 }
                 progress.set_visible(false);
             }
