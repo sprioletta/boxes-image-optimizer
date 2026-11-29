@@ -930,7 +930,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
                 (None, None) => std::cmp::Ordering::Equal,
             }
         },
-    ));
+    );
     let list_scrolled = gtk::ScrolledWindow::builder()
         .min_content_width(260)
         .vexpand(true)
