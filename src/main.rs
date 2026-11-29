@@ -1525,10 +1525,11 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     }
 
     if !has_content {
-        let empty = adw::StatusPage::builder()
-            .icon_name("dialog-information-symbolic")
-            .title("No additional details")
-            .description("QEMU did not provide additional technical information for this image.")
+        let empty = gtk::Label::builder()
+            .label("QEMU did not provide additional technical information for this image.")
+            .halign(gtk::Align::Start)
+            .wrap(true)
+            .css_classes(["dim-label"])
             .build();
         content.append(&empty);
     }
@@ -1595,6 +1596,20 @@ fn make_image_inventory_row(candidate: &ImageCandidate, results_list: &gtk::List
     let technical_popover = make_technical_details_popover(candidate);
     technical_popover.set_parent(&technical_button);
     technical_popover.set_autohide(false);
+
+    // Keep Escape dismissal available while allowing inventory clicks to
+    // reach GtkListBox (the non-modal popover does not grab pointer input).
+    let escape_popover = technical_popover.clone();
+    let key_controller = gtk::EventControllerKey::new();
+    key_controller.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk::gdk::Key::Escape {
+            escape_popover.popdown();
+            gtk::glib::Propagation::Stop
+        } else {
+            gtk::glib::Propagation::Proceed
+        }
+    });
+    technical_popover.add_controller(key_controller);
 
     let row_for_button = row.clone();
     let list_for_button = results_list.clone();
