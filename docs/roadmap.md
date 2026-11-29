@@ -10,9 +10,10 @@ This document separates capabilities available in the current application from o
 - QCOW2 integrity, allocation-map, backing-chain, and internal-snapshot diagnostics.
 - Image inventory search, health summaries, capacity information, and expandable technical details.
 - Shared, cached sampled compression estimates.
-- In-place optimization for supported QCOW, QCOW2, and VMDK streamOptimized images.
+- In-place optimization for supported QCOW, QCOW2, and VMDK streamOptimized images, with a contextual action in the selected-image details.
+- Persistent application preferences, including the original-image backup setting.
 - Temporary output generation, content comparison, QCOW2 verification, backup retention, and rollback handling.
-- GitHub Actions checks for formatting, compilation, unit tests, and Clippy.
+- Manually dispatchable GitHub Actions checks for formatting, compilation, unit tests, and Clippy.
 
 ## Potential future extensions
 
@@ -22,7 +23,7 @@ The following items are not part of the current user interface or supported work
 - Reliable VM activity integration, if a safe and supported source of state becomes available.
 - Persistent operation history and detailed operation reports.
 - A task queue for multiple long-running operations.
-- Preferences, notifications, and desktop integration improvements.
+- Notifications and further desktop integration improvements.
 - Additional packaging and distribution channels, including Flatpak.
 - Expanded localization and accessibility review.
 
