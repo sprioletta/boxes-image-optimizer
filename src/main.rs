@@ -2735,43 +2735,15 @@ fn make_compression_estimator(
 
                     match result {
                         Ok(Ok(compression)) => {
-                            let savings_bytes = compression.savings_bytes();
-                            let (change_title, change_value, change_detail) = if savings_bytes >= 0 {
-                                (
-                                    "Space recovered",
-                                    format_size(savings_bytes as u64),
-                                    format!("{:.1}% smaller", compression.actual_savings_percent),
-                                )
-                            } else {
-                                (
-                                    "Additional space used",
-                                    format_size(savings_bytes.unsigned_abs() as u64),
-                                    format!("{:.1}% larger", compression.actual_savings_percent.abs()),
-                                )
-                            };
                             let completed_message = format!(
                                 "Optimization completed: {} — content verification passed using {}.",
                                 image_path_label, compression.algorithm
                             );
                             persistent_status.set_label(&completed_message);
 
-                            let summary = gtk::Box::builder()
-                                .orientation(gtk::Orientation::Horizontal)
-                                .spacing(8)
-                                .homogeneous(true)
-                                .build();
-                            let (final_card, _) = make_metric_card(
-                                "Final image size",
-                                &format_size(compression.compressed_bytes),
-                                "Verified result",
-                            );
-                            let (change_card, _) =
-                                make_metric_card(change_title, &change_value, &change_detail);
-                            summary.append(&final_card);
-                            summary.append(&change_card);
-                            results.append(&summary);
-
-                            results.set_visible(true);
+                            // Keep the Images details panel free of post-optimization
+                            // result cards; technical results remain available in Logs.
+                            results.set_visible(false);
                         }
                         Ok(Err(error)) => {
                             persistent_status.set_label(&format!(
