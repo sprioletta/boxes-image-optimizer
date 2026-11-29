@@ -31,15 +31,24 @@ struct LogManager {
 
 impl LogManager {
     fn log(&self, level: &str, message: impl AsRef<str>) {
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_secs())
-            .unwrap_or_default();
+        let timestamp = gtk::glib::DateTime::now_local()
+            .ok()
+            .and_then(|date| date.format("%Y-%m-%d %H:%M:%S").ok())
+            .map(|formatted| formatted.to_string())
+            .unwrap_or_else(|| "unknown-time".to_owned());
+        let line = format!("[{timestamp}] [{level}] {}\n", message.as_ref());
+        let tag_name = match level {
+            "ERROR" => "log-error",
+            "PERF" => "log-perf",
+            "DEBUG" => "log-debug",
+            _ => "log-info",
+        };
         let mut end = self.buffer.end_iter();
-        self.buffer.insert(
-            &mut end,
-            &format!("[{timestamp}] [{level}] {}\n", message.as_ref()),
-        );
+        if let Some(tag) = self.buffer.tag_table().lookup(tag_name) {
+            self.buffer.insert_with_tags(&mut end, &line, &[&tag]);
+        } else {
+            self.buffer.insert(&mut end, &line);
+        }
     }
 }
 
@@ -526,11 +535,30 @@ fn make_logs_page() -> (gtk::Widget, gtk::TextBuffer) {
         .spacing(8)
         .build();
     let copy_button = gtk::Button::with_label("Copy logs");
+    let export_button = gtk::Button::with_label("Export logs");
     let clear_button = gtk::Button::with_label("Clear logs");
     toolbar.append(&copy_button);
+    toolbar.append(&export_button);
     toolbar.append(&clear_button);
+    let export_status = gtk::Label::builder()
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
 
     let buffer = gtk::TextBuffer::new(None);
+    for (name, foreground) in [
+        ("log-info", "#3584e4"),
+        ("log-perf", "#26a269"),
+        ("log-error", "#e01b24"),
+        ("log-debug", "#986a44"),
+    ] {
+        let tag = gtk::TextTag::builder()
+            .name(name)
+            .foreground(foreground)
+            .build();
+        buffer.tag_table().add(&tag);
+    }
     let view = gtk::TextView::builder()
         .buffer(&buffer)
         .editable(false)
@@ -564,10 +592,50 @@ fn make_logs_page() -> (gtk::Widget, gtk::TextBuffer) {
             }
         }
     });
+    export_button.connect_clicked({
+        let buffer = buffer.clone();
+        let export_status = export_status.clone();
+        move |_| {
+            let dialog = gtk::FileChooserNative::new(
+                Some("Export performance logs"),
+                None::<&gtk::Window>,
+                gtk::FileChooserAction::Save,
+                Some("Export"),
+                Some("Cancel"),
+            );
+            dialog.set_current_name("boxes-image-optimizer.log");
+            dialog.connect_response({
+                let buffer = buffer.clone();
+                let export_status = export_status.clone();
+                move |dialog, response| {
+                    if response == gtk::ResponseType::Accept {
+                        if let Some(path) = dialog.file().and_then(|file| file.path()) {
+                            let start = buffer.start_iter();
+                            let end = buffer.end_iter();
+                            let logs = buffer.text(&start, &end, false);
+                            match fs::write(&path, logs.as_str()) {
+                                Ok(()) => export_status.set_label(&format!(
+                                    "Logs exported to {}",
+                                    path.display()
+                                )),
+                                Err(error) => export_status.set_label(&format!(
+                                    "Could not export logs: {error}"
+                                )),
+                            }
+                        } else {
+                            export_status.set_label("The selected destination is not a local file.");
+                        }
+                    }
+                }
+            });
+            dialog.show();
+        }
+    });
 
     content.append(&heading);
     content.append(&description);
     content.append(&toolbar);
+    content.append(&export_status);
     content.append(&scrolled);
     (content.upcast(), buffer)
 }
