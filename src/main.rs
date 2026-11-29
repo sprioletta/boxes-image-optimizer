@@ -132,13 +132,14 @@ impl EstimateManager {
             if state.active {
                 return;
             }
-            let Some(job) = state.pending.pop_front() else {
+            let Some(mut job) = state.pending.pop_front() else {
                 return;
             };
             state.active = true;
-            state
-                .in_flight
-                .insert(job.candidate.path.clone(), job.callbacks);
+            state.in_flight.insert(
+                job.candidate.path.clone(),
+                std::mem::take(&mut job.callbacks),
+            );
             job
         };
 
