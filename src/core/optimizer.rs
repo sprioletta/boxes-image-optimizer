@@ -107,7 +107,14 @@ fn compress_image_in_place_with_operations(
     rename_file: &FileRenamer,
 ) -> Result<CompressionRunResult, String> {
     compress_image_in_place_with_operations_and_estimate(
-        path, format, details, keep_backup, execute, create_backup, rename_file, None,
+        path,
+        format,
+        details,
+        keep_backup,
+        execute,
+        create_backup,
+        rename_file,
+        None,
     )
 }
 
@@ -209,9 +216,8 @@ fn compress_image_in_place_with_operations_and_estimate(
     let estimated_deflate_savings_percent = match estimate_result {
         Ok(estimate) => {
             if estimate_was_cached {
-                stage_timings.push(
-                    "Cached compression estimate reused; analysis skipped".to_owned(),
-                );
+                stage_timings
+                    .push("Cached compression estimate reused; analysis skipped".to_owned());
             } else {
                 stage_timings.extend(
                     estimate
