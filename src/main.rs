@@ -878,18 +878,14 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
             .find(|candidate| candidate.path.to_string_lossy() == selected_path)
             .cloned();
         if let Some(candidate) = candidate {
-            if image_health(&candidate) == ImageHealth::Critical {
-                reset_details_panel(&selected_details_panel);
-            } else {
-                show_image_details(
-                    &selected_details_panel,
-                    &candidate,
-                    &selected_estimate_manager,
-                    &selected_compression_status,
-                    &selected_compression_progress,
-                    &selected_compression_busy,
-                );
-            }
+            show_image_details(
+                &selected_details_panel,
+                &candidate,
+                &selected_estimate_manager,
+                &selected_compression_status,
+                &selected_compression_progress,
+                &selected_compression_busy,
+            );
         } else {
             reset_details_panel(&selected_details_panel);
         }
