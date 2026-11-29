@@ -2643,6 +2643,15 @@ fn make_compression_estimator(
 
                 compression_busy.set(true);
                 logs.log("INFO", format!("Conversion started: {}", path.display()));
+                logs.log("DEBUG", format!("Source format: {}", format.as_str()));
+                logs.log("DEBUG", format!("Source physical size: {} bytes", candidate.file_size));
+                if let Some(size) = candidate.details.virtual_size {
+                    logs.log("DEBUG", format!("Source virtual capacity: {size} bytes"));
+                }
+                logs.log("DEBUG", format!("Backup enabled: {}", keep_backup_setting.get()));
+                for line in format_image_details(&details).lines() {
+                    logs.log("DEBUG", format!("Source metadata — {line}"));
+                }
                 persistent_status.set_label(&format!(
                     "Optimizing: {} — preparing conversion and verification…",
                     path.display()
@@ -2693,6 +2702,12 @@ fn make_compression_estimator(
                     persistent_progress.set_visible(false);
                     match &result {
                         Ok(Ok(compression)) => {
+                            for detail in &compression.technical_details {
+                                logs.log(
+                                    "DEBUG",
+                                    format!("Conversion {} — {detail}", image_path_label),
+                                );
+                            }
                             for timing in &compression.stage_timings {
                                 logs.log(
                                     "PERF",
