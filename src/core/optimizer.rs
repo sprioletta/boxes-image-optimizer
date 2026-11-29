@@ -78,17 +78,7 @@ pub fn compress_image_in_place(
     {
         return Err("This image uses a backing file. Compression is blocked to avoid changing its image chain.".to_owned());
     }
-    if format == ImageFormat::Qcow2 {
-        let snapshots = info
-            .get("snapshots")
-            .and_then(serde_json::Value::as_array)
-            .ok_or_else(|| {
-                "QEMU did not provide internal snapshot metadata. Compression is blocked because snapshot preservation cannot be confirmed.".to_owned()
-            })?;
-        if !snapshots.is_empty() {
-            return Err("This image contains internal snapshots. Compression is blocked because a standard conversion would not preserve them.".to_owned());
-        }
-    } else if info
+    if info
         .get("snapshots")
         .and_then(serde_json::Value::as_array)
         .is_some_and(|snapshots| !snapshots.is_empty())
