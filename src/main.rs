@@ -2012,7 +2012,6 @@ fn make_compression_estimator(
         .build();
     let optimize_button = gtk::Button::from_icon_name("system-run-symbolic");
     optimize_button.set_tooltip_text(Some(unavailable_reason));
-    optimize_button.set_accessible_label("Optimize image");
     optimize_button.add_css_class("destructive-action");
     optimize_button.set_sensitive(can_compress);
     action_row.append(&optimize_button);
@@ -2570,7 +2569,7 @@ fn settings_file_path() -> PathBuf {
 
 fn load_keep_backup_setting() -> bool {
     fs::read_to_string(settings_file_path())
-        .map(|settings| settings.lines().any(|line| line.trim() == "keep_backup=false") == false)
+        .map(|settings| settings.lines().all(|line| line.trim() != "keep_backup=false"))
         .unwrap_or(true)
 }
 
@@ -2585,9 +2584,9 @@ fn save_keep_backup_setting(enabled: bool) {
     if let Err(error) = fs::write(
         path,
         if enabled {
-            "keep_backup=true\\n"
+            "keep_backup=true\n"
         } else {
-            "keep_backup=false\\n"
+            "keep_backup=false\n"
         },
     ) {
         eprintln!("Could not save application settings: {error}");
