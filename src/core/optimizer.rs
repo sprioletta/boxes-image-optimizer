@@ -829,6 +829,68 @@ mod tests {
     }
 
     #[test]
+    fn source_modified_during_compression_is_not_replaced() {
+        let root = test_directory("source-modified");
+        let image = root.join("disk.vmdk");
+        fs::write(&image, b"original virtual disk").expect("create source image");
+
+        let source_to_modify = image.clone();
+        let execute = move |args: &[OsString]| match args.first().and_then(|arg| arg.to_str()) {
+            Some("info") => Ok(mock_qemu_output(true, MOCK_VMDK_INFO)),
+            Some("convert") => {
+                fs::copy(&args[args.len() - 2], &args[args.len() - 1])
+                    .expect("write simulated converted image");
+                Ok(mock_qemu_output(true, b""))
+            }
+            Some("compare") => {
+                fs::write(&source_to_modify, b"externally modified virtual disk")
+                    .expect("simulate external source modification");
+                Ok(mock_qemu_output(true, b""))
+            }
+            command => panic!("unexpected QEMU command: {command:?}"),
+        };
+
+        let backup_calls = Arc::new(AtomicUsize::new(0));
+        let backup_count = Arc::clone(&backup_calls);
+        let create_backup = move |_: &std::path::Path, _: u64, _: fs::Permissions| {
+            backup_count.fetch_add(1, Ordering::SeqCst);
+            Err("backup should not be attempted".to_owned())
+        };
+        let rename_calls = Arc::new(AtomicUsize::new(0));
+        let rename_count = Arc::clone(&rename_calls);
+        let rename_file = move |source: &std::path::Path, destination: &std::path::Path| {
+            rename_count.fetch_add(1, Ordering::SeqCst);
+            fs::rename(source, destination)
+        };
+
+        let result = super::compress_image_in_place_with_operations(
+            &image,
+            ImageFormat::Vmdk,
+            &mock_vmdk_details(),
+            true,
+            &execute,
+            &create_backup,
+            &rename_file,
+        );
+
+        assert!(result.is_err());
+        assert!(
+            result
+                .expect_err("modified source must cancel compression")
+                .contains("source image changed during compression")
+        );
+        assert_eq!(
+            fs::read(&image).expect("read externally modified source"),
+            b"externally modified virtual disk"
+        );
+        assert_eq!(backup_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(rename_calls.load(Ordering::SeqCst), 0);
+        assert!(!root.join("disk.vmdk.bak").exists());
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn failed_installation_restores_original_image() {
         let root = test_directory("install-rollback");
         let image = root.join("disk.vmdk");
