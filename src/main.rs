@@ -1035,12 +1035,14 @@ fn make_images_page(
             show_image_details(
                 &selected_details_panel,
                 &candidate,
-                &selected_estimate_manager,
-                &selected_compression_status,
-                &selected_compression_progress,
-                &selected_compression_busy,
-                &selected_keep_backup_setting,
-                &selected_window,
+                ImageDetailsContext {
+                    estimate_manager: &selected_estimate_manager,
+                    compression_status: &selected_compression_status,
+                    compression_progress: &selected_compression_progress,
+                    compression_busy: &selected_compression_busy,
+                    keep_backup_setting: &selected_keep_backup_setting,
+                    window: &selected_window,
+                },
             );
         } else {
             reset_details_panel(&selected_details_panel);
@@ -1627,15 +1629,19 @@ fn make_detail_metric(title: &str, value: &str) -> gtk::Widget {
     frame.upcast()
 }
 
+struct ImageDetailsContext<'a> {
+    estimate_manager: &'a EstimateManager,
+    compression_status: &'a gtk::Label,
+    compression_progress: &'a gtk::ProgressBar,
+    compression_busy: &'a Rc<Cell<bool>>,
+    keep_backup_setting: &'a Rc<Cell<bool>>,
+    window: &'a adw::ApplicationWindow,
+}
+
 fn show_image_details(
     details_panel: &gtk::Box,
     candidate: &ImageCandidate,
-    estimate_manager: &EstimateManager,
-    compression_status: &gtk::Label,
-    compression_progress: &gtk::ProgressBar,
-    compression_busy: &Rc<Cell<bool>>,
-    keep_backup_setting: &Rc<Cell<bool>>,
-    window: &adw::ApplicationWindow,
+    context: ImageDetailsContext<'_>,
 ) {
     while let Some(child) = details_panel.first_child() {
         details_panel.remove(&child);
@@ -1707,12 +1713,12 @@ fn show_image_details(
     // instead of nesting it inside the technical disclosure sections.
     details_panel.append(&make_compression_estimator(
         candidate,
-        estimate_manager,
-        compression_status,
-        compression_progress,
-        compression_busy,
-        keep_backup_setting,
-        window,
+        context.estimate_manager,
+        context.compression_status,
+        context.compression_progress,
+        context.compression_busy,
+        context.keep_backup_setting,
+        context.window,
     ));
 
     let sections = [
@@ -2563,7 +2569,11 @@ fn settings_file_path() -> PathBuf {
 
 fn load_keep_backup_setting() -> bool {
     fs::read_to_string(settings_file_path())
-        .map(|settings| settings.lines().all(|line| line.trim() != "keep_backup=false"))
+        .map(|settings| {
+            settings
+                .lines()
+                .all(|line| line.trim() != "keep_backup=false")
+        })
         .unwrap_or(true)
 }
 
@@ -2587,10 +2597,7 @@ fn save_keep_backup_setting(enabled: bool) {
     }
 }
 
-fn show_preferences(
-    window: &adw::ApplicationWindow,
-    keep_backup_setting: &Rc<Cell<bool>>,
-) {
+fn show_preferences(window: &adw::ApplicationWindow, keep_backup_setting: &Rc<Cell<bool>>) {
     let preferences = adw::PreferencesDialog::builder()
         .title("Preferences")
         .build();
