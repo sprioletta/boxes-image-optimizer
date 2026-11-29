@@ -1207,7 +1207,7 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
     let estimate_status_text = if image_health(candidate) == ImageHealth::Critical {
         "Unavailable: QEMU reported corruption."
     } else if can_estimate {
-        "Samples up to 1 MiB of allocated guest data. Read-only; the image is not modified."
+        "Estimates final file size and compression rate. Read-only; the image is not modified."
     } else {
         "No native compression estimate is available for this format or subformat."
     };
@@ -1267,40 +1267,24 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
 
                 match result {
                     Ok(Ok(estimate)) => {
-                        status.set_label("Estimate completed — indicative guest-data compression only.");
+                        status.set_label("Estimated final image size and compression rate.");
 
                         let algorithm_cards = gtk::Box::builder()
                             .orientation(gtk::Orientation::Horizontal)
                             .spacing(8)
                             .homogeneous(true)
                             .build();
-                        algorithm_cards.append(&make_compression_result_card(&estimate.deflate));
+                        algorithm_cards.append(&make_compression_result_card(
+                            &estimate.deflate,
+                            candidate.file_size,
+                        ));
                         if let Some(zstd) = &estimate.zstd {
-                            algorithm_cards.append(&make_compression_result_card(zstd));
+                            algorithm_cards.append(&make_compression_result_card(
+                                zstd,
+                                candidate.file_size,
+                            ));
                         }
                         results.append(&algorithm_cards);
-
-                        let sample_total = estimate.sample_count as u64 * estimate.sample_size;
-                        let sample_summary = gtk::Label::builder()
-                            .label(format!(
-                                "{} sampled across {} locations · {} of allocated guest data",
-                                format_size(sample_total),
-                                estimate.sample_count,
-                                format_size(estimate.data_bytes)
-                            ))
-                            .halign(gtk::Align::Start)
-                            .wrap(true)
-                            .css_classes(["dim-label", "caption"])
-                            .build();
-                        results.append(&sample_summary);
-
-                        let caveat = gtk::Label::builder()
-                            .label("Indicative payload reduction only — not a predicted final image size or guaranteed host-space savings.")
-                            .halign(gtk::Align::Start)
-                            .wrap(true)
-                            .css_classes(["dim-label", "caption"])
-                            .build();
-                        results.append(&caveat);
                         results.set_visible(true);
                     }
                     Ok(Err(error)) => {
@@ -1595,59 +1579,42 @@ fn append_compression_result(results: &gtk::Box, title: &str, value: &str) {
 
 fn make_compression_result_card(
     estimate: &boxes_image_optimizer::core::compression::AlgorithmEstimate,
+    original_file_bytes: u64,
 ) -> gtk::Widget {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(4)
+        .spacing(6)
         .margin_top(12)
         .margin_bottom(12)
         .margin_start(12)
         .margin_end(12)
         .build();
 
-    let title = if estimate.algorithm.starts_with("DEFLATE") {
-        "DEFLATE · gzip proxy"
-    } else {
-        estimate.algorithm
-    };
-    let title_label = gtk::Label::builder()
-        .label(title)
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .css_classes(["heading"])
-        .build();
-    let percentage = gtk::Label::builder()
-        .label(format!("{:.1}%", estimate.estimated_savings_percent))
+    let final_size = gtk::Label::builder()
+        .label(format_size(estimate.estimated_final_file_bytes))
         .halign(gtk::Align::Start)
         .css_classes(["title-1"])
         .build();
-    let savings_label = gtk::Label::builder()
-        .label(if estimate.estimated_savings_bytes > 0 {
-            format!(
-                "≈ {} estimated payload reduction",
-                format_size(estimate.estimated_savings_bytes)
-            )
-        } else {
-            "No reduction observed in samples".to_owned()
-        })
+    let final_size_caption = gtk::Label::builder()
+        .label("Estimated final size")
         .halign(gtk::Align::Start)
-        .wrap(true)
-        .css_classes(["success", "caption"])
+        .css_classes(["dim-label", "caption"])
         .build();
-    let remaining_label = gtk::Label::builder()
-        .label(format!(
-            "Estimated compressed payload: {}",
-            format_size(estimate.estimated_compressed_bytes)
-        ))
+    let rate = gtk::Label::builder()
+        .label(format!("{:.1}% compression", estimate.estimated_savings_percent))
         .halign(gtk::Align::Start)
-        .wrap(true)
+        .css_classes(["heading"])
+        .build();
+    let original = gtk::Label::builder()
+        .label(format!("From {}", format_size(original_file_bytes)))
+        .halign(gtk::Align::Start)
         .css_classes(["dim-label", "caption"])
         .build();
 
-    content.append(&title_label);
-    content.append(&percentage);
-    content.append(&savings_label);
-    content.append(&remaining_label);
+    content.append(&final_size);
+    content.append(&final_size_caption);
+    content.append(&rate);
+    content.append(&original);
 
     let frame = gtk::Frame::new(None);
     frame.add_css_class("card");
