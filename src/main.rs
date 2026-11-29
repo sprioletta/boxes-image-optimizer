@@ -1557,10 +1557,12 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     }
 
     let scrolled = gtk::ScrolledWindow::new();
-    scrolled.set_min_content_width(320);
-    scrolled.set_max_content_width(420);
-    scrolled.set_min_content_height(120);
-    scrolled.set_max_content_height(360);
+    // Keep the details panel compact horizontally while giving long
+    // diagnostic sections enough vertical room before scrolling is needed.
+    scrolled.set_min_content_width(280);
+    scrolled.set_max_content_width(360);
+    scrolled.set_min_content_height(200);
+    scrolled.set_max_content_height(520);
     scrolled.set_propagate_natural_width(true);
     scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scrolled.set_child(Some(&content));
