@@ -239,7 +239,7 @@ struct DiscoveryView<'a> {
 }
 
 fn build_ui(application: &adw::Application) {
-    install_compact_tag_css();
+    install_app_typography_css();
     let window = adw::ApplicationWindow::builder()
         .application(application)
         .title("Boxes Image Optimizer")
@@ -1431,6 +1431,7 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
         .label(filename)
         .halign(gtk::Align::Start)
         .ellipsize(gtk::pango::EllipsizeMode::Middle)
+        .css_classes(["body"])
         .build();
     let location = candidate
         .path
@@ -1581,11 +1582,16 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Button {
     badge
 }
 
-fn install_compact_tag_css() {
+fn install_app_typography_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
-        "button.compact-tag.pill { font-size: 0.8em; padding: 0.12em 0.45em; min-height: 0; min-width: 0; }\
-         button.compact-tag label { padding: 0; margin: 0; }",
+        "label.title-1 { font-size: 1.6rem; font-weight: 700; }\
+         label.title-2 { font-size: 1.3rem; font-weight: 650; }\
+         label.heading { font-size: 1.05rem; font-weight: 650; }\
+         label.body { font-size: 1rem; font-weight: 400; }\
+         label.caption { font-size: 0.875rem; }\
+         button.compact-tag.pill { font-size: 0.88em; padding: 0.12em 0.48em; min-height: 0; min-width: 0; }\
+         button.compact-tag label { font-size: inherit; padding: 0; margin: 0; }",
     );
 
     if let Some(display) = gtk::gdk::Display::default() {
@@ -1638,7 +1644,7 @@ fn make_detail_metric(title: &str, value: &str) -> gtk::Widget {
         .label(value)
         .halign(gtk::Align::Start)
         .ellipsize(gtk::pango::EllipsizeMode::End)
-        .css_classes(["numeric"])
+        .css_classes(["body", "numeric"])
         .build();
 
     content.append(&title_label);
@@ -1881,6 +1887,7 @@ fn show_image_details(
                 .halign(gtk::Align::Start)
                 .wrap(true)
                 .selectable(true)
+                .css_classes(["body"])
                 .build();
 
             if row_title.contains("CORRUPTED")
@@ -2493,6 +2500,7 @@ fn append_compression_result(results: &gtk::Box, title: &str, value: &str) {
         .halign(gtk::Align::Start)
         .wrap(true)
         .selectable(true)
+        .css_classes(["body"])
         .build();
     row.append(&title_label);
     row.append(&value_label);
