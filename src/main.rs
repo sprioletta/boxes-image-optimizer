@@ -343,17 +343,17 @@ fn start_dashboard_estimator(
     }
 
     let eligible: Vec<_> = candidates
-                .into_iter()
-                .filter(|candidate| {
-                    image_health(candidate) != ImageHealth::Critical
-                        && current_format_compression(candidate.format, &candidate.details)
-                            .iter()
-                            .any(|method| {
-                                method.support
-                                    == boxes_image_optimizer::core::compression::SupportLevel::Supported
-                            })
-                })
-                .collect();
+        .into_iter()
+        .filter(|candidate| {
+            image_health(candidate) != ImageHealth::Critical
+                && current_format_compression(candidate.format, &candidate.details)
+                    .iter()
+                    .any(|method| {
+                        method.support
+                            == boxes_image_optimizer::core::compression::SupportLevel::Supported
+                    })
+        })
+        .collect();
 
     if eligible.is_empty() {
         savings_value.set_label("—");
@@ -364,11 +364,12 @@ fn start_dashboard_estimator(
     }
 
     progress.set_visible(true);
-            progress.set_fraction(0.0);
-            progress.set_text(Some(&format!("0 / {} images", eligible.len())));
-            savings_value.set_label("Estimating…");
-            savings_detail.set_label("Estimated savings are based on sampled data, not a guaranteed result.");
-            status.set_label("Estimating images sequentially in the background.");
+    progress.set_fraction(0.0);
+    progress.set_text(Some(&format!("0 / {} images", eligible.len())));
+    savings_value.set_label("Estimating…");
+    savings_detail
+        .set_label("Estimated savings are based on sampled data, not a guaranteed result.");
+    status.set_label("Estimating images sequentially in the background.");
 
     let savings_value = savings_value.clone();
     let savings_detail = savings_detail.clone();
@@ -383,58 +384,55 @@ fn start_dashboard_estimator(
         let mut failed_count = 0_usize;
 
         for (index, candidate) in eligible.into_iter().enumerate() {
-                    let path = candidate.path.clone();
-                    let format = candidate.format;
-                    let details = candidate.details.clone();
-                    let result = gtk::gio::spawn_blocking(move || {
-                        estimate_current_format_compression(&path, format, &details)
-                    })
-                    .await;
+            let path = candidate.path.clone();
+            let format = candidate.format;
+            let details = candidate.details.clone();
+            let result = gtk::gio::spawn_blocking(move || {
+                estimate_current_format_compression(&path, format, &details)
+            })
+            .await;
 
-                    match result {
-                        Ok(Ok(estimate)) => {
-                            original_bytes =
-                                original_bytes.saturating_add(estimate.original_file_bytes);
-                            estimated_final_bytes = estimated_final_bytes
-                                .saturating_add(estimate.deflate.estimated_final_file_bytes);
-                            estimated_count += 1;
-                        }
-                        Ok(Err(_)) | Err(_) => failed_count += 1,
-                    }
-
-                    let completed = index + 1;
-                    progress.set_fraction(completed as f64 / total_eligible as f64);
-                    progress.set_text(Some(&format!(
-                        "{completed} / {total_eligible} images"
-                    )));
-                    status.set_label(&format!(
-                        "Estimated {estimated_count}; unavailable {failed_count}; remaining {}.",
-                        total_eligible - completed
-                    ));
+            match result {
+                Ok(Ok(estimate)) => {
+                    original_bytes = original_bytes.saturating_add(estimate.original_file_bytes);
+                    estimated_final_bytes = estimated_final_bytes
+                        .saturating_add(estimate.deflate.estimated_final_file_bytes);
+                    estimated_count += 1;
                 }
+                Ok(Err(_)) | Err(_) => failed_count += 1,
+            }
+
+            let completed = index + 1;
+            progress.set_fraction(completed as f64 / total_eligible as f64);
+            progress.set_text(Some(&format!("{completed} / {total_eligible} images")));
+            status.set_label(&format!(
+                "Estimated {estimated_count}; unavailable {failed_count}; remaining {}.",
+                total_eligible - completed
+            ));
+        }
 
         if estimated_count == 0 {
-                    savings_value.set_label("—");
-                    savings_detail.set_label("No usable estimates were returned.");
-                    status.set_label(&format!(
-                        "Estimation finished: no successful result across {total_discovered} eligible images."
-                    ));
+            savings_value.set_label("—");
+            savings_detail.set_label("No usable estimates were returned.");
+            status.set_label(&format!(
+                "Estimation finished: no successful result across {total_discovered} eligible images."
+            ));
         } else {
             let saved_bytes = original_bytes.saturating_sub(estimated_final_bytes);
-                    let savings_percent = if original_bytes == 0 {
-                        0.0
-                    } else {
-                        saved_bytes as f64 * 100.0 / original_bytes as f64
-                    };
-                    savings_value.set_label(&format_size(saved_bytes));
-                    savings_detail.set_label(&format!(
-                        "{savings_percent:.1}% estimated reduction · {estimated_count} images analyzed"
-                    ));
-                    status.set_label(&format!(
-                        "Combined estimate complete. {} image(s) unavailable; actual results may differ.",
-                        failed_count
-                    ));
-                }
+            let savings_percent = if original_bytes == 0 {
+                0.0
+            } else {
+                saved_bytes as f64 * 100.0 / original_bytes as f64
+            };
+            savings_value.set_label(&format_size(saved_bytes));
+            savings_detail.set_label(&format!(
+                "{savings_percent:.1}% estimated reduction · {estimated_count} images analyzed"
+            ));
+            status.set_label(&format!(
+                "Combined estimate complete. {} image(s) unavailable; actual results may differ.",
+                failed_count
+            ));
+        }
 
         progress.set_visible(false);
     });
