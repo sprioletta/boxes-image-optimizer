@@ -208,6 +208,7 @@ struct DiscoveryUi {
     images_count: gtk::Label,
     result_count_label: gtk::Label,
     estimate_manager: EstimateManager,
+    active_technical_popover: Rc<RefCell<Option<gtk::Popover>>>,
 }
 
 struct ImagesPage {
@@ -219,6 +220,7 @@ struct ImagesPage {
     candidates: Rc<RefCell<Vec<ImageCandidate>>>,
     images_count: gtk::Label,
     result_count_label: gtk::Label,
+    active_technical_popover: Rc<RefCell<Option<gtk::Popover>>>,
 }
 
 struct DiscoveryView<'a> {
@@ -236,6 +238,7 @@ struct DiscoveryView<'a> {
     dashboard_savings_progress: &'a gtk::ProgressBar,
     dashboard_savings_status: &'a gtk::Label,
     estimate_manager: &'a EstimateManager,
+    active_technical_popover: &'a Rc<RefCell<Option<gtk::Popover>>>,
 }
 
 fn build_ui(application: &adw::Application) {
@@ -353,6 +356,7 @@ fn build_ui(application: &adw::Application) {
     let candidates = images_page.candidates.clone();
     let images_count = images_page.images_count.clone();
     let result_count_label = images_page.result_count_label.clone();
+    let active_technical_popover = images_page.active_technical_popover.clone();
 
     let pages = [
         ("Dashboard", "view-grid-symbolic"),
@@ -438,6 +442,7 @@ fn build_ui(application: &adw::Application) {
         images_count,
         result_count_label,
         estimate_manager,
+        active_technical_popover,
     };
     connect_discovery(&discovery_ui);
     window.present();
@@ -830,6 +835,7 @@ fn make_images_page(
         .css_classes(["boxed-list"])
         .build();
     let candidates = Rc::new(RefCell::new(Vec::<ImageCandidate>::new()));
+    let active_technical_popover = Rc::new(RefCell::new(None::<gtk::Popover>));
 
     let format_filter = gtk::DropDown::from_strings(&[
         "All formats",
@@ -1031,7 +1037,11 @@ fn make_images_page(
     let selected_keep_backup_setting = keep_backup_setting.clone();
     let selected_window = window.clone();
     let selected_optimize_action_area = optimize_action_area.clone();
+    let selected_technical_popover = active_technical_popover.clone();
     results_list.connect_row_selected(move |_, row| {
+        if let Some(popover) = selected_technical_popover.borrow_mut().take() {
+            popover.popdown();
+        }
         while let Some(child) = selected_optimize_action_area.first_child() {
             selected_optimize_action_area.remove(&child);
         }
@@ -1113,6 +1123,7 @@ fn make_images_page(
         candidates,
         images_count,
         result_count_label,
+        active_technical_popover,
     }
 }
 
@@ -1133,6 +1144,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.images_count.clone(),
         ui.result_count_label.clone(),
         ui.estimate_manager.clone(),
+        ui.active_technical_popover.clone(),
     );
 
     {
@@ -1152,6 +1164,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             images_count,
             result_count_label,
             estimate_manager,
+            active_technical_popover,
         ) = scan_ui.clone();
 
         let click_button = images_button.clone();
@@ -1212,6 +1225,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
                             dashboard_savings_progress: &dashboard_savings_progress,
                             dashboard_savings_status: &dashboard_savings_status,
                             estimate_manager: &estimate_manager,
+                            active_technical_popover: &active_technical_popover,
                         },
                     ),
                     Err(_) => {
@@ -1321,7 +1335,11 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
     } else {
         for candidate in &report.candidates {
             view.results_list
-                .append(&make_image_inventory_row(candidate, view.results_list));
+                .append(&make_image_inventory_row(
+                    candidate,
+                    view.results_list,
+                    view.active_technical_popover,
+                ));
         }
         view.results_list.invalidate_sort();
 
@@ -1546,7 +1564,11 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     popover
 }
 
-fn make_image_inventory_row(candidate: &ImageCandidate, results_list: &gtk::ListBox) -> gtk::ListBoxRow {
+fn make_image_inventory_row(
+    candidate: &ImageCandidate,
+    results_list: &gtk::ListBox,
+    active_technical_popover: &Rc<RefCell<Option<gtk::Popover>>>,
+) -> gtk::ListBoxRow {
     let health = image_health(candidate);
     let is_critical = health == ImageHealth::Critical;
 
@@ -1614,25 +1636,23 @@ fn make_image_inventory_row(candidate: &ImageCandidate, results_list: &gtk::List
     let row_for_button = row.clone();
     let list_for_button = results_list.clone();
     let popover_for_button = technical_popover.clone();
+    let active_for_button = active_technical_popover.clone();
     technical_button.connect_clicked(move |_| {
         let was_open = popover_for_button.is_visible();
-        // Selecting the row explicitly keeps the information action and the
-        // inventory selection in sync, including when the popover is open.
+
+        // Keep row selection and the technical popover synchronized.
+        // The list owns one selection handler; rows do not register handlers.
         list_for_button.select_row(Some(&row_for_button));
+
         if was_open {
             popover_for_button.popdown();
+            active_for_button.borrow_mut().take();
         } else {
+            if let Some(previous) = active_for_button.borrow_mut().take() {
+                previous.popdown();
+            }
+            *active_for_button.borrow_mut() = Some(popover_for_button.clone());
             popover_for_button.popup();
-        }
-    });
-
-    // A selection change closes this row's popover. Disabling autohide above
-    // lets the click reach GtkListBox instead of being consumed by the popup.
-    let row_for_selection = row.clone();
-    let popover_for_selection = technical_popover.clone();
-    results_list.connect_row_selected(move |_, selected_row| {
-        if selected_row.is_none_or(|selected| selected != &row_for_selection) {
-            popover_for_selection.popdown();
         }
     });
     metadata.append(&technical_button);
