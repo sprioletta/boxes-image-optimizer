@@ -996,9 +996,11 @@ fn make_images_page(
         .margin_end(14)
         .build();
     compression_status.set_halign(gtk::Align::Start);
+    compression_status.set_valign(gtk::Align::Center);
     compression_status.set_hexpand(true);
-    compression_status.set_wrap(false);
-    compression_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    compression_status.set_wrap(true);
+    compression_status.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    compression_status.set_ellipsize(gtk::pango::EllipsizeMode::None);
     compression_progress.set_size_request(140, -1);
     compression_monitor_content.append(&monitor_title);
     compression_monitor_content.append(&compression_status);
