@@ -135,8 +135,9 @@ const MAX_COMPRESSION_SAMPLES: usize = 16;
 
 /// Estimate final file size and overall reduction from read-only guest-data samples.
 ///
-/// Savings are extrapolated only across allocated, not-already-compressed guest extents,
-/// then subtracted from the current file size. This remains an estimate, not a guarantee.
+/// Compression savings are extrapolated across allocated, not-already-compressed data
+/// extents. Preallocated-but-unused extents reported by QEMU are counted separately as
+/// reclaimable space. This remains an estimate, not a guarantee.
 pub fn estimate_current_format_compression(
     path: &std::path::Path,
     format: ImageFormat,
@@ -543,6 +544,18 @@ mod tests {
                 13 * super::COMPRESSION_SAMPLE_SIZE,
             ]
         );
+    }
+
+    #[test]
+    fn includes_small_data_extents_in_the_estimation_weight() {
+        let map = serde_json::json!([
+            {"start": 0, "length": 128 * 1024, "data": true},
+            {"start": 128 * 1024, "length": 256 * 1024, "data": true}
+        ]);
+        let extents = super::parse_compression_data_extents(&map);
+        let total_data_bytes = extents.iter().map(|extent| extent.length).sum::<u64>();
+        assert_eq!(total_data_bytes, 384 * 1024);
+        assert_eq!(super::select_compression_sample_offsets(&extents).len(), 1);
     }
 
     #[test]
