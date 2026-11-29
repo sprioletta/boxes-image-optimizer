@@ -577,8 +577,8 @@ mod tests {
     use std::os::unix::process::ExitStatusExt;
     use std::path::PathBuf;
     use std::process::Output;
-    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -816,7 +816,11 @@ mod tests {
         );
 
         assert!(result.is_err());
-        assert_eq!(rename_calls.load(Ordering::SeqCst), 0, "replacement must not start");
+        assert_eq!(
+            rename_calls.load(Ordering::SeqCst),
+            0,
+            "replacement must not start"
+        );
         assert_eq!(
             fs::read(&image).expect("read original image"),
             b"original virtual disk"
@@ -860,7 +864,11 @@ mod tests {
         );
 
         assert!(result.is_err());
-        assert_eq!(rename_calls.load(Ordering::SeqCst), 3, "rollback must be attempted");
+        assert_eq!(
+            rename_calls.load(Ordering::SeqCst),
+            3,
+            "rollback must be attempted"
+        );
         assert_eq!(
             fs::read(&image).expect("read restored original image"),
             b"original virtual disk"
