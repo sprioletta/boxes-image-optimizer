@@ -2467,6 +2467,7 @@ fn show_image_details(
                     let path = path.clone();
                     let scan_button = scan_button.clone();
                     let logs = logs.clone();
+                    let error_window = error_window.clone();
                     gtk::glib::MainContext::default().spawn_local(async move {
                         let worker_path = path.clone();
                         let result = gtk::gio::spawn_blocking(move || {
