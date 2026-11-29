@@ -673,19 +673,16 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
 
             let row = gtk::ListBoxRow::new();
             let is_critical = image_health(candidate) == ImageHealth::Critical;
-            row.set_tooltip_text(Some(if is_critical {
+            let tooltip = if is_critical {
                 format!(
                     "{} {} — unavailable: QEMU reported image corruption",
                     candidate.path.display(),
                     candidate.format.as_str()
                 )
             } else {
-                format!(
-                    "{} {}",
-                    candidate.path.display(),
-                    candidate.format.as_str()
-                )
-            }));
+                format!("{} {}", candidate.path.display(), candidate.format.as_str())
+            };
+            row.set_tooltip_text(Some(&tooltip));
             row.set_child(Some(&row_content));
 
             if is_critical {
