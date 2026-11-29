@@ -791,19 +791,13 @@ fn make_images_page(
     // Use the same GtkFrame.card structure as the other panels so its
     // outer bounds, background and border align consistently.
     let compression_monitor_content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(6)
-        .margin_top(16)
-        .margin_bottom(16)
-        .margin_start(16)
-        .margin_end(16)
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(14)
+        .margin_end(14)
         .build();
-    compression_monitor_content.set_orientation(gtk::Orientation::Horizontal);
-    compression_monitor_content.set_spacing(12);
-    compression_monitor_content.set_margin_top(12);
-    compression_monitor_content.set_margin_bottom(12);
-    compression_monitor_content.set_margin_start(14);
-    compression_monitor_content.set_margin_end(14);
     compression_status.set_halign(gtk::Align::Start);
     compression_status.set_hexpand(true);
     compression_status.set_wrap(false);
@@ -1831,11 +1825,11 @@ fn make_tag_badge(value: &str, style_class: &str) -> gtk::Button {
 fn make_detail_metric(title: &str, value: &str, explanation: &str) -> gtk::Widget {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(4)
-        .margin_top(10)
-        .margin_bottom(10)
-        .margin_start(12)
-        .margin_end(12)
+        .spacing(6)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(14)
+        .margin_end(14)
         .build();
 
     let title_label = gtk::Label::builder()
