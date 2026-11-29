@@ -913,9 +913,17 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     let health = image_health(candidate);
     let (summary_text, summary_style) = match health {
         ImageHealth::Critical => ("Image unavailable: corruption was reported.", "error"),
-        ImageHealth::Warning => ("Review recommended: one or more anomalies were reported.", "warning"),
-        ImageHealth::Partial => ("Partial inspection: some diagnostic checks were unavailable.", "dim-label"),
-        ImageHealth::NoAnomalyReported => ("No anomaly reported by the available checks.", "success"),
+        ImageHealth::Warning => (
+            "Review recommended: one or more anomalies were reported.",
+            "warning",
+        ),
+        ImageHealth::Partial => (
+            "Partial inspection: some diagnostic checks were unavailable.",
+            "dim-label",
+        ),
+        ImageHealth::NoAnomalyReported => {
+            ("No anomaly reported by the available checks.", "success")
+        }
     };
     let summary = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -953,11 +961,27 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     }
 
     let sections = [
-        ("Integrity and diagnostics", "security-high-symbolic", Vec::<String>::new()),
-        ("Compression options", "weather-clear-symbolic", Vec::<String>::new()),
-        ("Image configuration", "dialog-information-symbolic", Vec::<String>::new()),
+        (
+            "Integrity and diagnostics",
+            "security-high-symbolic",
+            Vec::<String>::new(),
+        ),
+        (
+            "Compression options",
+            "weather-clear-symbolic",
+            Vec::<String>::new(),
+        ),
+        (
+            "Image configuration",
+            "dialog-information-symbolic",
+            Vec::<String>::new(),
+        ),
         ("Backing chain", "folder-symbolic", Vec::<String>::new()),
-        ("Internal snapshots", "camera-photo-symbolic", Vec::<String>::new()),
+        (
+            "Internal snapshots",
+            "camera-photo-symbolic",
+            Vec::<String>::new(),
+        ),
         ("Allocation map", "view-list-symbolic", Vec::<String>::new()),
     ];
     let mut section_lines = sections;
