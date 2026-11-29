@@ -152,7 +152,9 @@ impl EstimateManager {
                 estimate_current_format_compression(&path, format, &details)
             })
             .await
-            .map_err(|error| format!("The image optimization process could not be completed: {error:?}"))
+            .map_err(|error| {
+                format!("The image optimization process could not be completed: {error:?}")
+            })
             .and_then(|result| result);
 
             let callbacks = {
@@ -398,7 +400,8 @@ fn make_dashboard_page() -> (
         .homogeneous(true)
         .build();
 
-    let (count_card, count_value) = make_metric_card("Disk images", "0", "Detected in GNOME Boxes storage");
+    let (count_card, count_value) =
+        make_metric_card("Disk images", "0", "Detected in GNOME Boxes storage");
     let (storage_card, storage_value) =
         make_metric_card("Total image size", "—", "Combined size of discovered files");
     let (savings_card, savings_value) = make_metric_card(
@@ -1272,9 +1275,7 @@ fn show_image_details(
             "Partial inspection: some diagnostic checks were unavailable.",
             "dim-label",
         ),
-        ImageHealth::NoAnomalyReported => {
-            ("No issue reported by the available checks.", "success")
-        }
+        ImageHealth::NoAnomalyReported => ("No issue reported by the available checks.", "success"),
     };
     let summary = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -1544,7 +1545,7 @@ fn make_compression_estimator(
     let estimate_status_text = if image_health(candidate) == ImageHealth::Critical {
         "Unavailable: QEMU reported corruption or consistency-check errors."
     } else if can_estimate {
-        "Estimating final image size and potential reduction…" 
+        "Estimating final image size and potential reduction…"
     } else {
         "A compression estimate is not available for this format or its detected subformat."
     };
@@ -1633,8 +1634,9 @@ fn make_compression_estimator(
             }
         }
     });
-    let confirm_shutdown =
-        gtk::CheckButton::with_label("I confirm that the virtual machine is shut down and the image is not in use");
+    let confirm_shutdown = gtk::CheckButton::with_label(
+        "I confirm that the virtual machine is shut down and the image is not in use",
+    );
     confirm_shutdown.set_sensitive(can_compress);
 
     let compress_button = gtk::Button::with_label("Optimize image");
@@ -1873,7 +1875,9 @@ fn make_compression_estimator(
                     results.append(&algorithm_cards);
                     results.set_visible(true);
                 }
-                Err(error) => status.set_label(&format!("Compression estimate unavailable: {error}")),
+                Err(error) => {
+                    status.set_label(&format!("Compression estimate unavailable: {error}"))
+                }
             }
         });
     }
