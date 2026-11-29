@@ -250,32 +250,10 @@ fn build_ui(application: &adw::Application) {
         "Discover, inspect and optimize virtual disk images",
     )));
 
-    let app_menu = gtk::MenuButton::builder()
-        .icon_name("open-menu-symbolic")
-        .tooltip_text("Application menu")
-        .build();
-    let menu_content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(6)
-        .margin_top(6)
-        .margin_bottom(6)
-        .margin_start(6)
-        .margin_end(6)
-        .build();
-    let about_button = gtk::Button::with_label("About Boxes Image Optimizer");
-    about_button.set_halign(gtk::Align::Fill);
-    let quit_button = gtk::Button::with_label("Quit");
-    quit_button.set_halign(gtk::Align::Fill);
-    menu_content.append(&about_button);
-    menu_content.append(&quit_button);
-    let menu_popover = gtk::Popover::new();
-    menu_popover.set_child(Some(&menu_content));
-    app_menu.set_popover(Some(&menu_popover));
-    header.pack_end(&app_menu);
-
-    about_button.connect_clicked({
+    let about_action = gtk::gio::SimpleAction::new("about", None);
+    about_action.connect_activate({
         let window = window.clone();
-        move |_| {
+        move |_, _| {
             let about = adw::AboutWindow::builder()
                 .transient_for(&window)
                 .application_name("Boxes Image Optimizer")
@@ -292,10 +270,18 @@ fn build_ui(application: &adw::Application) {
             about.present();
         }
     });
-    quit_button.connect_clicked({
-        let application = application.clone();
-        move |_| application.quit()
-    });
+    application.add_action(&about_action);
+
+    let primary_menu = gtk::gio::Menu::new();
+    primary_menu.append(
+        Some("About Boxes Image Optimizer"),
+        Some("app.about"),
+    );
+    let app_menu = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .tooltip_text("Main Menu")
+        .build();
+    app_menu.set_popover(Some(&gtk::PopoverMenu::from_model(Some(&primary_menu)));
 
     let nav_list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::Single)
@@ -378,7 +364,16 @@ fn build_ui(application: &adw::Application) {
         .orientation(gtk::Orientation::Horizontal)
         .spacing(0)
         .build();
-    body.append(&nav_list);
+    let sidebar = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .build();
+    app_menu.set_halign(gtk::Align::Start);
+    app_menu.set_margin_top(6);
+    app_menu.set_margin_start(6);
+    sidebar.append(&app_menu);
+    sidebar.append(&nav_list);
+    body.append(&sidebar);
 
     let separator = gtk::Separator::builder()
         .orientation(gtk::Orientation::Vertical)
