@@ -40,6 +40,8 @@ Estimates are analytical guidance, not a guarantee. Sampling cannot represent ev
 - Preserves persistent QCOW2 bitmaps when present and verifies their metadata.
 - Keeps an independent `.bak` backup by default, configurable in application Preferences. Existing backup names are preserved; subsequent backups use `.bak.1`, `.bak.2`, and so on.
 - Replaces the selected image only after successful verification and attempts rollback if installation fails.
+- Refuses symbolic links and hard-linked images, checks visible process handles, and obtains an exclusive QEMU-compatible file lock before backup and replacement.
+- Preserves source ownership, permissions, POSIX ACLs, and extended attributes on the optimized image and retained backup.
 - Reports the measured file-size change and the optimization method used.
 
 Optimization is a modifying operation. The virtual machine must be shut down, and no other process may be writing to the image. The application cannot reliably detect every active VM or external writer.
