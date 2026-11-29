@@ -245,7 +245,10 @@ fn parse_compression_data_extents(map: &serde_json::Value) -> Vec<DataExtent> {
         .filter_map(|extent| {
             if extent.get("data").and_then(serde_json::Value::as_bool) != Some(true)
                 || extent.get("zero").and_then(serde_json::Value::as_bool) == Some(true)
-                || extent.get("compressed").and_then(serde_json::Value::as_bool) == Some(true)
+                || extent
+                    .get("compressed")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true)
             {
                 return None;
             }
@@ -414,8 +417,7 @@ fn build_algorithm_estimate(
     let estimated_payload_savings = if sampled_bytes == 0 {
         0
     } else {
-        ((uncompressed_data_bytes as u128
-            * (sampled_bytes - compressed_sample_bytes) as u128)
+        ((uncompressed_data_bytes as u128 * (sampled_bytes - compressed_sample_bytes) as u128)
             / sampled_bytes as u128) as u64
     };
     let estimated_savings_bytes = estimated_payload_savings.min(original_file_bytes);
