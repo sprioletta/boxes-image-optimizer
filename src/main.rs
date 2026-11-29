@@ -1744,7 +1744,10 @@ fn make_compression_estimator(
                                 format!("{:.1}% larger", compression.actual_savings_percent.abs()),
                             )
                         };
-                        status.set_label("Compression completed and content verification passed.");
+                        status.set_label(&format!(
+                            "Compression completed and content verification passed using {}.",
+                            compression.algorithm
+                        ));
 
                         let summary = gtk::Box::builder()
                             .orientation(gtk::Orientation::Horizontal)
@@ -1758,17 +1761,19 @@ fn make_compression_estimator(
                         );
                         let (change_card, _) =
                             make_metric_card(change_title, &change_value, &change_detail);
-                        let (method_card, _) =
-                            make_metric_card("Compression method", compression.algorithm, "Applied");
                         summary.append(&final_card);
                         summary.append(&change_card);
-                        summary.append(&method_card);
                         results.append(&summary);
 
                         let details = gtk::Box::builder()
                             .orientation(gtk::Orientation::Vertical)
                             .spacing(6)
                             .build();
+                        append_compression_result(
+                            &details,
+                            "Compression method",
+                            compression.algorithm,
+                        );
                         append_compression_result(
                             &details,
                             "Original file size",
@@ -1876,15 +1881,9 @@ fn make_compression_estimator(
                         .spacing(8)
                         .homogeneous(true)
                         .build();
-                    algorithm_cards.append(&make_compression_result_card(
-                        &estimate.deflate,
-                        estimate.original_file_bytes,
-                    ));
+                    algorithm_cards.append(&make_compression_result_card(&estimate.deflate));
                     if let Some(zstd) = &estimate.zstd {
-                        algorithm_cards.append(&make_compression_result_card(
-                            zstd,
-                            estimate.original_file_bytes,
-                        ));
+                        algorithm_cards.append(&make_compression_result_card(zstd));
                     }
                     results.append(&algorithm_cards);
                     results.set_visible(true);
@@ -1921,7 +1920,6 @@ fn append_compression_result(results: &gtk::Box, title: &str, value: &str) {
 
 fn make_compression_result_card(
     estimate: &boxes_image_optimizer::core::compression::AlgorithmEstimate,
-    _original_file_bytes: u64,
 ) -> gtk::Widget {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
