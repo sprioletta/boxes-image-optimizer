@@ -272,6 +272,7 @@ struct DiscoveryUi {
     result_count_label: gtk::Label,
     estimate_manager: EstimateManager,
     active_technical_popover: Rc<RefCell<Option<gtk::Popover>>>,
+    window: adw::ApplicationWindow,
 }
 
 struct ImagesPage {
@@ -302,6 +303,8 @@ struct DiscoveryView<'a> {
     dashboard_savings_status: &'a gtk::Label,
     estimate_manager: &'a EstimateManager,
     active_technical_popover: &'a Rc<RefCell<Option<gtk::Popover>>>,
+    scan_button: &'a gtk::Button,
+    window: &'a adw::ApplicationWindow,
 }
 
 fn build_ui(application: &adw::Application) {
@@ -512,6 +515,7 @@ fn build_ui(application: &adw::Application) {
         result_count_label,
         estimate_manager,
         active_technical_popover,
+        window: window.clone(),
     };
     connect_discovery(&discovery_ui);
     window.present();
@@ -1358,6 +1362,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         ui.result_count_label.clone(),
         ui.estimate_manager.clone(),
         ui.active_technical_popover.clone(),
+        ui.window.clone(),
     );
 
     {
@@ -1378,6 +1383,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
             result_count_label,
             estimate_manager,
             active_technical_popover,
+            window,
         ) = scan_ui.clone();
 
         let click_button = images_button.clone();
@@ -1413,6 +1419,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
             let result_count_label = result_count_label.clone();
             let estimate_manager = estimate_manager.clone();
             let active_technical_popover = active_technical_popover.clone();
+            let window = window.clone();
+            let scan_button_for_rows = images_button.clone();
 
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
@@ -1440,6 +1448,8 @@ fn connect_discovery(ui: &DiscoveryUi) {
                             dashboard_savings_status: &dashboard_savings_status,
                             estimate_manager: &estimate_manager,
                             active_technical_popover: &active_technical_popover,
+                            scan_button: &scan_button_for_rows,
+                            window: &window,
                         },
                     ),
                     Err(_) => {
@@ -1552,6 +1562,9 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
                 candidate,
                 view.results_list,
                 view.active_technical_popover,
+                view.window,
+                view.scan_button,
+                &view.estimate_manager.logs,
             ));
         }
         view.results_list.invalidate_sort();
@@ -1786,10 +1799,88 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     popover
 }
 
+fn connect_image_deletion(
+    button: &gtk::Button,
+    path: &std::path::Path,
+    window: &adw::ApplicationWindow,
+    scan_button: &gtk::Button,
+    logs: &LogManager,
+) {
+    let path = path.to_path_buf();
+    let window = window.clone();
+    let scan_button = scan_button.clone();
+    let logs = logs.clone();
+
+    button.connect_clicked(move |_| {
+        let filename = path.display().to_string();
+        let dialog = adw::MessageDialog::new(
+            Some(&window),
+            Some("Permanently delete this image?"),
+            Some(&format!(
+                "The file below will be permanently removed. This action cannot be undone. Existing .bak backups will not be deleted.\\n\\n{filename}"
+            )),
+        );
+        dialog.add_response("cancel", "Cancel");
+        dialog.add_response("delete", "Delete permanently");
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        dialog.connect_response(Some("delete"), {
+            let path = path.clone();
+            let scan_button = scan_button.clone();
+            let logs = logs.clone();
+            let error_window = window.clone();
+            move |dialog, response| {
+                if response != "delete" {
+                    return;
+                }
+                dialog.set_sensitive(false);
+                logs.log("INFO", format!("Image deletion requested: {}", path.display()));
+                let path = path.clone();
+                let scan_button = scan_button.clone();
+                let logs = logs.clone();
+                let error_window = error_window.clone();
+                gtk::glib::MainContext::default().spawn_local(async move {
+                    let worker_path = path.clone();
+                    let result = gtk::gio::spawn_blocking(move || {
+                        delete_image_file(&worker_path, &default_discovery_roots())
+                    })
+                    .await
+                    .unwrap_or_else(|error| {
+                        Err(format!("The image deletion worker failed: {error:?}"))
+                    });
+                    match result {
+                        Ok(()) => {
+                            logs.log("INFO", format!("Image permanently deleted: {}", path.display()));
+                            scan_button.emit_clicked();
+                        }
+                        Err(error) => {
+                            logs.log("ERROR", format!("Image deletion failed for {}: {error}", path.display()));
+                            let error_dialog = adw::MessageDialog::new(
+                                Some(&error_window),
+                                Some("Image was not deleted"),
+                                Some(&error),
+                            );
+                            error_dialog.add_response("close", "Close");
+                            error_dialog.set_default_response(Some("close"));
+                            error_dialog.set_close_response("close");
+                            error_dialog.present();
+                        }
+                    }
+                });
+            }
+        });
+        dialog.present();
+    });
+}
+
 fn make_image_inventory_row(
     candidate: &ImageCandidate,
     results_list: &gtk::ListBox,
     active_technical_popover: &Rc<RefCell<Option<gtk::Popover>>>,
+    window: &adw::ApplicationWindow,
+    scan_button: &gtk::Button,
+    logs: &LogManager,
 ) -> gtk::ListBoxRow {
     let health = image_health(candidate);
     let is_critical = health == ImageHealth::Critical;
@@ -1866,6 +1957,14 @@ fn make_image_inventory_row(
         }
     });
     metadata.append(&technical_button);
+
+    let delete_button = gtk::Button::from_icon_name("user-trash-symbolic");
+    delete_button.add_css_class("flat");
+    delete_button.add_css_class("circular");
+    delete_button.add_css_class("error");
+    delete_button.set_tooltip_text(Some("Permanently delete this image"));
+    connect_image_deletion(&delete_button, &candidate.path, window, scan_button, logs);
+    metadata.append(&delete_button);
 
     row_content.append(&icon);
     row_content.append(&summary);
@@ -2169,9 +2268,6 @@ fn show_image_details(
     }
     details_panel.append(&metrics);
 
-    let delete_window = context.window.clone();
-    let delete_scan_button = context.scan_button.clone();
-    let delete_logs = context.estimate_manager.logs.clone();
 
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
@@ -2430,78 +2526,7 @@ fn show_image_details(
         details_panel.append(&empty_label);
     }
 
-    let delete_button = gtk::Button::with_label("Delete image permanently");
-    delete_button.add_css_class("destructive-action");
-    delete_button.set_halign(gtk::Align::Start);
-    delete_button.set_tooltip_text(Some("Permanently delete this image file. Existing backups are not affected."));
-    delete_button.connect_clicked({
-        let window = delete_window.clone();
-        let path = candidate.path.clone();
-        let scan_button = delete_scan_button.clone();
-        let logs = delete_logs.clone();
-        move |_| {
-            let filename = path.display().to_string();
-            let dialog = adw::MessageDialog::new(
-                Some(&window),
-                Some("Permanently delete this image?"),
-                Some(&format!(
-                    "The file below will be permanently removed. This action cannot be undone. Existing .bak backups will not be deleted.\\n\\n{filename}"
-                )),
-            );
-            dialog.add_response("cancel", "Cancel");
-            dialog.add_response("delete", "Delete permanently");
-            dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-            dialog.set_default_response(Some("cancel"));
-            dialog.set_close_response("cancel");
-            dialog.connect_response(Some("delete"), {
-                let path = path.clone();
-                let scan_button = scan_button.clone();
-                let logs = logs.clone();
-                let error_window = window.clone();
-                move |dialog, response| {
-                    if response != "delete" {
-                        return;
-                    }
-                    dialog.set_sensitive(false);
-                    logs.log("INFO", format!("Image deletion requested: {}", path.display()));
-                    let path = path.clone();
-                    let scan_button = scan_button.clone();
-                    let logs = logs.clone();
-                    let error_window = error_window.clone();
-                    gtk::glib::MainContext::default().spawn_local(async move {
-                        let worker_path = path.clone();
-                        let result = gtk::gio::spawn_blocking(move || {
-                            delete_image_file(&worker_path, &default_discovery_roots())
-                        })
-                        .await
-                        .unwrap_or_else(|error| {
-                            Err(format!("The image deletion worker failed: {error:?}"))
-                        });
-                        match result {
-                            Ok(()) => {
-                                logs.log("INFO", format!("Image permanently deleted: {}", path.display()));
-                                scan_button.emit_clicked();
-                            }
-                            Err(error) => {
-                                logs.log("ERROR", format!("Image deletion failed for {}: {error}", path.display()));
-                                let error_dialog = adw::MessageDialog::new(
-                                    Some(&error_window),
-                                    Some("Image was not deleted"),
-                                    Some(&error),
-                                );
-                                error_dialog.add_response("close", "Close");
-                                error_dialog.set_default_response(Some("close"));
-                                error_dialog.set_close_response("close");
-                                error_dialog.present();
-                            }
-                        }
-                    });
-                }
-            });
-            dialog.present();
-        }
-    });
-    details_panel.append(&delete_button);
+
 }
 
 fn make_compression_estimator(
