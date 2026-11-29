@@ -243,6 +243,16 @@ fn inspect_with_qemu(path: &Path) -> Result<Option<(ImageFormat, ImageDetails)>,
 
     let mut details = parse_image_details(&metadata, format);
     if format == ImageFormat::Qcow2 {
+        // qemu-img info --force-share is sufficient to identify and display an
+        // active image. Do not run deeper diagnostics (check, map, backing-chain)
+        // while another process has the image open: those commands may require
+        // an exclusive/shared write lock and can produce misleading partial
+        // results for a live disk. The UI separately reports the in-use state
+        // and disables estimation and optimization.
+        if crate::core::optimizer::ensure_image_not_in_use(path, None).is_err() {
+            return Ok(Some((format, details)));
+        }
+
         if let Some(snapshots) = &details.snapshots {
             details.snapshot_anomalies = analyze_internal_snapshots(snapshots);
         }
