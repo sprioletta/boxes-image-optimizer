@@ -165,7 +165,8 @@ impl EstimateManager {
         let manager = self.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let path = job.candidate.path.clone();
-            manager.logs.log("INFO", format!("Estimation started: {}", path.display()));
+            let path_label = path.display().to_string();
+            manager.logs.log("INFO", format!("Estimation started: {path_label}"));
             let format = job.candidate.format;
             let details = job.candidate.details.clone();
             let result = gtk::gio::spawn_blocking(move || {
@@ -182,17 +183,17 @@ impl EstimateManager {
                     for timing in &estimate.stage_timings {
                         manager.logs.log(
                             "PERF",
-                            format!("Estimate {} — {timing}", path.display()),
+                            format!("Estimate {path_label} — {timing}"),
                         );
                     }
                     manager.logs.log(
                         "INFO",
-                        format!("Estimation completed: {}", path.display()),
+                        format!("Estimation completed: {path_label}"),
                     );
                 }
                 Err(error) => manager.logs.log(
                     "ERROR",
-                    format!("Estimation failed for {}: {error}", path.display()),
+                    format!("Estimation failed for {path_label}: {error}"),
                 ),
             }
 
