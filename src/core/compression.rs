@@ -277,6 +277,18 @@ fn estimate_preallocated_bytes(map: &serde_json::Value) -> u64 {
         .fold(0_u64, u64::saturating_add)
 }
 
+fn qemu_format_name(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Qcow => "qcow",
+        ImageFormat::Qcow2 => "qcow2",
+        ImageFormat::Raw => "raw",
+        ImageFormat::Vdi => "vdi",
+        ImageFormat::Vmdk => "vmdk",
+        ImageFormat::Vhd => "vpc",
+        ImageFormat::Vhdx => "vhdx",
+    }
+}
+
 /// Ask QEMU for a conservative output-size baseline using the destination options
 /// used by conversion. `measure` does not model `convert -c`; sampled savings are
 /// applied separately to the logical data extents.
