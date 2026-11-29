@@ -1821,18 +1821,6 @@ fn make_compression_estimator(
         move |check| button.set_sensitive(can_compress && check.is_active())
     });
 
-    let operation_progress = gtk::ProgressBar::builder()
-        .show_text(false)
-        .pulse_step(0.08)
-        .visible(false)
-        .build();
-    let operation_status = gtk::Label::builder()
-        .label("The source image remains untouched until the converted image passes format, capacity and content verification.")
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .selectable(true)
-        .css_classes(["dim-label", "caption"])
-        .build();
     let operation_results = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
@@ -1849,8 +1837,6 @@ fn make_compression_estimator(
         let button = compress_button.clone();
         let backup = keep_backup.clone();
         let confirmation = confirm_shutdown.clone();
-        let progress = operation_progress.clone();
-        let status = operation_status.clone();
         let results = operation_results.clone();
         move |_| {
             if compression_busy.get() {
@@ -1872,22 +1858,10 @@ fn make_compression_estimator(
             button.set_sensitive(false);
             backup.set_sensitive(false);
             confirmation.set_sensitive(false);
-            progress.set_visible(true);
             results.set_visible(false);
             while let Some(child) = results.first_child() {
                 results.remove(&child);
             }
-            status.set_label("Creating an optimized temporary image and verifying its format, capacity and contents…");
-
-            let pulse_progress = progress.clone();
-            let pulse_source = gtk::glib::timeout_add_local(
-                std::time::Duration::from_millis(100),
-                move || {
-                    pulse_progress.pulse();
-                    gtk::glib::ControlFlow::Continue
-                },
-            );
-
             let image_path_label = path.display().to_string();
             let path = path.clone();
             let details = details.clone();
@@ -1895,8 +1869,6 @@ fn make_compression_estimator(
             let button = button.clone();
             let backup = backup.clone();
             let confirmation = confirmation.clone();
-            let progress = progress.clone();
-            let status = status.clone();
             let results = results.clone();
             let persistent_status = persistent_status.clone();
             let persistent_progress = persistent_progress.clone();
@@ -1907,9 +1879,7 @@ fn make_compression_estimator(
                 })
                 .await;
 
-                pulse_source.remove();
                 persistent_pulse_source.remove();
-                progress.set_visible(false);
                 persistent_progress.set_visible(false);
 
                 match result {
@@ -1929,7 +1899,6 @@ fn make_compression_estimator(
                             )
                         };
                         let completed_message = format!("Optimization completed: {} — content verification passed using {}.", image_path_label, compression.algorithm);
-                        status.set_label(&completed_message);
                         persistent_status.set_label(&completed_message);
 
                         let summary = gtk::Box::builder()
@@ -2013,12 +1982,10 @@ fn make_compression_estimator(
                     }
                     Ok(Err(error)) => {
                         let message = format!("Optimization failed for {}: {error}", image_path_label);
-                        status.set_label(&message);
                         persistent_status.set_label(&message);
                     }
                     Err(error) => {
                         let message = format!("Optimization process failed for {}: {error:?}", image_path_label);
-                        status.set_label(&message);
                         persistent_status.set_label(&message);
                     }
                 }
@@ -2040,8 +2007,6 @@ fn make_compression_estimator(
     content.append(&keep_backup);
     content.append(&confirm_shutdown);
     content.append(&compress_button);
-    content.append(&operation_progress);
-    content.append(&operation_status);
     content.append(&operation_results);
 
     if can_estimate {
