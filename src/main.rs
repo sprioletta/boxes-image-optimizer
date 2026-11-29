@@ -1331,9 +1331,6 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         .snapshots
         .as_ref()
         .is_some_and(|snapshots| !snapshots.is_empty());
-    let qcow2_snapshots_confirmed = candidate.format
-        != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
-        || candidate.details.snapshots.is_some();
     let qcow2_check_passed = candidate.format
         != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
         || candidate
@@ -1345,7 +1342,6 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         && image_health(candidate) != ImageHealth::Warning
         && !has_backing
         && !has_snapshots
-        && qcow2_snapshots_confirmed
         && qcow2_check_passed;
 
     let operation_title = gtk::Label::builder()
@@ -1358,8 +1354,6 @@ fn make_compression_estimator(candidate: &ImageCandidate) -> gtk::Widget {
         "Unavailable: this image depends on a backing file. Converting it could change the image chain."
     } else if has_snapshots {
         "Unavailable: internal snapshots must be preserved before this image can be compressed."
-    } else if !qcow2_snapshots_confirmed {
-        "Unavailable: QEMU did not provide snapshot metadata, so snapshot preservation cannot be confirmed."
     } else if !qcow2_check_passed {
         "Unavailable: a successful QCOW2 integrity check is required before compression."
     } else if image_health(candidate) == ImageHealth::Warning {
