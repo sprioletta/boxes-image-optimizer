@@ -240,13 +240,14 @@ pub fn compress_image_in_place(
                 let _ = fs::remove_file(backup);
             }
             let _ = fs::remove_dir_all(&temp_dir);
-            return Err(format!("Could not recheck source image after creating backup: {error}"));
+            return Err(format!(
+                "Could not recheck source image after creating backup: {error}"
+            ));
         }
     };
     if !source_after_backup.file_type().is_file()
         || source_after_backup.len() != original_bytes
-        || (original_modified.is_some()
-            && source_after_backup.modified().ok() != original_modified)
+        || (original_modified.is_some() && source_after_backup.modified().ok() != original_modified)
     {
         if let Some(backup) = &backup_path {
             let _ = fs::remove_file(backup);
@@ -419,7 +420,9 @@ fn create_backup_copy(
             Err(error) => {
                 drop(destination);
                 let _ = fs::remove_file(&candidate);
-                return Err(format!("Could not open the original image for backup: {error}"));
+                return Err(format!(
+                    "Could not open the original image for backup: {error}"
+                ));
             }
         };
         let copied = match io::copy(&mut source, &mut destination) {
@@ -427,23 +430,32 @@ fn create_backup_copy(
             Err(error) => {
                 drop(destination);
                 let _ = fs::remove_file(&candidate);
-                return Err(format!("Could not finish copying the original image to .bak: {error}"));
+                return Err(format!(
+                    "Could not finish copying the original image to .bak: {error}"
+                ));
             }
         };
         if copied != expected_size {
             drop(destination);
             let _ = fs::remove_file(&candidate);
-            return Err("The .bak copy size did not match the original image. Compression was cancelled.".to_owned());
+            return Err(
+                "The .bak copy size did not match the original image. Compression was cancelled."
+                    .to_owned(),
+            );
         }
         if let Err(error) = destination.sync_all() {
             drop(destination);
             let _ = fs::remove_file(&candidate);
-            return Err(format!("Could not flush the original .bak copy to disk: {error}"));
+            return Err(format!(
+                "Could not flush the original .bak copy to disk: {error}"
+            ));
         }
         drop(destination);
         if let Err(error) = fs::set_permissions(&candidate, permissions) {
             let _ = fs::remove_file(&candidate);
-            return Err(format!("Could not preserve permissions on the .bak copy: {error}"));
+            return Err(format!(
+                "Could not preserve permissions on the .bak copy: {error}"
+            ));
         }
         return Ok(candidate);
     }
