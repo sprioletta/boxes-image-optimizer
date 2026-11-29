@@ -2591,9 +2591,7 @@ fn show_preferences(
     window: &adw::ApplicationWindow,
     keep_backup_setting: &Rc<Cell<bool>>,
 ) {
-    let preferences = adw::PreferencesWindow::builder()
-        .transient_for(window)
-        .modal(true)
+    let preferences = adw::PreferencesDialog::builder()
         .title("Preferences")
         .build();
 
@@ -2622,7 +2620,7 @@ fn show_preferences(
     group.add(&backup_row);
     page.add(&group);
     preferences.add(&page);
-    preferences.present();
+    preferences.present(Some(window));
 }
 
 fn format_size(bytes: u64) -> String {
