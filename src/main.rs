@@ -881,7 +881,8 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
 
     let sort_candidates = candidates.clone();
     let sort_order = sort_dropdown.clone();
-    results_list.set_sort_func(Some(move |left: &gtk::ListBoxRow, right: &gtk::ListBoxRow| {
+    results_list.set_sort_func(Some(
+        move |left: &gtk::ListBoxRow, right: &gtk::ListBoxRow| {
         let candidates = sort_candidates.borrow();
         let left_path = left.widget_name().to_string();
         let right_path = right.widget_name().to_string();
@@ -926,7 +927,8 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => std::cmp::Ordering::Equal,
         }
-    }));
+        },
+    ));
     let list_scrolled = gtk::ScrolledWindow::builder()
         .min_content_width(260)
         .vexpand(true)
