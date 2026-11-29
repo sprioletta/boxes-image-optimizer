@@ -125,7 +125,7 @@ cargo test
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-GitHub Actions runs the same formatting, build, test, and Clippy checks for changes to the main branch and pull requests.
+Formatting, build, test, and Clippy checks are currently run locally during development. The GitHub Actions workflow is available for manual dispatch.
 
 ## Project documentation
 
