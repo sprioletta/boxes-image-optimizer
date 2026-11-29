@@ -281,7 +281,7 @@ fn build_ui(application: &adw::Application) {
         .icon_name("open-menu-symbolic")
         .tooltip_text("Main Menu")
         .build();
-    app_menu.set_popover(Some(&gtk::PopoverMenu::from_model(Some(&primary_menu)));
+    app_menu.set_popover(Some(&gtk::PopoverMenu::from_model(Some(&primary_menu))));
 
     let nav_list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::Single)
