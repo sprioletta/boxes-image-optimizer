@@ -1409,57 +1409,150 @@ fn make_technical_details_popover(candidate: &ImageCandidate) -> gtk::Popover {
     let popover = gtk::Popover::new();
     popover.set_position(gtk::PositionType::Right);
     popover.set_autohide(true);
+    popover.set_has_arrow(true);
 
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(10)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
+        .spacing(12)
+        .margin_top(14)
+        .margin_bottom(14)
+        .margin_start(14)
+        .margin_end(14)
         .build();
 
     let title = gtk::Label::builder()
-        .label("Additional technical details")
+        .label("Technical details")
         .halign(gtk::Align::Start)
-        .css_classes(["heading"])
+        .css_classes(["title-3"])
         .build();
     content.append(&title);
 
-    let details_text = format_image_details(&candidate.details);
-    let details_label = gtk::Label::builder()
-        .label(details_text)
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .selectable(true)
-        .max_width_chars(76)
-        .css_classes(["body"])
-        .build();
-    content.append(&details_label);
+    let mut sections: Vec<(&str, Vec<String>)> = vec![
+        ("Image configuration", Vec::new()),
+        ("Integrity and diagnostics", Vec::new()),
+        ("Backing chain", Vec::new()),
+        ("Internal snapshots", Vec::new()),
+        ("Allocation map", Vec::new()),
+    ];
 
-    let compression_title = gtk::Label::builder()
-        .label("Compression options")
-        .halign(gtk::Align::Start)
-        .css_classes(["heading"])
-        .build();
-    content.append(&compression_title);
+    for line in format_image_details(&candidate.details).lines() {
+        let section_index = if line.starts_with("Backing file")
+            || line.starts_with("Backing-chain")
+            || line.starts_with("Layer ")
+        {
+            2
+        } else if line.starts_with("Internal snapshots")
+            || line.starts_with("Snapshot ")
+        {
+            3
+        } else if line.starts_with("Data extents")
+            || line.starts_with("Known-zero extents")
+            || line.starts_with("Unallocated guest extents")
+            || line.starts_with("Backing-chain extents")
+            || line.starts_with("Preallocated unused extents")
+            || line.starts_with("No preallocated unused extents")
+            || line.starts_with("Allocation map unavailable")
+        {
+            4
+        } else if line.starts_with("Consistency check")
+            || line.starts_with("Checked clusters")
+            || line.starts_with("Allocated clusters")
+            || line.starts_with("Fragmented clusters")
+            || line.starts_with("Compressed clusters")
+            || line.starts_with("Check errors")
+            || line.starts_with("Corruptions")
+            || line.starts_with("Cluster leaks")
+            || line.starts_with("QEMU diagnostic")
+            || line.starts_with("Example")
+            || line.starts_with("WARNING")
+        {
+            1
+        } else {
+            0
+        };
+        sections[section_index].1.push(line.to_owned());
+    }
 
-    for method in current_format_compression(candidate.format, &candidate.details) {
-        let method_label = gtk::Label::builder()
-            .label(format!("{}: {} — {}", method.name, method.support.label(), method.explanation))
+    let compression_methods = current_format_compression(candidate.format, &candidate.details);
+    if !compression_methods.is_empty() {
+        let mut lines = Vec::new();
+        for method in compression_methods {
+            lines.push(format!("{}: {}", method.name, method.support.label()));
+            lines.push(format!("Explanation: {}", method.explanation));
+        }
+        sections[0].1.push("Compression methods:".to_owned());
+        sections[0].1.extend(lines);
+    }
+
+    let mut has_content = false;
+    for (section_title, lines) in sections {
+        if lines.is_empty() {
+            continue;
+        }
+        if has_content {
+            content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        }
+        has_content = true;
+
+        let section_heading = gtk::Label::builder()
+            .label(section_title)
+            .halign(gtk::Align::Start)
+            .css_classes(["heading"])
+            .build();
+        content.append(&section_heading);
+
+        for line in lines {
+            let (field, value) = line
+                .split_once(':')
+                .map(|(field, value)| (field.trim(), value.trim()))
+                .unwrap_or(("Details", line.as_str()));
+
+            let row = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(3)
+                .build();
+            let field_label = gtk::Label::builder()
+                .label(field)
+                .halign(gtk::Align::Start)
+                .css_classes(["caption", "dim-label"])
+                .build();
+            let value_label = gtk::Label::builder()
+                .label(value)
+                .halign(gtk::Align::Start)
+                .wrap(true)
+                .selectable(true)
+                .max_width_chars(64)
+                .css_classes(["body"])
+                .build();
+
+            if line.starts_with("WARNING:")
+                || value.contains("CORRUPTED")
+                || value.to_lowercase().contains("corrupt")
+            {
+                value_label.add_css_class("error");
+            }
+
+            row.append(&field_label);
+            row.append(&value_label);
+            content.append(&row);
+        }
+    }
+
+    if !has_content {
+        let empty_label = gtk::Label::builder()
+            .label("No additional technical information is available for this image.")
             .halign(gtk::Align::Start)
             .wrap(true)
-            .selectable(true)
-            .max_width_chars(76)
-            .css_classes(["body"])
+            .css_classes(["dim-label"])
             .build();
-        content.append(&method_label);
+        content.append(&empty_label);
     }
 
     let scrolled = gtk::ScrolledWindow::new();
-    scrolled.set_min_content_width(440);
-    scrolled.set_min_content_height(220);
-    scrolled.set_max_content_height(520);
+    scrolled.set_min_content_width(380);
+    scrolled.set_max_content_width(520);
+    scrolled.set_min_content_height(160);
+    scrolled.set_max_content_height(480);
     scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
     scrolled.set_child(Some(&content));
     popover.set_child(Some(&scrolled));
@@ -1514,12 +1607,16 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
     technical_button.set_tooltip_text(Some("Show additional technical details"));
     let technical_popover = make_technical_details_popover(candidate);
     technical_popover.set_parent(&technical_button);
-    let motion = gtk::EventControllerMotion::new();
-    motion.connect_enter({
+    technical_button.connect_clicked({
         let technical_popover = technical_popover.clone();
-        move |_, _, _| technical_popover.popup()
+        move |_| {
+            if technical_popover.is_visible() {
+                technical_popover.popdown();
+            } else {
+                technical_popover.popup();
+            }
+        }
     });
-    technical_button.add_controller(motion);
     metadata.append(&technical_button);
 
     row_content.append(&icon);
