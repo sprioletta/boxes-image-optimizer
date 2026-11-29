@@ -915,7 +915,8 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
                     }
                     _ => {
                         let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
-                        let right_name = right.path.file_name().unwrap_or_default().to_string_lossy();
+                        let right_name =
+                            right.path.file_name().unwrap_or_default().to_string_lossy();
                         left_name.to_lowercase().cmp(&right_name.to_lowercase())
                     }
                 };
