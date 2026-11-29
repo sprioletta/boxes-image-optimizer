@@ -263,7 +263,6 @@ fn compress_image_in_place_with_operations(
     }
 
     stage_timings.push(format!("Output validation and comparison: {:.2} s", verification_started.elapsed().as_secs_f64()));
-    let replacement_started = Instant::now();
     let current_metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -342,6 +341,7 @@ fn compress_image_in_place_with_operations(
     };
 
     stage_timings.push(format!("Backup creation and verification: {:.2} s", backup_started.elapsed().as_secs_f64()));
+    let replacement_started = Instant::now();
     let source_after_backup = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) => {
