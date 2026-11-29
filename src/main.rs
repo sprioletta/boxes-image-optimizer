@@ -2900,6 +2900,16 @@ fn make_compression_estimator(
                         ),
                     }
 
+                    // A successful optimization replaces the image file in place.
+                    // Rebuild the inventory after the worker has finished so the list,
+                    // candidate metadata and selected details reflect the new file.
+                    // Also refresh when the final in-use check rejects the operation.
+                    let refresh_inventory = matches!(&result, Ok(Ok(_)))
+                        || matches!(
+                            &result,
+                            Ok(Err(error)) if error.contains("currently open by process")
+                        );
+
                     match result {
                         Ok(Ok(compression)) => {
                             let completed_message = format!(
@@ -2917,14 +2927,6 @@ fn make_compression_estimator(
                                 "Optimization failed for {}: {error}",
                                 image_path_label
                             ));
-
-                            // The optimizer's final in-use check can detect that a VM
-                            // was started after the inventory scan. Refresh discovery
-                            // so the row badge, dashboard counts and details panel all
-                            // reflect the current In Use state instead of stale results.
-                            if error.contains("currently open by process") {
-                                scan_button.emit_clicked();
-                            }
                         }
                         Err(error) => {
                             persistent_status.set_label(&format!(
@@ -2936,6 +2938,11 @@ fn make_compression_estimator(
 
                     compression_busy.set(false);
                     button.set_sensitive(can_compress);
+
+                    if refresh_inventory {
+                        logs.log("INFO", "Refreshing image inventory after optimization.");
+                        scan_button.emit_clicked();
+                    }
                 });
             });
             dialog.present(Some(&window));
