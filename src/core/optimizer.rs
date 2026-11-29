@@ -161,12 +161,21 @@ fn compress_image_in_place_with_operations(
     }
 
     let estimate_started = Instant::now();
-    let estimated_deflate_savings_percent =
-        estimate_current_format_compression(path, format, details)
-            .ok()
-            .map(|estimate| estimate.deflate.estimated_savings_percent);
+    let estimate_result = estimate_current_format_compression(path, format, details);
+    let estimated_deflate_savings_percent = match estimate_result {
+        Ok(estimate) => {
+            stage_timings.extend(
+                estimate
+                    .stage_timings
+                    .iter()
+                    .map(|timing| format!("Estimate — {timing}")),
+            );
+            Some(estimate.deflate.estimated_savings_percent)
+        }
+        Err(_) => None,
+    };
     stage_timings.push(format!(
-        "Compression estimate: {:.2} s",
+        "Compression estimate (including analysis): {:.2} s",
         estimate_started.elapsed().as_secs_f64()
     ));
 
