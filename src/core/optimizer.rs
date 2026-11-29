@@ -59,6 +59,29 @@ fn compress_image_in_place_with_executor(
     keep_backup: bool,
     execute: &QemuExecutor,
 ) -> Result<CompressionRunResult, String> {
+    compress_image_in_place_with_operations(
+        path,
+        format,
+        details,
+        keep_backup,
+        execute,
+        &|source, size, permissions| create_backup_copy(source, size, permissions),
+        &|source, destination| fs::rename(source, destination),
+    )
+}
+
+type BackupCreator = dyn Fn(&Path, u64, fs::Permissions) -> Result<PathBuf, String>;
+type FileRenamer = dyn Fn(&Path, &Path) -> io::Result<()>;
+
+fn compress_image_in_place_with_operations(
+    path: &Path,
+    format: ImageFormat,
+    details: &ImageDetails,
+    keep_backup: bool,
+    execute: &QemuExecutor,
+    create_backup: &BackupCreator,
+    rename_file: &FileRenamer,
+) -> Result<CompressionRunResult, String> {
     let methods = current_format_compression(format, details);
     if !methods
         .iter()
@@ -260,7 +283,7 @@ fn compress_image_in_place_with_executor(
     };
 
     let backup_path = if keep_backup {
-        match create_backup_copy(path, original_bytes, source_metadata.permissions()) {
+        match create_backup(path, original_bytes, source_metadata.permissions()) {
             Ok(path) => Some(path),
             Err(error) => {
                 let _ = fs::remove_dir_all(&temp_dir);
@@ -296,7 +319,7 @@ fn compress_image_in_place_with_executor(
 
     // Keep a rollback name until the new image has been installed. The .bak
     // file is an independent copy and is never allowed to overwrite an older backup.
-    if let Err(error) = fs::rename(path, &rollback_path) {
+    if let Err(error) = rename_file(path, &rollback_path) {
         if let Some(backup) = &backup_path {
             let _ = fs::remove_file(backup);
         }
@@ -305,8 +328,8 @@ fn compress_image_in_place_with_executor(
             "Could not stage the original image for replacement: {error}"
         ));
     }
-    if let Err(error) = fs::rename(&temp_output, path) {
-        return match fs::rename(&rollback_path, path) {
+    if let Err(error) = rename_file(&temp_output, path) {
+        return match rename_file(&rollback_path, path) {
             Ok(()) => {
                 if let Some(backup) = &backup_path {
                     let _ = fs::remove_file(backup);
@@ -753,6 +776,94 @@ mod tests {
             b"original virtual disk"
         );
         assert!(!root.join("disk.vmdk.bak").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+
+    #[test]
+    fn backup_failure_leaves_original_untouched_and_skips_replacement() {
+        let root = test_directory("backup-failure");
+        let image = root.join("disk.vmdk");
+        fs::write(&image, b"original virtual disk").expect("create source image");
+        let execute = |args: &[OsString]| match args.first().and_then(|arg| arg.to_str()) {
+            Some("info") => Ok(mock_qemu_output(true, MOCK_VMDK_INFO)),
+            Some("convert") => {
+                fs::copy(&args[args.len() - 2], &args[args.len() - 1])
+                    .expect("write simulated converted image");
+                Ok(mock_qemu_output(true, b""))
+            }
+            Some("compare") => Ok(mock_qemu_output(true, b"")),
+            command => panic!("unexpected QEMU command: {command:?}"),
+        };
+        let backup_failure = |_: &std::path::Path, _: u64, _: fs::Permissions| {
+            Err("simulated backup failure".to_owned())
+        };
+        let rename_calls = std::cell::Cell::new(0);
+        let rename_file = |source: &std::path::Path, destination: &std::path::Path| {
+            rename_calls.set(rename_calls.get() + 1);
+            fs::rename(source, destination)
+        };
+
+        let result = super::compress_image_in_place_with_operations(
+            &image,
+            ImageFormat::Vmdk,
+            &mock_vmdk_details(),
+            true,
+            &execute,
+            &backup_failure,
+            &rename_file,
+        );
+
+        assert!(result.is_err());
+        assert_eq!(rename_calls.get(), 0, "replacement must not start");
+        assert_eq!(
+            fs::read(&image).expect("read original image"),
+            b"original virtual disk"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn failed_installation_restores_original_image() {
+        let root = test_directory("install-rollback");
+        let image = root.join("disk.vmdk");
+        fs::write(&image, b"original virtual disk").expect("create source image");
+        let execute = |args: &[OsString]| match args.first().and_then(|arg| arg.to_str()) {
+            Some("info") => Ok(mock_qemu_output(true, MOCK_VMDK_INFO)),
+            Some("convert") => {
+                fs::copy(&args[args.len() - 2], &args[args.len() - 1])
+                    .expect("write simulated converted image");
+                Ok(mock_qemu_output(true, b""))
+            }
+            Some("compare") => Ok(mock_qemu_output(true, b"")),
+            command => panic!("unexpected QEMU command: {command:?}"),
+        };
+        let rename_calls = std::cell::Cell::new(0);
+        let rename_file = |source: &std::path::Path, destination: &std::path::Path| {
+            let call = rename_calls.get() + 1;
+            rename_calls.set(call);
+            if call == 2 {
+                return Err(std::io::Error::other("simulated installation failure"));
+            }
+            fs::rename(source, destination)
+        };
+
+        let result = super::compress_image_in_place_with_operations(
+            &image,
+            ImageFormat::Vmdk,
+            &mock_vmdk_details(),
+            false,
+            &execute,
+            &|source, size, permissions| create_backup_copy(source, size, permissions),
+            &rename_file,
+        );
+
+        assert!(result.is_err());
+        assert_eq!(rename_calls.get(), 3, "rollback must be attempted");
+        assert_eq!(
+            fs::read(&image).expect("read restored original image"),
+            b"original virtual disk"
+        );
         let _ = fs::remove_dir_all(root);
     }
 
