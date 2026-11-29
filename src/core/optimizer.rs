@@ -347,9 +347,7 @@ fn compress_image_in_place_with_operations(
             "Could not stage the original image for replacement: {error}"
         ));
     }
-    if let Err(error) =
-        sync_directory(parent).and_then(|()| sync_directory(&temp_dir))
-    {
+    if let Err(error) = sync_directory(parent).and_then(|()| sync_directory(&temp_dir)) {
         return match rename_file(&rollback_path, path) {
             Ok(()) => {
                 if let Some(backup) = &backup_path {
@@ -392,9 +390,7 @@ fn compress_image_in_place_with_operations(
         };
     }
 
-    if let Err(error) =
-        sync_directory(&temp_dir).and_then(|()| sync_directory(parent))
-    {
+    if let Err(error) = sync_directory(&temp_dir).and_then(|()| sync_directory(parent)) {
         return Err(format!(
             "The compressed image was installed, but its directory changes could not be flushed to disk ({error}). The original is retained at {}{}; do not remove that recovery file until the image has been verified.",
             rollback_path.display(),
