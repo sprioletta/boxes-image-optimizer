@@ -1039,6 +1039,7 @@ fn make_images_page(
     let selected_window = window.clone();
     let selected_optimize_action_area = optimize_action_area.clone();
     let selected_technical_popover = active_technical_popover.clone();
+    let selected_scan_button = scan_button.clone();
     results_list.connect_row_selected(move |_, row| {
         if let Some(popover) = selected_technical_popover.borrow_mut().take() {
             popover.popdown();
@@ -1070,6 +1071,7 @@ fn make_images_page(
                     keep_backup_setting: &selected_keep_backup_setting,
                     window: &selected_window,
                     optimize_action_area: &selected_optimize_action_area,
+                    scan_button: &selected_scan_button,
                 },
             );
         } else {
@@ -1868,6 +1870,7 @@ struct ImageDetailsContext<'a> {
     keep_backup_setting: &'a Rc<Cell<bool>>,
     window: &'a adw::ApplicationWindow,
     optimize_action_area: &'a gtk::Box,
+    scan_button: &'a gtk::Button,
 }
 
 fn show_image_details(
@@ -2384,6 +2387,7 @@ fn make_compression_estimator(
     let persistent_status = persistent_status.clone();
     let persistent_progress = persistent_progress.clone();
     let compression_busy = compression_busy.clone();
+    let scan_button = context.scan_button.clone();
     optimize_button.connect_clicked({
         let path = candidate.path.clone();
         let format = candidate.format;
@@ -2392,6 +2396,7 @@ fn make_compression_estimator(
         let results = operation_results.clone();
         let keep_backup_setting = keep_backup_setting.clone();
         let window = window.clone();
+        let scan_button = scan_button.clone();
         move |_| {
             if compression_busy.get() {
                 persistent_status.set_label(
@@ -2418,6 +2423,7 @@ fn make_compression_estimator(
             let persistent_progress = persistent_progress.clone();
             let compression_busy = compression_busy.clone();
             let keep_backup_setting = keep_backup_setting.clone();
+            let scan_button = scan_button.clone();
 
             dialog.connect_response(None, move |_, response| {
                 if response != "optimize" {
@@ -2462,6 +2468,7 @@ fn make_compression_estimator(
                 let persistent_status = persistent_status.clone();
                 let persistent_progress = persistent_progress.clone();
                 let compression_busy = compression_busy.clone();
+                let scan_button = scan_button.clone();
 
                 gtk::glib::MainContext::default().spawn_local(async move {
                     let result = gtk::gio::spawn_blocking(move || {
@@ -2578,6 +2585,14 @@ fn make_compression_estimator(
                                 "Optimization failed for {}: {error}",
                                 image_path_label
                             ));
+
+                            // The optimizer's final in-use check can detect that a VM
+                            // was started after the inventory scan. Refresh discovery
+                            // so the row badge, dashboard counts and details panel all
+                            // reflect the current In Use state instead of stale results.
+                            if error.contains("currently open by process") {
+                                scan_button.emit_clicked();
+                            }
                         }
                         Err(error) => {
                             persistent_status.set_label(&format!(
