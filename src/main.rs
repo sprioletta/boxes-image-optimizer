@@ -951,6 +951,17 @@ fn make_images_page(
         .vexpand(true)
         .child(&results_list)
         .build();
+    let optimize_action_area = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .margin_top(8)
+        .build();
+    let left_panel = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .build();
+    left_panel.append(&list_scrolled);
+    left_panel.append(&optimize_action_area);
 
     let details_panel = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -1018,7 +1029,11 @@ fn make_images_page(
     let selected_compression_busy = compression_busy.clone();
     let selected_keep_backup_setting = keep_backup_setting.clone();
     let selected_window = window.clone();
+    let selected_optimize_action_area = optimize_action_area.clone();
     results_list.connect_row_selected(move |_, row| {
+        while let Some(child) = selected_optimize_action_area.first_child() {
+            selected_optimize_action_area.remove(&child);
+        }
         let Some(row) = row else {
             reset_details_panel(&selected_details_panel);
             return;
@@ -1042,6 +1057,7 @@ fn make_images_page(
                     compression_busy: &selected_compression_busy,
                     keep_backup_setting: &selected_keep_backup_setting,
                     window: &selected_window,
+                    optimize_action_area: &selected_optimize_action_area,
                 },
             );
         } else {
@@ -1061,7 +1077,7 @@ fn make_images_page(
         .wide_handle(true)
         .shrink_start_child(true)
         .shrink_end_child(true)
-        .start_child(&list_scrolled)
+        .start_child(&left_panel)
         .end_child(&details_scrolled)
         .vexpand(true)
         .build();
@@ -1636,6 +1652,7 @@ struct ImageDetailsContext<'a> {
     compression_busy: &'a Rc<Cell<bool>>,
     keep_backup_setting: &'a Rc<Cell<bool>>,
     window: &'a adw::ApplicationWindow,
+    optimize_action_area: &'a gtk::Box,
 }
 
 fn show_image_details(
@@ -1710,6 +1727,7 @@ fn show_image_details(
         context.compression_busy,
         context.keep_backup_setting,
         context.window,
+        context.optimize_action_area,
     ));
 
     let sections = [
@@ -2037,6 +2055,7 @@ fn make_compression_estimator(
     compression_busy: &Rc<Cell<bool>>,
     keep_backup_setting: &Rc<Cell<bool>>,
     window: &adw::ApplicationWindow,
+    optimize_action_area: &gtk::Box,
 ) -> gtk::Widget {
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -2146,7 +2165,12 @@ fn make_compression_estimator(
     optimize_button.set_tooltip_text(Some(unavailable_reason));
     optimize_button.add_css_class("destructive-action");
     optimize_button.set_sensitive(can_compress);
+    action_row.set_halign(gtk::Align::Fill);
+    optimize_button.set_hexpand(true);
+    optimize_button.set_label("Optimize image");
+    optimize_button.add_css_class("suggested-action");
     action_row.append(&optimize_button);
+    optimize_action_area.append(&action_row);
 
     let operation_results = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -2414,7 +2438,6 @@ fn make_compression_estimator(
     }
 
     container.append(&estimate_card);
-    container.append(&action_row);
     container.append(&operation_results);
     container.upcast()
 }
