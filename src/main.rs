@@ -1720,7 +1720,6 @@ fn show_image_details(
         &usage_check,
         Err(error) if error.starts_with("This image is currently open by process ")
     );
-    let in_use_reason = usage_check.err();
     let health = image_health(candidate);
     let (summary_text, summary_style) = if in_use {
         (
