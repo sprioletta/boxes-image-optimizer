@@ -2300,6 +2300,7 @@ fn make_compression_estimator(
         optimize_action_area,
         ..
     } = context;
+    let logs = estimate_manager.logs.clone();
 
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -2456,6 +2457,7 @@ fn make_compression_estimator(
         let keep_backup_setting = keep_backup_setting.clone();
         let window = window.clone();
         let scan_button = scan_button.clone();
+        let logs = logs.clone();
         move |_| {
             if compression_busy.get() {
                 persistent_status.set_label(
@@ -2483,6 +2485,7 @@ fn make_compression_estimator(
             let compression_busy = compression_busy.clone();
             let keep_backup_setting = keep_backup_setting.clone();
             let scan_button = scan_button.clone();
+            let logs = logs.clone();
 
             dialog.connect_response(None, move |_, response| {
                 if response != "optimize" {
@@ -2497,6 +2500,7 @@ fn make_compression_estimator(
                 }
 
                 compression_busy.set(true);
+                logs.log("INFO", format!("Conversion started: {}", path.display()));
                 persistent_status.set_label(&format!(
                     "Optimizing: {} — preparing conversion and verification…",
                     path.display()
@@ -2528,6 +2532,7 @@ fn make_compression_estimator(
                 let persistent_progress = persistent_progress.clone();
                 let compression_busy = compression_busy.clone();
                 let scan_button = scan_button.clone();
+                let logs = logs.clone();
 
                 gtk::glib::MainContext::default().spawn_local(async move {
                     let result = gtk::gio::spawn_blocking(move || {
@@ -2537,6 +2542,16 @@ fn make_compression_estimator(
 
                     persistent_pulse_source.remove();
                     persistent_progress.set_visible(false);
+                    match &result {
+                        Ok(Ok(compression)) => {
+                            for timing in &compression.stage_timings {
+                                logs.log("PERF", format!("Conversion {} — {timing}", image_path_label));
+                            }
+                            logs.log("INFO", format!("Conversion completed: {}", image_path_label));
+                        }
+                        Ok(Err(error)) => logs.log("ERROR", format!("Conversion failed for {}: {error}", image_path_label)),
+                        Err(error) => logs.log("ERROR", format!("Conversion task failed for {}: {error:?}", image_path_label)),
+                    }
 
                     match result {
                         Ok(Ok(compression)) => {
