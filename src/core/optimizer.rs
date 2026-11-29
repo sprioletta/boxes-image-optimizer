@@ -109,7 +109,10 @@ fn compress_image_in_place_with_operations(
     ensure_image_not_in_use(path, None)?;
 
     let info = read_image_info(path, execute)?;
-    stage_timings.push(format!("Initial inspection: {:.2} s", diagnostic_started.elapsed().as_secs_f64()));
+    stage_timings.push(format!(
+        "Initial inspection: {:.2} s",
+        diagnostic_started.elapsed().as_secs_f64()
+    ));
     let info_format = info
         .get("format")
         .and_then(serde_json::Value::as_str)
@@ -162,7 +165,10 @@ fn compress_image_in_place_with_operations(
         estimate_current_format_compression(path, format, details)
             .ok()
             .map(|estimate| estimate.deflate.estimated_savings_percent);
-    stage_timings.push(format!("Compression estimate: {:.2} s", estimate_started.elapsed().as_secs_f64()));
+    stage_timings.push(format!(
+        "Compression estimate: {:.2} s",
+        estimate_started.elapsed().as_secs_f64()
+    ));
 
     let parent = path
         .parent()
@@ -177,7 +183,10 @@ fn compress_image_in_place_with_operations(
         let _ = fs::remove_dir_all(&temp_dir);
         return Err(error);
     }
-    stage_timings.push(format!("Conversion: {:.2} s", conversion_started.elapsed().as_secs_f64()));
+    stage_timings.push(format!(
+        "Conversion: {:.2} s",
+        conversion_started.elapsed().as_secs_f64()
+    ));
     let output_inspection_started = Instant::now();
     let output_info = match read_image_info(&temp_output, execute) {
         Ok(info) => info,
@@ -365,7 +374,10 @@ fn compress_image_in_place_with_operations(
         None
     };
 
-    stage_timings.push(format!("Backup creation and verification: {:.2} s", backup_started.elapsed().as_secs_f64()));
+    stage_timings.push(format!(
+        "Backup creation and verification: {:.2} s",
+        backup_started.elapsed().as_secs_f64()
+    ));
     let replacement_started = Instant::now();
     let source_after_backup = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
