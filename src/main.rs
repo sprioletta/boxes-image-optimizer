@@ -1559,7 +1559,7 @@ fn health_label(health: ImageHealth) -> (&'static str, &'static str) {
     match health {
         ImageHealth::Critical => ("Critical", "error"),
         ImageHealth::Warning => ("Review", "warning"),
-        ImageHealth::Partial => ("Partial", "dim-label"),
+        ImageHealth::Partial => ("Partial", "warning"),
         ImageHealth::NoAnomalyReported => ("No issue reported", "success"),
     }
 }
@@ -1707,7 +1707,7 @@ fn show_image_details(
             ),
             ImageHealth::Partial => (
                 "Partial inspection: some diagnostic checks were unavailable.",
-                "dim-label",
+                "warning",
             ),
             ImageHealth::NoAnomalyReported => {
                 ("No issue reported by the available checks.", "success")
@@ -2117,12 +2117,19 @@ fn make_compression_estimator(
     } else {
         "A compression estimate is not available for this format or its detected subformat."
     };
+    let estimate_status_style = if in_use {
+        "warning"
+    } else if image_health(candidate) == ImageHealth::Critical {
+        "error"
+    } else {
+        "dim-label"
+    };
     let estimate_status = gtk::Label::builder()
         .label(estimate_status_text)
         .halign(gtk::Align::Start)
         .wrap(true)
         .selectable(true)
-        .css_classes(["dim-label", "caption"])
+        .css_classes([estimate_status_style, "caption"])
         .build();
     let estimate_results = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -2443,6 +2450,8 @@ fn make_compression_estimator(
                         "Current image size: {}",
                         format_size(estimate.original_file_bytes)
                     ));
+                    status.remove_css_class("dim-label");
+                    status.add_css_class("success");
                     let algorithm_cards = gtk::Box::builder()
                         .orientation(gtk::Orientation::Horizontal)
                         .spacing(8)
@@ -2456,7 +2465,9 @@ fn make_compression_estimator(
                     results.set_visible(true);
                 }
                 Err(error) => {
-                    status.set_label(&format!("Compression estimate unavailable: {error}"))
+                    status.set_label(&format!("Compression estimate unavailable: {error}"));
+                    status.remove_css_class("dim-label");
+                    status.add_css_class("warning");
                 }
             }
         });
