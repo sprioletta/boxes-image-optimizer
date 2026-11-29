@@ -910,6 +910,29 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
         details_panel.remove(&child);
     }
 
+    let health = image_health(candidate);
+    let (summary_text, summary_style) = match health {
+        ImageHealth::Critical => ("Image unavailable: corruption was reported.", "error"),
+        ImageHealth::Warning => ("Review recommended: one or more anomalies were reported.", "warning"),
+        ImageHealth::Partial => ("Partial inspection: some diagnostic checks were unavailable.", "dim-label"),
+        ImageHealth::NoAnomalyReported => ("No anomaly reported by the available checks.", "success"),
+    };
+    let summary = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .margin_bottom(4)
+        .build();
+    summary.append(&make_health_badge(candidate));
+    let summary_label = gtk::Label::builder()
+        .label(summary_text)
+        .halign(gtk::Align::Start)
+        .hexpand(true)
+        .wrap(true)
+        .css_classes([summary_style])
+        .build();
+    summary.append(&summary_label);
+    details_panel.append(&summary);
+
     let metrics = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
@@ -922,38 +945,19 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
     }
     if let Some(size) = candidate.details.allocated_size {
         if size != candidate.file_size {
-            metrics.append(&make_detail_metric("QEMU allocated", &format_size(size)));
+            metrics.append(&make_detail_metric("Allocated on disk", &format_size(size)));
         }
     }
     if metrics.first_child().is_some() {
         details_panel.append(&metrics);
     }
 
-    // Keep the primary compression action visible at the top of the selected-image pane.
-    details_panel.append(&make_compression_estimator(candidate));
-
     let sections = [
-        (
-            "Integrity and diagnostics",
-            "security-high-symbolic",
-            Vec::<String>::new(),
-        ),
-        (
-            "Compression options",
-            "weather-clear-symbolic",
-            Vec::<String>::new(),
-        ),
-        (
-            "Image configuration",
-            "dialog-information-symbolic",
-            Vec::<String>::new(),
-        ),
+        ("Integrity and diagnostics", "security-high-symbolic", Vec::<String>::new()),
+        ("Compression options", "weather-clear-symbolic", Vec::<String>::new()),
+        ("Image configuration", "dialog-information-symbolic", Vec::<String>::new()),
         ("Backing chain", "folder-symbolic", Vec::<String>::new()),
-        (
-            "Internal snapshots",
-            "camera-photo-symbolic",
-            Vec::<String>::new(),
-        ),
+        ("Internal snapshots", "camera-photo-symbolic", Vec::<String>::new()),
         ("Allocation map", "view-list-symbolic", Vec::<String>::new()),
     ];
     let mut section_lines = sections;
@@ -1020,30 +1024,19 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             .push(format!("NOTE: {}", method.explanation));
     }
 
-    let mut has_content = false;
-    for (title, icon_name, lines) in section_lines {
+    for (title, _icon_name, lines) in section_lines {
         if lines.is_empty() {
             continue;
         }
-        has_content = true;
 
-        let section_header = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
+        let section_content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
             .spacing(8)
-            .margin_top(12)
-            .margin_bottom(4)
+            .margin_top(8)
+            .margin_bottom(8)
+            .margin_start(8)
+            .margin_end(8)
             .build();
-        let icon = gtk::Image::from_icon_name(icon_name);
-        icon.add_css_class("dim-label");
-        let title_label = gtk::Label::builder()
-            .label(title)
-            .halign(gtk::Align::Start)
-            .css_classes(["heading"])
-            .build();
-        section_header.append(&icon);
-        section_header.append(&title_label);
-        details_panel.append(&section_header);
-
         let group = adw::PreferencesGroup::new();
         for line in lines {
             let (row_title, subtitle) = line
@@ -1083,12 +1076,23 @@ fn show_image_details(details_panel: &gtk::Box, candidate: &ImageCandidate) {
             }
             group.add(&row);
         }
-        details_panel.append(&group);
+        section_content.append(&group);
+
+        if title == "Compression options" {
+            section_content.append(&make_compression_estimator(candidate));
+        }
+
+        let expander = gtk::Expander::builder()
+            .label(title)
+            .expanded(false)
+            .child(&section_content)
+            .build();
+        details_panel.append(&expander);
     }
 
-    if !has_content && metrics.first_child().is_none() {
+    if details_panel.first_child().is_none() {
         let empty_label = gtk::Label::builder()
-            .label("No additional technical details were reported for this image.")
+            .label("No additional information was reported for this image.")
             .halign(gtk::Align::Start)
             .wrap(true)
             .css_classes(["dim-label"])
