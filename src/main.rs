@@ -1591,7 +1591,7 @@ fn make_compression_result_card(
     let algorithm = gtk::Label::builder()
         .label(estimate.algorithm)
         .halign(gtk::Align::Start)
-        .css_classes(["dim-label", "caption"])
+        .css_classes(["heading"])
         .build();
     let final_size = gtk::Label::builder()
         .label(format_size(estimate.estimated_final_file_bytes))
@@ -1605,14 +1605,14 @@ fn make_compression_result_card(
         .build();
     let rate = gtk::Label::builder()
         .label(format!(
-            "{:.1}% compression",
+            "{:.1}% estimated savings",
             estimate.estimated_savings_percent
         ))
         .halign(gtk::Align::Start)
         .css_classes(["heading"])
         .build();
     let original = gtk::Label::builder()
-        .label(format!("From {}", format_size(original_file_bytes)))
+        .label(format!("Current size: {}", format_size(original_file_bytes)))
         .halign(gtk::Align::Start)
         .css_classes(["dim-label", "caption"])
         .build();
