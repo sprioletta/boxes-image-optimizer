@@ -244,7 +244,7 @@ fn make_dashboard_page() -> (
     let (savings_card, savings_value) = make_metric_card(
         "Potential savings",
         "—",
-        "Run an estimate across supported images",
+        "Estimated automatically after discovery",
     );
     let savings_detail = gtk::Label::builder()
         .label("Estimated savings are based on sampled data, not a guaranteed result.")
@@ -334,15 +334,15 @@ fn start_dashboard_estimator(
     progress: &gtk::ProgressBar,
     status: &gtk::Label,
 ) {
-            if candidates.is_empty() {
-                savings_value.set_label("—");
-                savings_detail.set_label("No images discovered.");
-                progress.set_visible(false);
-                status.set_label("No images available for estimation.");
-                return;
-            }
+    if candidates.is_empty() {
+        savings_value.set_label("—");
+        savings_detail.set_label("No images discovered.");
+        progress.set_visible(false);
+        status.set_label("No images available for estimation.");
+        return;
+    }
 
-            let eligible: Vec<_> = candidates
+    let eligible: Vec<_> = candidates
                 .into_iter()
                 .filter(|candidate| {
                     image_health(candidate) != ImageHealth::Critical
@@ -355,30 +355,34 @@ fn start_dashboard_estimator(
                 })
                 .collect();
 
-            if eligible.is_empty() {
-                savings_value.set_label("—");
-                savings_detail.set_label("No images with supported native compression were found.");
-                progress.set_visible(false);
-                status.set_label("No eligible images to estimate.");
-                return;
-            }
+    if eligible.is_empty() {
+        savings_value.set_label("—");
+        savings_detail.set_label("No images with supported native compression were found.");
+        progress.set_visible(false);
+        status.set_label("No eligible images to estimate.");
+        return;
+    }
 
-            progress.set_visible(true);
+    progress.set_visible(true);
             progress.set_fraction(0.0);
             progress.set_text(Some(&format!("0 / {} images", eligible.len())));
             savings_value.set_label("Estimating…");
             savings_detail.set_label("Estimated savings are based on sampled data, not a guaranteed result.");
             status.set_label("Estimating images sequentially in the background.");
 
-            gtk::glib::MainContext::default().spawn_local(async move {
-                let total_eligible = eligible.len();
-                let total_discovered = total_eligible;
-                let mut original_bytes = 0_u64;
-                let mut estimated_final_bytes = 0_u64;
-                let mut estimated_count = 0_usize;
-                let mut failed_count = 0_usize;
+    let savings_value = savings_value.clone();
+    let savings_detail = savings_detail.clone();
+    let progress = progress.clone();
+    let status = status.clone();
+    gtk::glib::MainContext::default().spawn_local(async move {
+        let total_eligible = eligible.len();
+        let total_discovered = total_eligible;
+        let mut original_bytes = 0_u64;
+        let mut estimated_final_bytes = 0_u64;
+        let mut estimated_count = 0_usize;
+        let mut failed_count = 0_usize;
 
-                for (index, candidate) in eligible.into_iter().enumerate() {
+        for (index, candidate) in eligible.into_iter().enumerate() {
                     let path = candidate.path.clone();
                     let format = candidate.format;
                     let details = candidate.details.clone();
@@ -409,14 +413,14 @@ fn start_dashboard_estimator(
                     ));
                 }
 
-                if estimated_count == 0 {
+        if estimated_count == 0 {
                     savings_value.set_label("—");
                     savings_detail.set_label("No usable estimates were returned.");
                     status.set_label(&format!(
                         "Estimation finished: no successful result across {total_discovered} eligible images."
                     ));
-                } else {
-                    let saved_bytes = original_bytes.saturating_sub(estimated_final_bytes);
+        } else {
+            let saved_bytes = original_bytes.saturating_sub(estimated_final_bytes);
                     let savings_percent = if original_bytes == 0 {
                         0.0
                     } else {
@@ -432,8 +436,8 @@ fn start_dashboard_estimator(
                     ));
                 }
 
-                progress.set_visible(false);
-            });
+        progress.set_visible(false);
+    });
 }
 
 fn make_metric_card(title: &str, value: &str, detail: &str) -> (gtk::Widget, gtk::Label) {
@@ -520,7 +524,7 @@ fn make_images_page() -> ImagesPage {
     ));
 
     let status_label = gtk::Label::builder()
-        .label("Open this page to analyze GNOME Boxes images. The scan is read-only.")
+        .label("Images are discovered automatically at startup. The scan is read-only.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -535,7 +539,7 @@ fn make_images_page() -> ImagesPage {
             .icon_name("drive-harddisk-symbolic")
             .title("No images found")
             .description(
-                "The standard GNOME Boxes folders are checked automatically when you open this page.",
+                "The standard GNOME Boxes folders are checked automatically at startup.",
             )
             .build(),
     ));
