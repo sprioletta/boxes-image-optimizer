@@ -1459,24 +1459,8 @@ fn make_image_inventory_row(candidate: &ImageCandidate) -> gtk::ListBoxRow {
         .valign(gtk::Align::Center)
         .build();
     let format_badge = make_tag_badge(&candidate.format.as_str().to_ascii_lowercase(), "accent");
-    let size_label = gtk::Label::new(Some(&format!(
-        "File size: {}",
-        format_size(candidate.file_size)
-    )));
-    size_label.add_css_class("numeric");
-    size_label.add_css_class("caption");
-    size_label.add_css_class("dim-label");
-
-    let format_size_row = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(6)
-        .halign(gtk::Align::End)
-        .build();
-    format_size_row.append(&format_badge);
-    format_size_row.append(&size_label);
-
     metadata.append(&make_health_badge(candidate));
-    metadata.append(&format_size_row);
+    metadata.append(&format_badge);
 
     row_content.append(&icon);
     row_content.append(&summary);
@@ -1753,15 +1737,25 @@ fn show_image_details(
         .spacing(8)
         .homogeneous(true)
         .build();
+    metrics.append(&make_detail_metric(
+        "File size",
+        &format_size(candidate.file_size),
+    ));
     if let Some(size) = candidate.details.virtual_size {
-        if size != candidate.file_size {
-            metrics.append(&make_detail_metric("Virtual capacity", &format_size(size)));
-        }
+        metrics.append(&make_detail_metric("Virtual capacity", &format_size(size)));
     }
     if let Some(size) = candidate.details.allocated_size {
         metrics.append(&make_detail_metric("Allocated on disk", &format_size(size)));
     }
     details_panel.append(&metrics);
+
+    let size_explanation = gtk::Label::builder()
+        .label("File size is the image file length; allocated space is the storage used on disk; virtual capacity is the disk size presented to the virtual machine.")
+        .halign(gtk::Align::Start)
+        .wrap(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
+    details_panel.append(&size_explanation);
 
     // Compression estimation is a primary workflow, so keep it visible
     // instead of nesting it inside the technical disclosure sections.
