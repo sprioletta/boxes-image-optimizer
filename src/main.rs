@@ -897,7 +897,8 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
                 (Some(left), Some(right)) => {
                     let ordering = match sort_order.selected() {
                         1 => {
-                            let left_name = left.path.file_name().unwrap_or_default().to_string_lossy();
+                            let left_name =
+                                left.path.file_name().unwrap_or_default().to_string_lossy();
                             let right_name =
                                 right.path.file_name().unwrap_or_default().to_string_lossy();
                             right_name.to_lowercase().cmp(&left_name.to_lowercase())
