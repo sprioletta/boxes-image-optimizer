@@ -1,92 +1,118 @@
-# Discovery engine
+# Discovery, diagnostics, and compression
 
-The discovery module is a UI-independent, read-only filesystem enumerator and QEMU format inspector.
+This guide describes the image inventory, read-only analysis, compression estimates, and verified optimization workflow exposed by Boxes Image Optimizer.
 
-## Current behavior
+## Automatic image discovery
 
-- Recursively examines caller-provided roots up to a caller-provided depth.
-- Inspects regular files regardless of extension using `qemu-img info --output=json`.
-- Recognizes QEMU-reported QCOW, QCOW2, RAW, VDI, VMDK, VPC/VHD, and VHDX formats.
-- Detects extensionless and backup-named QCOW2 files.
-- Requires an explicit `.img` or `.raw` extension for RAW classification because arbitrary files have no reliable RAW signature.
-- Records path, verified format, and file length reported by filesystem metadata.
-- Captures QEMU virtual size, reported allocated size, and backing-file metadata when available.
-- Captures QCOW2 compatibility, compression type, lazy-refcount, refcount-bit, corruption, and extended-L2 fields when reported.
-- Runs `qemu-img check --output=json` for QCOW2 images without any repair option; reports the QEMU consistency status and available cluster/corruption/leak counters. Exit codes 0, 2, and 3 are retained as distinct outcomes; unsupported formats and execution errors are reported separately.
-- Reads the optional `snapshots` array from `qemu-img info --output=json` and displays internal snapshot IDs, names, VM-state sizes, and UTC epoch timestamps when provided. Validates snapshot metadata read-only, reporting duplicate IDs, missing IDs or names, and nanosecond fields outside the valid range; incomplete snapshot entries are retained so missing identifiers remain visible.
-- Runs `qemu-img info --backing-chain --output=json` for QCOW2 images and lists each layer's filename, format, virtual size, allocated size, next backing reference, and declared backing format when reported.
-- Validates reported backing-chain paths and metadata read-only, warning about missing backing files, unresolved references, repeated/circular paths, path mismatches, declared-versus-detected backing-format mismatches, missing format/virtual-size metadata, and differing virtual sizes between overlay and backing layers. Size differences are review findings rather than automatic proof of corruption or invalidity.
-- Runs `qemu-img map --output=json` for QCOW2 images and classifies map extents using QEMU's `data`, `zero`, `depth`, `length`, and optional `offset` fields.
-- Reports guest-visible bytes and extent counts for data extents (`data=true`), known-zero extents (`zero=true`), explicit top-level unallocated extents (`data=false`, `zero=false`, `depth=0`, no `offset`), and extents resolved from a backing image (`depth>0`).
-- Counts extents where QEMU reports `data=false` with a file offset as preallocated but not currently in use.
-- The unallocated classification is intentionally conservative: it requires all four fields to be present with the stated values. Missing fields are not treated as holes. These classifications are independent indicators; they must not be added together as unique coverage or interpreted as host allocation or guaranteed savings.
-- Displays map-inspection failures separately from image-discovery failures; missing map fields are never inferred.
-- Displays available metadata alongside each image in the Images page; missing optional fields remain unspecified.
-- Keeps the selected image's health summary and key capacity metrics visible; technical metadata is grouped into collapsed, expandable sections so the inventory remains readable at a glance.
-- Skips symbolic links.
-- Returns filesystem and QEMU execution problems as non-fatal issues.
-- Sorts results for deterministic presentation.
+When the application starts, it checks the standard per-user GNOME Boxes image directories:
 
-## GNOME Boxes integration
+- Native installation: `~/.local/share/gnome-boxes/images`
+- Flatpak installation: `~/.var/app/org.gnome.Boxes/data/gnome-boxes/images`
 
-The application offers an explicit **Analyze images** action from the Dashboard and Images pages. It scans these existing per-user locations:
+Directories that do not exist are ignored. The application does not scan the entire home directory, system-wide storage, custom folders, or additional libvirt pools. The refresh control runs the same discovery process again.
 
-- `~/.local/share/gnome-boxes/images` for native installations.
-- `~/.var/app/org.gnome.Boxes/data/gnome-boxes/images` for Flatpak installations.
+Discovery recursively examines regular files up to the configured maximum depth. Symbolic links are skipped. QEMU metadata, rather than a filename extension alone, is used to identify supported image formats.
 
-Folders that do not exist are ignored. The scan runs on the GIO blocking-I/O thread pool so the GTK interface remains responsive. The interface displays candidate paths, QEMU-verified formats, filesystem file sizes, QEMU metadata, and non-fatal issues.
+### Recognized formats
 
-The discovery scan does not scan the entire home directory, query libvirt, inspect VM activity, or modify files. The consistency check is strictly non-repairing: it never passes `-r`/ `--repair` to QEMU. Internal snapshot metadata and backing-chain details are informational only; the application does not create, apply, delete, merge, or rewrite snapshots or image layers. A separate, explicit compression action is documented below. Custom locations and additional libvirt storage pools are not included in this milestone.
+The inventory supports QEMU-reported QCOW, QCOW2, RAW, VDI, VMDK, VPC/VHD, and VHDX formats. RAW has no reliable identifying header, so a file is classified as RAW only when it has an explicit `.img` or `.raw` extension. Unknown formats and ambiguous files are omitted rather than guessed.
 
-## Important limitations
+For each recognized image, the application records the filesystem file size and available QEMU metadata such as virtual capacity, allocated size, backing-file information, and format-specific configuration.
 
-QEMU metadata inspection and the non-repairing consistency check do not prove that an image is safe to modify or inactive. The application cannot reliably detect every active VM or other writer; users must shut down the VM before compression. Consistency checks may be expensive for large images and can report inconsistent results if another process writes to the image concurrently. The reported allocated size is informational and is not an estimate of recoverable space or guaranteed optimization savings. The allocation map identifies preallocated extents that QEMU reports as not currently in use, known-zero guest ranges, and explicit unallocated guest ranges. These byte totals describe guest-visible ranges, not host filesystem allocation or predicted reclaimable storage. Query results may be inconsistent if another process modifies an image during inspection. No estimate of final host file size or guaranteed storage savings is presented. RAW files cannot be distinguished reliably from arbitrary files by content alone. VM activity checks and optimization safeguards remain separate milestones.
+## Image diagnostics
 
+### Health assessment
 
-## Current-format compression capabilities
+The inventory presents one of four diagnostic states:
 
-The Images detail pane reports compression capabilities for the image's detected format only. It does not propose or perform conversion to a different format and does not estimate savings.
+- **Critical:** QEMU reports corruption or consistency-check errors. Critical images cannot be selected for optimization.
+- **Review:** available checks report cluster leaks, backing-chain anomalies, or internal snapshot metadata anomalies. Optimization is blocked.
+- **Partial:** one or more diagnostic operations could not be completed. The result is incomplete.
+- **No issue reported:** the available checks did not report a known anomaly. This does not prove that the image is fault-free.
 
-- QCOW: QEMU supports zlib/deflate-compressed clusters; compressed clusters are read-only and rewritten uncompressed if modified.
-- QCOW2: zlib is supported; zstd requires compatibility level 1.1. Compatibility level 0.10 is limited to zlib. The configured compression type is displayed separately from the available algorithms.
-- VMDK: QEMU compressed output is supported only for the `streamOptimized` subformat. The detected VMDK create type is used when available; otherwise support is shown as conditional.
-- RAW, VDI, VHD, and VHDX: QEMU's `qemu-img convert -c` does not provide native compressed output for these formats. Sparse allocation and zero-block reclamation are separate from data compression.
+The assessment is based only on the checks and metadata available for the image. Missing information is not treated as a successful check.
 
-These are QEMU format capabilities, not a prediction that the current image contains compressible data or will become smaller. The capability assessment is read-only.
+### QCOW2 consistency
 
+For QCOW2 images, the application runs `qemu-img check --output=json` without repair options. It records QEMU's exit status and available counters for clusters, corruption, leaks, and consistency errors. Diagnostic messages emitted by QEMU are grouped by category to keep repeated findings readable while retaining an example and occurrence count.
+
+This is an inspection only. The application never invokes QEMU repair mode.
+
+### Backing chains and snapshots
+
+For QCOW2 images, QEMU backing-chain information is inspected when available. The application reports layer filenames, formats, virtual capacities, allocated sizes, and declared backing references. It flags missing files, unresolved or repeated paths, format mismatches, missing metadata, and differing virtual capacities for review.
+
+Internal QCOW2 snapshot metadata is displayed when QEMU provides it. The application checks for duplicate or missing identifiers and names and invalid nanosecond fields. It does not create, delete, apply, merge, or edit snapshots.
+
+### Allocation map
+
+For QCOW2 images, `qemu-img map --output=json` provides a read-only view of guest-visible extents. The application classifies data, known-zero, top-level unallocated, backing-chain-resolved, and preallocated extents using the fields returned by QEMU.
+
+These values describe guest-visible address ranges. They are not measurements of host filesystem allocation, and they must not be added together as unique coverage or interpreted as guaranteed recoverable disk space. Missing map fields are not inferred.
+
+## Compression capabilities
+
+The Images detail panel reports compression options for the detected format. Capability information is not a prediction of how much a particular image will shrink.
+
+| Format | Available compression behavior |
+|---|---|
+| QCOW | zlib/DEFLATE-compressed clusters |
+| QCOW2 | zlib; Zstandard when the compatibility level and QEMU support it |
+| VMDK | compressed output only for the `streamOptimized` subformat |
+| RAW, VDI, VHD, VHDX | no native compressed output through the supported QEMU conversion workflow |
+
+QCOW2 compatibility level 0.10 is limited to zlib. Zstandard requires compatible QCOW2 metadata, normally compatibility level 1.1. If the compatibility metadata is unavailable, Zstandard support is shown as conditional.
+
+Compressed QCOW/QCOW2 clusters are read-only. If a guest later modifies a compressed cluster, QEMU rewrites that cluster uncompressed.
 
 ## Sampled compression estimate
 
-For formats with confirmed native compression support, the Images detail pane places the **Estimate compression** action at the top, directly below the selected image's capacity metrics and before the technical detail sections.
+The estimate presents an estimated final image-file size and potential overall reduction for the current image. It is calculated without modifying the source.
 
-- Reads the QEMU allocation map and selects up to four evenly distributed 256 KiB samples from guest-visible data extents (\`data=true\`, \`zero!=true\`), keeping the total sample budget at 1 MiB.
-- Reads each exact guest-visible byte range with `qemu-io` (`read -v OFFSET LENGTH`) and parses QEMU's hexadecimal dump. This avoids `qemu-img dd` offset/count limitations and creates no temporary sample files. The `qemu-io` utility must be installed.
-- Concatenates the samples in memory and starts each compression utility only once. Measures DEFLATE using \`gzip\` as a proxy for QEMU's zlib/deflate stream, and Zstandard when the format/compatibility level permits it and \`zstd\` is installed.
-- Extrapolates the sampled reduction across the data bytes reported by the allocation map. The result is a compressibility estimate for guest-data payload only; it excludes image metadata, filesystem allocation effects, sparse holes, and any other conversion overhead.
-- It is not a predicted final image size, guaranteed host-space savings, or proof that conversion will produce the same result. Sampling may miss unusual data regions, and the image can change if another process writes to it during inspection.
-- The estimator never modifies the source image, creates temporary files, runs `qemu-img convert`, or creates a target image. Sampled bytes are captured from `qemu-io` output and held in memory.
+1. The application reads the QEMU allocation map.
+2. It selects up to four evenly distributed samples of 256 KiB from eligible guest-data extents, for a maximum sample budget of 1 MiB.
+3. `qemu-io` reads the selected guest-visible byte ranges. The sample data is parsed and held in memory; no sample image or temporary sample file is created.
+4. The sample is compressed with gzip as a proxy for QEMU's zlib/DEFLATE behavior. Zstandard is also measured when it is available and supported for the image.
+5. The observed reduction is extrapolated across eligible guest-data bytes and used to calculate an estimated final file size and reduction.
 
+The estimate is intentionally bounded to keep analysis responsive. It can miss unusual data regions and does not reproduce every conversion detail, including image metadata changes and sparse zero-block handling. The estimate must therefore be treated as guidance, not as a guaranteed final size or recoverable-space promise.
 
-## Consistency-check diagnostics and compression evidence
+A shared in-memory estimate manager serves both the Dashboard and selected-image detail panel. It coalesces duplicate requests for the same path, processes one estimate at a time, prioritizes a selected image over queued background work, and reuses successful results while the file size and modification time remain unchanged. Results are recalculated after the application is restarted or when the file metadata changes.
 
-The QCOW2 consistency check retains QEMU's exit status and numeric JSON counters, and also parses error/warning lines emitted on standard error. Repeated messages are grouped by diagnostic category with an occurrence count and one example, avoiding a large unbounded list of cluster-level messages in the interface. For example, repeated `OFLAG_COPIED data cluster` findings are shown as one category with a count. These diagnostics explain why an image is marked critical; they do not attempt to repair or reinterpret QEMU's findings.
+The optional Zstandard estimate requires the `zstd` command. The primary estimate requires `gzip` and `qemu-io`.
 
-When QEMU reports compressed clusters, the detail pane shows both the count and its share of total clusters when that denominator is available. This is evidence that the inspected QCOW2 image contains compressed clusters; it is not a compression ratio by bytes and must not be confused with the sampled DEFLATE/Zstandard estimate. The estimate remains a separate, read-only prediction based on sampled guest-data payload.
+## Verified in-place optimization
 
-## In-place compression test
+The Images detail panel provides an explicit **Optimize image** operation for supported QCOW, QCOW2, and VMDK streamOptimized images. This operation modifies the selected image after creating and validating a temporary output.
 
-The Images detail pane offers an explicit **Compress image** action for supported formats. This is a modifying operation, separate from the read-only sampled estimate.
+### Eligibility
 
-- Uses QEMU's qemu-img convert -c in the existing format: QCOW, QCOW2, or VMDK streamOptimized. QCOW2 output uses zlib/DEFLATE so the actual result can be compared with the sampled DEFLATE estimate.
-- The original image is never used as the conversion destination. QEMU writes a temporary sibling image first.
-- Before replacing the source, the application checks the output format and virtual capacity, runs qemu-img compare to verify guest-visible content, and runs qemu-img check on QCOW2 output. Persistent QCOW2 bitmaps are requested during conversion and their reported metadata is compared before replacement.
-- QCOW2 source images must pass a fresh consistency check. Images with a backing file or internal snapshots are refused because a simple conversion could flatten the backing relationship or omit internal snapshots.
-- The user must explicitly confirm that the VM is shut down. The application cannot reliably detect all active writers; never compress an image in use.
-- **Keep original as .bak** is enabled by default. The original is retained as image-name.bak; if that path already exists, the next copies use .bak.1, .bak.2, and so on. Existing backups are never overwritten. The backup is a full independent file copy created before the source is swapped. It therefore requires enough free disk space for another image-sized file.
-- If backup retention is disabled, the original is staged temporarily for rollback and removed only after the verified conversion is installed.
-- If conversion or verification fails, the original remains in place. If installation fails, the application attempts to restore it automatically.
-- The result reports the original and compressed file sizes, the actual whole-file size change, and the sampled DEFLATE payload estimate when available. These percentages are not identical metrics: the sampled estimate describes guest-data payload, while the actual file-size change also reflects sparse zero-block handling and image metadata.
-- After a successful operation, run **Analyze images** again to refresh inventory and diagnostics.
+Optimization is blocked when the image is critically damaged, has review warnings, has a backing file, contains internal snapshots, fails the required QCOW2 consistency check, or does not have a supported native compression method.
 
-Compressed QCOW/QCOW2 clusters are read-only and are rewritten uncompressed if later modified by a guest. Compression is therefore best suited to images that are not expected to be actively written.
+The user must confirm that the virtual machine is shut down. The application cannot reliably detect every active VM or external writer; the user must ensure that no process is using the image.
 
+### Conversion and verification
+
+- The source is converted to a temporary image in the same format. QCOW2 output uses zlib/DEFLATE; VMDK output uses the streamOptimized subformat.
+- The application checks the output format, virtual capacity, and expected compression configuration.
+- Persistent QCOW2 bitmap metadata is requested during conversion and compared with the source when present.
+- `qemu-img compare` verifies guest-visible content.
+- QCOW2 output must pass a non-repairing consistency check.
+- The source is rechecked before replacement to detect unexpected changes.
+- Source file permissions are applied to the verified output before installation.
+
+The source is not replaced if conversion or verification fails.
+
+### Backup and replacement
+
+The **Keep a backup of the original image (.bak)** option is enabled by default. The application creates a full independent copy before replacing the source. If the first backup name already exists, numbered names such as `.bak.1` and `.bak.2` are used; existing backups are never overwritten. The backup requires additional free space approximately equal to the current image file size.
+
+When backup retention is disabled, the original is staged temporarily for rollback and removed only after the verified output is installed. If installation fails, the application attempts to restore the original.
+
+### Result reporting
+
+After successful optimization, the interface emphasizes the final image-file size and the measured space recovered. If the result is larger than the source, it reports the additional space used instead. The method, original size, estimate comparison, and backup path are available under **Technical details**.
+
+The measured change is calculated from complete image-file sizes. It is not the same metric as the sampled guest-data estimate, which is based on selected payload bytes. The two values can legitimately differ.
+
+After optimization, refresh the inventory to update the displayed metadata and diagnostic results.
