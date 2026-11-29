@@ -2042,17 +2042,13 @@ fn make_compression_estimator(
                 return;
             }
 
-            let dialog = adw::MessageDialog::new(
-                Some(&window),
+            let dialog = adw::AlertDialog::new(
                 Some("Optimize image?"),
                 Some("This replaces the selected image after verification. Confirm that its virtual machine is shut down and no other process is using the image."),
             );
             dialog.add_response("cancel", "Cancel");
             dialog.add_response("optimize", "Optimize image");
-            dialog.set_response_appearance(
-                "optimize",
-                adw::ResponseAppearance::Destructive,
-            );
+            dialog.set_response_appearance("optimize", adw::ResponseAppearance::Destructive);
             dialog.set_default_response(Some("cancel"));
             dialog.set_close_response("cancel");
 
@@ -2067,10 +2063,8 @@ fn make_compression_estimator(
 
             dialog.connect_response(move |dialog, response| {
                 if response != "optimize" {
-                    dialog.close();
                     return;
                 }
-                dialog.close();
 
                 if compression_busy.get() {
                     persistent_status.set_label(
@@ -2239,7 +2233,7 @@ fn make_compression_estimator(
                     button.set_sensitive(can_compress);
                 });
             });
-            dialog.present();
+            dialog.present(Some(&window));
         }
     });
 
