@@ -2688,50 +2688,7 @@ fn make_compression_estimator(
         .visible(false)
         .build();
 
-    let has_backing = candidate
-        .details
-        .backing_file
-        .as_ref()
-        .is_some_and(|value| !value.is_empty())
-        || candidate
-            .details
-            .backing_chain
-            .as_ref()
-            .is_some_and(|chain| chain.len() > 1);
-    let has_snapshots = candidate
-        .details
-        .snapshots
-        .as_ref()
-        .is_some_and(|snapshots| !snapshots.is_empty());
-    let qcow2_check_passed = candidate.format
-        != boxes_image_optimizer::core::discovery::ImageFormat::Qcow2
-        || candidate
-            .details
-            .consistency_check
-            .as_ref()
-            .is_some_and(|check| check.exit_code == 0);
-    let can_compress = !in_use
-        && can_estimate
-        && image_health(candidate) != ImageHealth::Warning
-        && !has_backing
-        && !has_snapshots
-        && qcow2_check_passed;
-
-    let unavailable_reason = if in_use {
-        "Unavailable: this image is currently open by another process."
-    } else if has_backing {
-        "Unavailable: this image depends on a backing file."
-    } else if has_snapshots {
-        "Unavailable: internal snapshots must be preserved before optimization."
-    } else if !qcow2_check_passed {
-        "Unavailable: a successful QCOW2 integrity check is required."
-    } else if image_health(candidate) == ImageHealth::Warning {
-        "Unavailable: resolve the reported image warnings before optimization."
-    } else if !can_compress {
-        "Optimization is unavailable for this format or image state."
-    } else {
-        "Optimize image"
-    };
+    let (can_compress, unavailable_reason) = image_optimization_availability(candidate);
 
     let action_row = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
