@@ -69,21 +69,29 @@ The automatic inventory checks only these standard GNOME Boxes locations:
 
 Directories that do not exist are ignored. Custom folders, additional libvirt storage pools, and system-wide locations are not scanned.
 
-## Requirements
+## Installation
 
-On Fedora:
+### Fedora RPM
+
+Download the `boxes-image-optimizer-0.3.1-1.x86_64.rpm` package from the project's [GitHub Releases](https://github.com/sprioletta/boxes-image-optimizer/releases), then install it with DNF:
 
 ```bash
-sudo dnf install gtk4-devel libadwaita-devel qemu-img qemu-io gzip
+sudo dnf install ./boxes-image-optimizer-0.3.1-1.x86_64.rpm
 ```
 
-The optional Zstandard estimate also requires the `zstd` command:
+DNF resolves the required runtime dependencies. The RPM requires `qemu-img`; on Fedora, that package also provides `qemu-io`. Zstandard support is optional and can be installed separately:
 
 ```bash
 sudo dnf install zstd
 ```
 
-The application is written in Rust and requires a Rust toolchain compatible with the edition and minimum version declared in `Cargo.toml`.
+### Build from source
+
+The application is written in Rust and requires a Rust toolchain compatible with the edition and minimum version declared in `Cargo.toml`. On Fedora, install the build dependencies:
+
+```bash
+sudo dnf install gtk4-devel libadwaita-devel qemu-img gzip
+```
 
 ## Build and run
 
