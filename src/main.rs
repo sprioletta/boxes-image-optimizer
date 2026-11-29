@@ -152,7 +152,7 @@ impl EstimateManager {
                 estimate_current_format_compression(&path, format, &details)
             })
             .await
-            .map_err(|error| format!("Compression worker failed: {error:?}"))
+            .map_err(|error| format!("The image optimization process could not be completed: {error:?}"))
             .and_then(|result| result);
 
             let callbacks = {
@@ -243,7 +243,7 @@ fn build_ui(application: &adw::Application) {
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&adw::WindowTitle::new(
         "Boxes Image Optimizer",
-        "Virtual disk image management",
+        "Discover, inspect and optimize virtual disk images",
     )));
 
     let nav_list = gtk::ListBox::builder()
@@ -283,8 +283,6 @@ fn build_ui(application: &adw::Application) {
     let pages = [
         ("dashboard", "Dashboard", "view-grid-symbolic"),
         ("images", "Images", "drive-harddisk-symbolic"),
-        ("tasks", "Tasks", "view-list-symbolic"),
-        ("history", "History", "document-open-recent-symbolic"),
     ];
 
     for (name, label, icon_name) in pages {
@@ -307,18 +305,7 @@ fn build_ui(application: &adw::Application) {
         row.set_child(Some(&row_box));
         nav_list.append(&row);
 
-        if name == "tasks" || name == "history" {
-            let page = make_page(
-                label,
-                if name == "tasks" {
-                    "Optimization tasks and progress will be displayed here."
-                } else {
-                    "Completed operations and reports will be recorded here."
-                },
-            );
-            stack.add_named(&page, Some(name));
-        }
-    }
+     }
 
     nav_list.connect_row_selected({
         let stack = stack.clone();
@@ -327,8 +314,6 @@ fn build_ui(application: &adw::Application) {
                 match row.index() {
                     0 => stack.set_visible_child_name("dashboard"),
                     1 => stack.set_visible_child_name("images"),
-                    2 => stack.set_visible_child_name("tasks"),
-                    3 => stack.set_visible_child_name("history"),
                     _ => {}
                 }
             }
@@ -394,12 +379,12 @@ fn make_dashboard_page() -> (
         .build();
 
     let heading = gtk::Label::builder()
-        .label("Overview")
+        .label("Dashboard")
         .halign(gtk::Align::Start)
         .css_classes(["title-1"])
         .build();
     let subtitle = gtk::Label::builder()
-        .label("A clear view of your virtual disk image inventory.")
+        .label("Monitor discovered images, storage usage and estimated compression savings.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -413,16 +398,16 @@ fn make_dashboard_page() -> (
         .homogeneous(true)
         .build();
 
-    let (count_card, count_value) = make_metric_card("Images discovered", "0", "No scan performed");
+    let (count_card, count_value) = make_metric_card("Disk images", "0", "Detected in GNOME Boxes storage");
     let (storage_card, storage_value) =
-        make_metric_card("Image file size", "—", "Total size of discovered files");
+        make_metric_card("Total image size", "—", "Combined size of discovered files");
     let (savings_card, savings_value) = make_metric_card(
-        "Potential savings",
+        "Estimated savings",
         "—",
-        "Estimated automatically after discovery",
+        "Estimated reduction across supported images",
     );
     let savings_detail = gtk::Label::builder()
-        .label("Estimated savings are based on sampled data, not a guaranteed result.")
+        .label("Based on sampled guest data. Actual compression results may differ.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -432,7 +417,7 @@ fn make_dashboard_page() -> (
         .visible(false)
         .build();
     let savings_status = gtk::Label::builder()
-        .label("Estimate all compatible images on demand.")
+        .label("Estimates are calculated automatically after discovery.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -450,7 +435,7 @@ fn make_dashboard_page() -> (
     content.append(&metrics);
 
     let section_title = gtk::Label::builder()
-        .label("Get started")
+        .label("Image discovery")
         .halign(gtk::Align::Start)
         .css_classes(["title-2"])
         .build();
@@ -465,13 +450,13 @@ fn make_dashboard_page() -> (
         .margin_end(18)
         .build();
     let start_title = gtk::Label::builder()
-        .label("Discover virtual disk images")
+        .label("Automatic inventory and analysis")
         .halign(gtk::Align::Start)
         .css_classes(["heading"])
         .build();
     let start_description = gtk::Label::builder()
         .label(
-            "Inspect files in the standard GNOME Boxes folders with qemu-img. The scan runs in the background and never changes image files.",
+            "At startup, the application checks the standard GNOME Boxes image folders and identifies supported virtual disk formats with QEMU. Discovery and diagnostics run in the background without modifying image files.",
         )
         .halign(gtk::Align::Start)
         .wrap(true)
@@ -484,7 +469,7 @@ fn make_dashboard_page() -> (
     content.append(&getting_started_frame);
 
     let safety_note = gtk::Label::builder()
-        .label("Safety first: qemu-img inspects image metadata in read-only mode. No image files are modified.")
+        .label("Discovery and diagnostics are read-only. Image compression is a separate, explicitly confirmed operation that replaces the selected image only after verification.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -648,7 +633,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .css_classes(["title-1"])
         .build();
     let description = gtk::Label::builder()
-        .label("Find and inspect virtual disks managed by GNOME Boxes. Close their VMs before scanning for the most reliable results.")
+        .label("Review image health, virtual capacity, storage allocation and compression options. Refreshing the inventory is read-only; shut down the virtual machine before starting compression.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -659,7 +644,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .spacing(12)
         .build();
     let scan_button = gtk::Button::from_icon_name("view-refresh-symbolic");
-    scan_button.set_tooltip_text(Some("Refresh image analysis"));
+    scan_button.set_tooltip_text(Some("Refresh the image inventory and diagnostics"));
     let images_count = gtk::Label::builder()
         .label("0 images")
         .halign(gtk::Align::End)
@@ -670,15 +655,15 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     toolbar.append(&images_count);
 
     let search_entry = gtk::SearchEntry::builder()
-        .placeholder_text("Search by name, path or format")
+        .placeholder_text("Search images by name, location or format")
         .hexpand(true)
         .build();
     search_entry.set_tooltip_text(Some(
-        "Filter the inventory by image filename, location or detected format",
+        "Search the discovered image inventory by filename, folder path or detected format.",
     ));
 
     let status_label = gtk::Label::builder()
-        .label("Images are discovered automatically at startup. The scan is read-only.")
+        .label("The inventory is refreshed automatically at startup. Refresh runs read-only discovery and diagnostics.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["dim-label"])
@@ -691,8 +676,8 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
     results_list.set_placeholder(Some(
         &adw::StatusPage::builder()
             .icon_name("drive-harddisk-symbolic")
-            .title("No images found")
-            .description("The standard GNOME Boxes folders are checked automatically at startup.")
+            .title("No virtual disk images found")
+            .description("No supported images were found in the standard GNOME Boxes image folders. Check that Boxes has created its image directory and that QEMU can read the files.")
             .build(),
     ));
 
@@ -725,7 +710,7 @@ fn make_images_page(estimate_manager: EstimateManager) -> ImagesPage {
         .icon_name("document-properties-symbolic")
         .title("Select an image")
         .description(
-            "Choose an image from the inventory to inspect its metadata and diagnostic results.",
+            "Select an image to review its health assessment, capacity information, compression estimate and detailed diagnostics.",
         )
         .build();
     details_panel.append(&details_placeholder);
@@ -845,7 +830,7 @@ fn connect_discovery(ui: &DiscoveryUi) {
         let click_button = images_button.clone();
         click_button.connect_clicked(move |_| {
             images_button.set_sensitive(false);
-            status_label.set_label("Inspecting GNOME Boxes files with qemu-img… ");
+            status_label.set_label("Inspecting GNOME Boxes image folders and running QEMU diagnostics…" );
 
             while let Some(child) = results_list.first_child() {
                 results_list.remove(&child);
@@ -963,7 +948,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
 
     if no_roots {
         view.status_label.set_label(
-            "No GNOME Boxes image folder found. Only the two standard GNOME Boxes locations are scanned.",
+            "No standard GNOME Boxes image folder was found. The application checks the native and Flatpak locations only.",
         );
         start_dashboard_estimator(
             Vec::new(),
@@ -989,7 +974,7 @@ fn update_discovery_view(report: DiscoveryReport, no_roots: bool, view: &Discove
     if report.candidates.is_empty() {
         append_result_message(
             view.results_list,
-            "No supported virtual disk images were identified. Unknown formats and ambiguous RAW files are skipped.",
+            "No supported virtual disk images were identified. Unsupported formats and files that cannot be safely identified as RAW images are omitted.",
         );
     } else {
         *view.candidates.borrow_mut() = report.candidates.clone();
@@ -1122,7 +1107,7 @@ fn reset_details_panel(details_panel: &gtk::Box) {
             .icon_name("document-properties-symbolic")
             .title("Select an image")
             .description(
-                "Choose an image from the inventory to inspect its metadata and diagnostic results.",
+                "Select an image to review its health assessment, capacity information, compression estimate and detailed diagnostics.",
             )
             .build(),
     );
@@ -1177,7 +1162,7 @@ fn health_label(health: ImageHealth) -> (&'static str, &'static str) {
         ImageHealth::Critical => ("Critical", "error"),
         ImageHealth::Warning => ("Review", "warning"),
         ImageHealth::Partial => ("Partial", "dim-label"),
-        ImageHealth::NoAnomalyReported => ("No anomaly", "success"),
+        ImageHealth::NoAnomalyReported => ("No issue reported", "success"),
     }
 }
 
@@ -1192,7 +1177,7 @@ fn make_health_badge(candidate: &ImageCandidate) -> gtk::Button {
         }
         ImageHealth::Partial => "One or more diagnostic checks could not be completed.",
         ImageHealth::NoAnomalyReported => {
-            "No anomaly was reported by the diagnostics that were available."
+            "The available checks did not report an issue. This is not a guarantee that the image is free of all faults."
         }
     }));
     badge
@@ -1288,7 +1273,7 @@ fn show_image_details(
             "dim-label",
         ),
         ImageHealth::NoAnomalyReported => {
-            ("No anomaly reported by the available checks.", "success")
+            ("No issue reported by the available checks.", "success")
         }
     };
     let summary = gtk::Box::builder()
@@ -1557,11 +1542,11 @@ fn make_compression_estimator(
         .visible(can_estimate)
         .build();
     let estimate_status_text = if image_health(candidate) == ImageHealth::Critical {
-        "Unavailable: QEMU reported corruption."
+        "Unavailable: QEMU reported corruption or consistency-check errors."
     } else if can_estimate {
-        "Estimating final file size and compression rate…"
+        "Estimating final image size and potential reduction…" 
     } else {
-        "No native compression estimate is available for this format or subformat."
+        "A compression estimate is not available for this format or its detected subformat."
     };
     let estimate_status = gtk::Label::builder()
         .label(estimate_status_text)
@@ -1605,7 +1590,7 @@ fn make_compression_estimator(
         && qcow2_check_passed;
 
     let operation_title = gtk::Label::builder()
-        .label("Compress selected image")
+        .label("Optimize image")
         .halign(gtk::Align::Start)
         .css_classes(["heading"])
         .margin_top(8)
@@ -1619,7 +1604,7 @@ fn make_compression_estimator(
     } else if image_health(candidate) == ImageHealth::Warning {
         "Unavailable: resolve the reported image warnings before compression."
     } else if can_compress {
-        "This replaces the selected image after verification. Close the VM first; the application cannot reliably detect every active writer."
+        "This operation replaces the selected image after verification. Shut down its virtual machine and ensure no other process is writing to the file."
     } else {
         "Compression is unavailable for this format or image state."
     };
@@ -1630,11 +1615,11 @@ fn make_compression_estimator(
         .css_classes(["dim-label", "caption"])
         .build();
 
-    let keep_backup = gtk::CheckButton::with_label("Keep original as .bak (recommended)");
+    let keep_backup = gtk::CheckButton::with_label("Keep a backup of the original image (.bak)");
     keep_backup.set_active(true);
     keep_backup.set_sensitive(can_compress);
     keep_backup.set_tooltip_text(Some(
-        "Creates a full independent copy of the original image; allow free disk space approximately equal to its current file size.",
+        "Creates a separate, complete copy before replacement. Ensure that the destination filesystem has free space at least equal to the current image file size.",
     ));
     keep_backup.connect_toggled({
         let note = operation_note.clone();
@@ -1649,10 +1634,10 @@ fn make_compression_estimator(
         }
     });
     let confirm_shutdown =
-        gtk::CheckButton::with_label("I confirm that the virtual machine is shut down");
+        gtk::CheckButton::with_label("I confirm that the virtual machine is shut down and the image is not in use");
     confirm_shutdown.set_sensitive(can_compress);
 
-    let compress_button = gtk::Button::with_label("Compress image");
+    let compress_button = gtk::Button::with_label("Optimize image");
     compress_button.set_halign(gtk::Align::Start);
     compress_button.add_css_class("destructive-action");
     compress_button.set_sensitive(false);
@@ -1668,7 +1653,7 @@ fn make_compression_estimator(
         .visible(false)
         .build();
     let operation_status = gtk::Label::builder()
-        .label("The original is preserved until the converted image passes verification.")
+        .label("The source image remains untouched until the converted image passes format, capacity and content verification.")
         .halign(gtk::Align::Start)
         .wrap(true)
         .selectable(true)
@@ -1699,7 +1684,7 @@ fn make_compression_estimator(
             while let Some(child) = results.first_child() {
                 results.remove(&child);
             }
-            status.set_label("Compressing to a temporary image, then verifying its contents…");
+            status.set_label("Creating an optimized temporary image and verifying its format, capacity and contents…" );
 
             let pulse_progress = progress.clone();
             let pulse_source = gtk::glib::timeout_add_local(
@@ -1745,7 +1730,7 @@ fn make_compression_estimator(
                             )
                         };
                         status.set_label(&format!(
-                            "Compression completed and content verification passed using {}.",
+                            "Image optimization completed successfully. Content verification passed using {}.",
                             compression.algorithm
                         ));
 
@@ -1829,10 +1814,10 @@ fn make_compression_estimator(
                         results.set_visible(true);
                     }
                     Ok(Err(error)) => {
-                        status.set_label(&format!("Compression cancelled or failed: {error}"));
+                        status.set_label(&format!("Image optimization failed: {error}"));
                     }
                     Err(error) => {
-                        status.set_label(&format!("Compression worker failed: {error:?}"));
+                        status.set_label(&format!("The image optimization process could not be completed: {error:?}"));
                     }
                 }
 
@@ -1888,7 +1873,7 @@ fn make_compression_estimator(
                     results.append(&algorithm_cards);
                     results.set_visible(true);
                 }
-                Err(error) => status.set_label(&format!("Estimate unavailable: {error}")),
+                Err(error) => status.set_label(&format!("Compression estimate unavailable: {error}")),
             }
         });
     }
@@ -2137,7 +2122,7 @@ fn format_image_details(details: &boxes_image_optimizer::core::discovery::ImageD
     }
 
     if parts.is_empty() {
-        "Additional metadata not provided by QEMU".to_owned()
+        "QEMU did not provide additional image metadata.".to_owned()
     } else {
         parts.join("\n")
     }
