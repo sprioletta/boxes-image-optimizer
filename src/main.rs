@@ -2159,16 +2159,22 @@ fn make_compression_estimator(
     let action_row = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
-        .halign(gtk::Align::End)
         .build();
-    let optimize_button = gtk::Button::from_icon_name("system-run-symbolic");
+    let optimize_button = gtk::Button::new();
+    let optimize_button_content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .halign(gtk::Align::Center)
+        .build();
+    let optimize_icon = gtk::Image::from_icon_name("system-run-symbolic");
+    let optimize_label = gtk::Label::new(Some("Optimize image"));
+    optimize_button_content.append(&optimize_icon);
+    optimize_button_content.append(&optimize_label);
+    optimize_button.set_child(Some(&optimize_button_content));
     optimize_button.set_tooltip_text(Some(unavailable_reason));
     optimize_button.add_css_class("destructive-action");
-    optimize_button.set_sensitive(can_compress);
-    action_row.set_halign(gtk::Align::Fill);
+    optimize_button.set_sensitive(can_compress && !compression_busy.get());
     optimize_button.set_hexpand(true);
-    optimize_button.set_label("Optimize image");
-    optimize_button.add_css_class("suggested-action");
     action_row.append(&optimize_button);
     optimize_action_area.append(&action_row);
 
