@@ -250,6 +250,24 @@ fn build_ui(application: &adw::Application) {
         "Discover, inspect and optimize virtual disk images",
     )));
 
+    let help_action = gtk::gio::SimpleAction::new("help", None);
+    help_action.connect_activate(|_, _| {
+        let _ = gtk::gio::AppInfo::launch_default_for_uri(
+            "https://github.com/sprioletta/boxes-image-optimizer/issues",
+            None::<&gtk::gio::AppLaunchContext>,
+        );
+    });
+    application.add_action(&help_action);
+
+    let documentation_action = gtk::gio::SimpleAction::new("documentation", None);
+    documentation_action.connect_activate(|_, _| {
+        let _ = gtk::gio::AppInfo::launch_default_for_uri(
+            "https://github.com/sprioletta/boxes-image-optimizer/tree/main/docs",
+            None::<&gtk::gio::AppLaunchContext>,
+        );
+    });
+    application.add_action(&documentation_action);
+
     let about_action = gtk::gio::SimpleAction::new("about", None);
     about_action.connect_activate({
         let window = window.clone();
@@ -273,6 +291,8 @@ fn build_ui(application: &adw::Application) {
     application.add_action(&about_action);
 
     let primary_menu = gtk::gio::Menu::new();
+    primary_menu.append(Some("Help"), Some("app.help"));
+    primary_menu.append(Some("Documentation"), Some("app.documentation"));
     primary_menu.append(Some("About Boxes Image Optimizer"), Some("app.about"));
     let app_menu = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
