@@ -279,12 +279,13 @@ fn build_ui(application: &adw::Application) {
             let about = adw::AboutWindow::builder()
                 .transient_for(&window)
                 .application_name("Boxes Image Optimizer")
-                .developer_name("Boxes Image Optimizer contributors")
+                .developer_name("Stéphane Prioletta")
+                .copyright("© 2026 Stéphane Prioletta")
                 .version(env!("CARGO_PKG_VERSION"))
                 .website("https://github.com/sprioletta/boxes-image-optimizer")
                 .issue_url("https://github.com/sprioletta/boxes-image-optimizer/issues")
                 .comments(
-                    "Inspect and safely optimize virtual disk images used by GNOME Boxes and QEMU.",
+                    "Created by Stéphane Prioletta. Development assistance provided by ChatGPT (OpenAI) for software design, implementation and documentation. Inspect and safely optimize virtual disk images used by GNOME Boxes and QEMU.",
                 )
                 .license_type(gtk::License::MitX11)
                 .build();
