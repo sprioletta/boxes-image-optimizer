@@ -109,7 +109,7 @@ cargo run --release
 3. Review any warnings, incomplete checks, backing files, or internal snapshots before considering optimization.
 4. Shut down the virtual machine and make sure no other process is using the image.
 5. In **Preferences**, choose whether to keep a separate backup of the original image. Keeping the backup is recommended.
-6. In the selected-image details, activate the **Optimize image** icon and confirm that the virtual machine is shut down.
+6. In the selected-image details, activate the **Optimize image** button and confirm that the virtual machine is shut down.
 7. Wait for conversion and verification to finish. Review the final image size and measured space change.
 8. Refresh the inventory to read the updated metadata and diagnostics.
 
