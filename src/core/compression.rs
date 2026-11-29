@@ -131,7 +131,7 @@ struct DataExtent {
 }
 
 const COMPRESSION_SAMPLE_SIZE: u64 = 256 * 1024;
-const MAX_COMPRESSION_SAMPLES: usize = 16;
+const MAX_COMPRESSION_SAMPLES: usize = 64;
 
 /// Estimate final file size and overall reduction from read-only guest-data samples.
 ///
@@ -185,7 +185,7 @@ pub fn estimate_current_format_compression(
     let sample_size = compression_sample_size(path, format)?;
     let offsets = select_compression_sample_offsets(&extents, sample_size);
     if offsets.is_empty() {
-        return Err("Not enough contiguous allocated guest data for a 256 KiB sample.".to_owned());
+        return Err("Not enough contiguous allocated guest data for one compression sample.".to_owned());
     }
 
     let mut samples = Vec::with_capacity(offsets.len());
@@ -681,18 +681,18 @@ mod tests {
     }
 
     #[test]
-    fn caps_sampling_at_sixteen_evenly_distributed_windows() {
+    fn caps_sampling_at_sixty_four_evenly_distributed_windows() {
         let extents = [super::DataExtent {
             start: 0,
-            length: 64 * super::COMPRESSION_SAMPLE_SIZE,
+            length: 128 * super::COMPRESSION_SAMPLE_SIZE,
         }];
         let offsets = super::select_compression_sample_offsets(
             &extents,
             super::COMPRESSION_SAMPLE_SIZE,
         );
-        assert_eq!(offsets.len(), 16);
+        assert_eq!(offsets.len(), 64);
         assert_eq!(offsets.first(), Some(&0));
-        assert_eq!(offsets.last(), Some(&(63 * super::COMPRESSION_SAMPLE_SIZE)));
+        assert_eq!(offsets.last(), Some(&(127 * super::COMPRESSION_SAMPLE_SIZE)));
         assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
