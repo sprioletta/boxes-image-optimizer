@@ -10,7 +10,7 @@ use super::compression::{
 use super::discovery::{ImageDetails, ImageFormat};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -274,6 +274,13 @@ fn compress_image_in_place_with_operations(
             "Could not preserve source file permissions: {error}"
         ));
     }
+
+    if let Err(error) = File::open(&temp_output).and_then(|file| file.sync_all()) {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err(format!(
+            "Could not flush the converted image to disk before replacement: {error}"
+        ));
+    }
     let compressed_bytes = match fs::metadata(&temp_output) {
         Ok(metadata) => metadata.len(),
         Err(error) => {
@@ -317,6 +324,18 @@ fn compress_image_in_place_with_operations(
         return Err("The source image changed while its backup was being created. The original was not replaced.".to_owned());
     }
 
+    if backup_path.is_some() {
+        if let Err(error) = sync_directory(parent) {
+            if let Some(backup) = &backup_path {
+                let _ = fs::remove_file(backup);
+            }
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(format!(
+                "Could not make the original backup directory entry durable: {error}"
+            ));
+        }
+    }
+
     // Keep a rollback name until the new image has been installed. The .bak
     // file is an independent copy and is never allowed to overwrite an older backup.
     if let Err(error) = rename_file(path, &rollback_path) {
@@ -327,6 +346,29 @@ fn compress_image_in_place_with_operations(
         return Err(format!(
             "Could not stage the original image for replacement: {error}"
         ));
+    }
+    if let Err(error) =
+        sync_directory(parent).and_then(|()| sync_directory(&temp_dir))
+    {
+        return match rename_file(&rollback_path, path) {
+            Ok(()) => {
+                if let Some(backup) = &backup_path {
+                    let _ = fs::remove_file(backup);
+                }
+                let _ = fs::remove_dir_all(&temp_dir);
+                Err(format!(
+                    "Could not make the staged original durable; original restored: {error}"
+                ))
+            }
+            Err(restore_error) => Err(format!(
+                "Could not make the staged original durable ({error}) or restore it ({restore_error}). The original remains at {}{}.",
+                rollback_path.display(),
+                backup_path
+                    .as_ref()
+                    .map(|path| format!(" and {}", path.display()))
+                    .unwrap_or_default()
+            )),
+        };
     }
     if let Err(error) = rename_file(&temp_output, path) {
         return match rename_file(&rollback_path, path) {
@@ -350,7 +392,21 @@ fn compress_image_in_place_with_operations(
         };
     }
 
+    if let Err(error) =
+        sync_directory(&temp_dir).and_then(|()| sync_directory(parent))
+    {
+        return Err(format!(
+            "The compressed image was installed, but its directory changes could not be flushed to disk ({error}). The original is retained at {}{}; do not remove that recovery file until the image has been verified.",
+            rollback_path.display(),
+            backup_path
+                .as_ref()
+                .map(|path| format!(" and {}", path.display()))
+                .unwrap_or_default()
+        ));
+    }
+
     let _ = fs::remove_dir_all(&temp_dir);
+    let _ = sync_directory(parent);
     let actual_savings_percent = if original_bytes == 0 {
         0.0
     } else {
@@ -526,6 +582,22 @@ fn create_backup_copy(
             ));
         }
         drop(destination);
+        match files_are_identical(path, &candidate) {
+            Ok(true) => {}
+            Ok(false) => {
+                let _ = fs::remove_file(&candidate);
+                return Err(
+                    "The .bak copy did not match the original image byte for byte. Compression was cancelled."
+                        .to_owned(),
+                );
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&candidate);
+                return Err(format!(
+                    "Could not verify the .bak copy against the original image: {error}"
+                ));
+            }
+        }
         if let Err(error) = fs::set_permissions(&candidate, permissions) {
             let _ = fs::remove_file(&candidate);
             return Err(format!(
@@ -535,6 +607,39 @@ fn create_backup_copy(
         return Ok(candidate);
     }
     Err("Could not reserve an unused incremented .bak filename.".to_owned())
+}
+
+fn files_are_identical(left: &Path, right: &Path) -> io::Result<bool> {
+    let mut left = File::open(left)?;
+    let mut right = File::open(right)?;
+    let mut left_buffer = [0_u8; 64 * 1024];
+    let mut right_buffer = [0_u8; 64 * 1024];
+
+    loop {
+        let left_read = read_chunk(&mut left, &mut left_buffer)?;
+        let right_read = read_chunk(&mut right, &mut right_buffer)?;
+        if left_read != right_read || left_buffer[..left_read] != right_buffer[..right_read] {
+            return Ok(false);
+        }
+        if left_read == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+fn read_chunk(reader: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
+    let mut total = 0;
+    while total < buffer.len() {
+        match reader.read(&mut buffer[total..])? {
+            0 => break,
+            bytes_read => total += bytes_read,
+        }
+    }
+    Ok(total)
+}
+
+fn sync_directory(path: &Path) -> io::Result<()> {
+    File::open(path)?.sync_all()
 }
 
 fn next_backup_path(path: &Path) -> Result<PathBuf, String> {
@@ -590,6 +695,32 @@ mod tests {
         ));
         fs::create_dir_all(&root).expect("create test directory");
         root
+    }
+
+    #[test]
+    fn backup_integrity_comparison_detects_same_size_content_changes() {
+        let root = test_directory("backup-integrity");
+        let original = root.join("original");
+        let backup = root.join("backup");
+        fs::write(&original, b"same-size-original").expect("write original");
+        fs::write(&backup, b"same-size-altered!").expect("write altered backup");
+
+        assert_eq!(
+            fs::metadata(&original).expect("original metadata").len(),
+            fs::metadata(&backup).expect("backup metadata").len()
+        );
+        assert!(!super::files_are_identical(&original, &backup).expect("compare files"));
+
+        fs::write(&backup, b"same-size-original").expect("restore matching backup");
+        assert!(super::files_are_identical(&original, &backup).expect("compare matching files"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn parent_directory_can_be_synchronized() {
+        let root = test_directory("directory-sync");
+        super::sync_directory(&root).expect("synchronize test directory");
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
