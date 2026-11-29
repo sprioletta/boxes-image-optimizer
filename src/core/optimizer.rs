@@ -16,6 +16,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -27,6 +28,7 @@ pub struct CompressionRunResult {
     pub estimated_deflate_savings_percent: Option<f64>,
     pub backup_path: Option<PathBuf>,
     pub algorithm: &'static str,
+    pub stage_timings: Vec<String>,
 }
 
 impl CompressionRunResult {
@@ -83,6 +85,8 @@ fn compress_image_in_place_with_operations(
     create_backup: &BackupCreator,
     rename_file: &FileRenamer,
 ) -> Result<CompressionRunResult, String> {
+    let diagnostic_started = Instant::now();
+    let mut stage_timings = Vec::new();
     let methods = current_format_compression(format, details);
     if !methods
         .iter()
@@ -105,6 +109,7 @@ fn compress_image_in_place_with_operations(
     ensure_image_not_in_use(path, None)?;
 
     let info = read_image_info(path, execute)?;
+    stage_timings.push(format!("Initial inspection: {:.2} s", diagnostic_started.elapsed().as_secs_f64()));
     let info_format = info
         .get("format")
         .and_then(serde_json::Value::as_str)
@@ -144,10 +149,12 @@ fn compress_image_in_place_with_operations(
         }
     }
 
+    let estimate_started = Instant::now();
     let estimated_deflate_savings_percent =
         estimate_current_format_compression(path, format, details)
             .ok()
             .map(|estimate| estimate.deflate.estimated_savings_percent);
+    stage_timings.push(format!("Compression estimate: {:.2} s", estimate_started.elapsed().as_secs_f64()));
 
     let parent = path
         .parent()
@@ -157,10 +164,13 @@ fn compress_image_in_place_with_operations(
     let temp_output = temp_dir.join("compressed-image");
     let rollback_path = temp_dir.join("original-image");
 
+    let conversion_started = Instant::now();
     if let Err(error) = run_conversion(path, &temp_output, format, details, execute) {
         let _ = fs::remove_dir_all(&temp_dir);
         return Err(error);
     }
+    stage_timings.push(format!("Conversion: {:.2} s", conversion_started.elapsed().as_secs_f64()));
+    let verification_started = Instant::now();
 
     let output_info = match read_image_info(&temp_output, execute) {
         Ok(info) => info,
@@ -252,6 +262,8 @@ fn compress_image_in_place_with_operations(
         }
     }
 
+    stage_timings.push(format!("Output validation and comparison: {:.2} s", verification_started.elapsed().as_secs_f64()));
+    let replacement_started = Instant::now();
     let current_metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -316,6 +328,7 @@ fn compress_image_in_place_with_operations(
         return Err(error);
     }
 
+    let backup_started = Instant::now();
     let backup_path = if keep_backup {
         match create_backup(path, original_bytes, source_metadata.permissions()) {
             Ok(path) => Some(path),
@@ -328,6 +341,7 @@ fn compress_image_in_place_with_operations(
         None
     };
 
+    stage_timings.push(format!("Backup creation and verification: {:.2} s", backup_started.elapsed().as_secs_f64()));
     let source_after_backup = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -462,6 +476,7 @@ fn compress_image_in_place_with_operations(
 
     let _ = fs::remove_dir_all(&temp_dir);
     let _ = sync_directory(parent);
+    stage_timings.push(format!("Installation and synchronization: {:.2} s", replacement_started.elapsed().as_secs_f64()));
     let actual_savings_percent = if original_bytes == 0 {
         0.0
     } else {
@@ -474,6 +489,7 @@ fn compress_image_in_place_with_operations(
         actual_savings_percent,
         estimated_deflate_savings_percent,
         backup_path,
+        stage_timings,
         algorithm: if format == ImageFormat::Qcow2 {
             "DEFLATE / zlib"
         } else {
