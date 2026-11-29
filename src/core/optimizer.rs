@@ -129,6 +129,10 @@ pub fn compress_image_in_place(
     let output_format = output_info
         .get("format")
         .and_then(serde_json::Value::as_str);
+    if format == ImageFormat::Qcow2 && info.get("bitmaps") != output_info.get("bitmaps") {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err("Persistent QCOW2 bitmap metadata was not preserved by conversion. The original was not changed.".to_owned());
+    }
     let source_virtual_size = info.get("virtual-size").and_then(serde_json::Value::as_u64);
     let output_virtual_size = output_info
         .get("virtual-size")
@@ -318,7 +322,11 @@ fn run_conversion(
 ) -> Result<(), String> {
     let mut command = Command::new("qemu-img");
     command
-        .arg("convert")
+        .arg("convert");
+    if format == ImageFormat::Qcow2 {
+        command.arg("--bitmaps");
+    }
+    command
         .arg("-p")
         .arg("-c")
         .arg("-f")
