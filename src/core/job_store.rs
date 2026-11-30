@@ -377,23 +377,26 @@ impl JobStore {
         let mut statement = connection.prepare(
             "SELECT id,job_id,inspected_at_ms,report_json FROM artifact_inspection_reports WHERE job_id=?1 ORDER BY inspected_at_ms DESC,id DESC LIMIT ?2"
         ).map_err(|error| error.to_string())?;
-        let rows = statement.query_map(params![job_id, limit.clamp(1, 100) as i64], |row| {
-            let report_json: String = row.get(3)?;
-            let report = serde_json::from_str(&report_json).map_err(|error| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    3,
-                    rusqlite::types::Type::Text,
-                    Box::new(error),
-                )
-            })?;
-            Ok(ArtifactInspectionReportRecord {
-                id: row.get(0)?,
-                job_id: row.get(1)?,
-                inspected_at_ms: row.get(2)?,
-                report,
+        let rows = statement
+            .query_map(params![job_id, limit.clamp(1, 100) as i64], |row| {
+                let report_json: String = row.get(3)?;
+                let report = serde_json::from_str(&report_json).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        3,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?;
+                Ok(ArtifactInspectionReportRecord {
+                    id: row.get(0)?,
+                    job_id: row.get(1)?,
+                    inspected_at_ms: row.get(2)?,
+                    report,
+                })
             })
-        }).map_err(|error| error.to_string())?;
-        rows.map(|row| row.map_err(|error| error.to_string())).collect()
+            .map_err(|error| error.to_string())?;
+        rows.map(|row| row.map_err(|error| error.to_string()))
+            .collect()
     }
 
     pub fn get(&self, id: &str) -> Result<JobRecord, String> {
@@ -574,7 +577,6 @@ mod tests {
         let _ = std::fs::remove_file(p.with_extension("db-shm"));
     }
 
-
     #[test]
     fn artifact_inspection_reports_are_durable_versioned_and_job_scoped() {
         let path = p();
@@ -585,16 +587,35 @@ mod tests {
         };
         {
             let store = JobStore::open(&path).unwrap();
-            store.create_queued("job-report", "m", "d", "/disk", "fp").unwrap();
-            store.create_queued("other-job", "m", "d", "/other", "fp").unwrap();
-            let saved = store.append_artifact_inspection_report("report-1", "job-report", &report).unwrap();
+            store
+                .create_queued("job-report", "m", "d", "/disk", "fp")
+                .unwrap();
+            store
+                .create_queued("other-job", "m", "d", "/other", "fp")
+                .unwrap();
+            let saved = store
+                .append_artifact_inspection_report("report-1", "job-report", &report)
+                .unwrap();
             assert_eq!(saved.report["api_version"], 1);
-            assert_eq!(store.list_artifact_inspection_reports("job-report", 10).unwrap().len(), 1);
-            assert!(store.list_artifact_inspection_reports("other-job", 10).unwrap().is_empty());
+            assert_eq!(
+                store
+                    .list_artifact_inspection_reports("job-report", 10)
+                    .unwrap()
+                    .len(),
+                1
+            );
+            assert!(
+                store
+                    .list_artifact_inspection_reports("other-job", 10)
+                    .unwrap()
+                    .is_empty()
+            );
         }
         {
             let store = JobStore::open(&path).unwrap();
-            let reports = store.list_artifact_inspection_reports("job-report", 10).unwrap();
+            let reports = store
+                .list_artifact_inspection_reports("job-report", 10)
+                .unwrap();
             assert_eq!(reports.len(), 1);
             assert_eq!(reports[0].id, "report-1");
             assert_eq!(reports[0].report["job_id"], "job-report");
@@ -606,22 +627,37 @@ mod tests {
     fn artifact_inspection_report_history_rejects_update_and_delete() {
         let path = p();
         let store = JobStore::open(&path).unwrap();
-        store.create_queued("job-immutable", "m", "d", "/disk", "fp").unwrap();
+        store
+            .create_queued("job-immutable", "m", "d", "/disk", "fp")
+            .unwrap();
         let report = ArtifactInspectionReport {
             api_version: 1,
             job_id: "job-immutable".to_owned(),
             entries: Vec::new(),
         };
-        store.append_artifact_inspection_report("immutable-report", "job-immutable", &report).unwrap();
+        store
+            .append_artifact_inspection_report("immutable-report", "job-immutable", &report)
+            .unwrap();
         let connection = store.connection.lock().unwrap();
         assert!(connection.execute(
             "UPDATE artifact_inspection_reports SET report_json='{}' WHERE id='immutable-report'", []
         ).is_err());
-        assert!(connection.execute(
-            "DELETE FROM artifact_inspection_reports WHERE id='immutable-report'", []
-        ).is_err());
+        assert!(
+            connection
+                .execute(
+                    "DELETE FROM artifact_inspection_reports WHERE id='immutable-report'",
+                    []
+                )
+                .is_err()
+        );
         drop(connection);
-        assert_eq!(store.list_artifact_inspection_reports("job-immutable", 10).unwrap().len(), 1);
+        assert_eq!(
+            store
+                .list_artifact_inspection_reports("job-immutable", 10)
+                .unwrap()
+                .len(),
+            1
+        );
         drop(store);
         cleanup(&path);
     }
@@ -630,19 +666,29 @@ mod tests {
     fn artifact_inspection_report_rejects_mismatched_job_and_unknown_job() {
         let path = p();
         let store = JobStore::open(&path).unwrap();
-        store.create_queued("job-real", "m", "d", "/disk", "fp").unwrap();
+        store
+            .create_queued("job-real", "m", "d", "/disk", "fp")
+            .unwrap();
         let report = ArtifactInspectionReport {
             api_version: 1,
             job_id: "job-other".to_owned(),
             entries: Vec::new(),
         };
-        assert!(store.append_artifact_inspection_report("mismatch", "job-real", &report).is_err());
+        assert!(
+            store
+                .append_artifact_inspection_report("mismatch", "job-real", &report)
+                .is_err()
+        );
         let matching = ArtifactInspectionReport {
             api_version: 1,
             job_id: "missing-job".to_owned(),
             entries: Vec::new(),
         };
-        assert!(store.append_artifact_inspection_report("missing", "missing-job", &matching).is_err());
+        assert!(
+            store
+                .append_artifact_inspection_report("missing", "missing-job", &matching)
+                .is_err()
+        );
         drop(store);
         cleanup(&path);
     }

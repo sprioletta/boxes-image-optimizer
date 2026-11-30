@@ -229,11 +229,9 @@ impl WorkerRuntime {
             std::process::id(),
             INSPECTION_REPORT_SEQUENCE.fetch_add(1, Ordering::Relaxed)
         );
-        let stored = self.job_store.append_artifact_inspection_report(
-            &report_id,
-            job_id,
-            &report,
-        )?;
+        let stored = self
+            .job_store
+            .append_artifact_inspection_report(&report_id, job_id, &report)?;
 
         let mut event = NewAuditEvent::new(
             "INFO",
@@ -260,7 +258,9 @@ impl WorkerRuntime {
         limit: usize,
     ) -> Result<String, String> {
         self.job_store.get(job_id)?;
-        let reports = self.job_store.list_artifact_inspection_reports(job_id, limit)?;
+        let reports = self
+            .job_store
+            .list_artifact_inspection_reports(job_id, limit)?;
         serde_json::to_string(&reports)
             .map_err(|error| format!("cannot serialize artifact inspection history: {error}"))
     }

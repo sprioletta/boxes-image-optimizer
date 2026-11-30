@@ -86,11 +86,7 @@ impl WorkerApi {
     }
 
     /// Return immutable artifact inspection report history for one job.
-    fn list_artifact_inspection_reports(
-        &self,
-        id: &str,
-        limit: u16,
-    ) -> zbus::fdo::Result<String> {
+    fn list_artifact_inspection_reports(&self, id: &str, limit: u16) -> zbus::fdo::Result<String> {
         self.runtime
             .artifact_inspection_reports_json(id, usize::from(limit))
             .map_err(zbus::fdo::Error::Failed)
