@@ -15,7 +15,7 @@ pub struct OverviewMetrics {
 }
 
 pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
-    let page = gtk::Box::new(gtk::Orientation::Vertical, 18);
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 14);
     page.set_margin_top(24);
     page.set_margin_bottom(24);
     page.set_margin_start(24);
@@ -23,59 +23,73 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
 
     let heading = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let title = gtk::Label::builder()
-        .label("System overview")
+        .label("Overview")
         .xalign(0.0)
         .build();
     title.add_css_class("title-1");
-    let description =
-        body_label("A live view of the worker, GNOME Boxes inventory, and background activity.");
+    let description = body_label("Essential system status at a glance.");
     description.add_css_class("dim-label");
     heading.append(&title);
     heading.append(&description);
     page.append(&heading);
 
-    let (worker_card, worker_status) = metric_card("Worker", "Connecting…");
-    let (machines_card, machines) = metric_card("Machines discovered", "—");
+    // Keep the first view focused on the three questions users need answered:
+    // is the worker ready, how many machines are available, and is attention needed?
+    let (worker_card, worker_status) = metric_card("Worker status", "Connecting…");
+    let (machines_card, machines) = metric_card("Machines", "—");
+    let (attention_jobs_card, attention_jobs) = metric_card("Needs attention", "—");
+
+    let primary_grid = gtk::Grid::builder()
+        .column_spacing(12)
+        .row_spacing(12)
+        .column_homogeneous(true)
+        .hexpand(true)
+        .build();
+    for (column, card) in [worker_card, machines_card, attention_jobs_card]
+        .into_iter()
+        .enumerate()
+    {
+        primary_grid.attach(&card, column as i32, 0, 1, 1);
+    }
+    page.append(&primary_grid);
+
     let (running_card, running) = metric_card("Running", "—");
     let (verified_card, verified) = metric_card("Verified GNOME Boxes", "—");
     let (candidates_card, candidates) = metric_card("QCOW2 candidates", "—");
     let (issues_card, discovery_issues) = metric_card("Discovery issues", "—");
     let (active_jobs_card, active_jobs) = metric_card("Active jobs", "—");
-    let (attention_jobs_card, attention_jobs) = metric_card("Jobs needing attention", "—");
-
-    let grid = gtk::Grid::builder()
+    let secondary_grid = gtk::Grid::builder()
         .column_spacing(12)
         .row_spacing(12)
         .column_homogeneous(true)
         .hexpand(true)
         .build();
     for (column, card) in [
-        worker_card,
-        machines_card,
         running_card,
         verified_card,
         candidates_card,
         issues_card,
         active_jobs_card,
-        attention_jobs_card,
     ]
     .into_iter()
     .enumerate()
     {
-        grid.attach(&card, (column % 3) as i32, (column / 3) as i32, 1, 1);
+        secondary_grid.attach(&card, (column % 2) as i32, (column / 2) as i32, 1, 1);
     }
-    page.append(&grid);
 
     let details = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    let details_expander = gtk::Expander::new(Some("Worker diagnostics"));
-    details_expander.set_expanded(false);
-    details_expander.set_child(Some(&details));
-    details_expander.add_css_class("card");
-    details_expander.set_margin_top(4);
-    details_expander.set_margin_bottom(4);
-    details_expander.set_margin_start(4);
-    details_expander.set_margin_end(4);
-    page.append(&details_expander);
+    let diagnostics_expander = gtk::Expander::new(Some("Technical worker details"));
+    diagnostics_expander.set_expanded(false);
+    diagnostics_expander.set_child(Some(&details));
+
+    let secondary_content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    secondary_content.append(&secondary_grid);
+    secondary_content.append(&diagnostics_expander);
+    let secondary_expander = gtk::Expander::new(Some("More details"));
+    secondary_expander.set_expanded(false);
+    secondary_expander.set_child(Some(&secondary_content));
+    secondary_expander.set_margin_top(4);
+    page.append(&secondary_expander);
 
     let metrics = OverviewMetrics {
         machines,
