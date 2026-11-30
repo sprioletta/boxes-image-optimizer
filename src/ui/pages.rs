@@ -74,13 +74,19 @@ pub fn jobs() -> (
         .child(&list)
         .build();
 
-    let detail_heading = gtk::Label::builder()
+    let detail_heading = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let detail_title = gtk::Label::builder()
         .label("Job details")
         .xalign(0.0)
+        .hexpand(true)
         .build();
-    detail_heading.add_css_class("title-3");
+    detail_title.add_css_class("title-3");
+    let copy_job_button = gtk::Button::with_label("Copy job report");
+    copy_job_button.set_sensitive(false);
+    detail_heading.append(&detail_title);
+    detail_heading.append(&copy_job_button);
     let detail =
-        body_label("The selected job's authoritative state and metadata will appear here.");
+        body_label("Select a job to view its authoritative state and metadata.");
     let history_heading = gtk::Label::builder()
         .label("Transition history")
         .xalign(0.0)
@@ -135,6 +141,7 @@ pub fn jobs() -> (
         history,
         recovery_status,
         recovery_list,
+        copy_job_button,
     )
 }
 
@@ -264,6 +271,53 @@ pub fn render_job_detail(
             ),
         ));
     }
+}
+
+pub fn job_as_text(job: &JobRecord, transitions: &[JobTransition]) -> String {
+    let mut output = format!(
+        "Job report\\n\\
+         ID: {}\\n\\
+         State: {}\\n\\
+         Machine: {}\\n\\
+         Disk: {}\\n\\
+         Source path: {}\\n\\
+         Fingerprint: {}\\n\\
+         Created: {}\\n\\
+         Last updated: {}\\n",
+        job.id,
+        format_job_state(&job.state),
+        job.machine_id,
+        job.disk_id,
+        job.source_path,
+        job.fingerprint,
+        format_unix_millis(job.created_at_ms),
+        format_unix_millis(job.updated_at_ms)
+    );
+    if let Some(error) = job.error.as_deref() {
+        output.push_str(&format!("\\nReported error: {error}\\n"));
+    }
+    output.push_str("\\nTransition history\\n");
+    if transitions.is_empty() {
+        output.push_str("No transitions recorded.\\n");
+    } else {
+        for transition in transitions {
+            let from = transition
+                .from_state
+                .as_deref()
+                .map(format_job_state)
+                .unwrap_or_else(|| "Initial state".to_owned());
+            let detail = transition.detail.as_deref().unwrap_or("No additional details");
+            output.push_str(&format!(
+                "#{} · {} → {} · {} · {}\\n",
+                transition.sequence,
+                from,
+                format_job_state(&transition.to_state),
+                format_unix_millis(transition.timestamp_ms),
+                detail
+            ));
+        }
+    }
+    output
 }
 
 pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &RecoveryPlan) {
