@@ -1,6 +1,30 @@
 //! D-Bus entry point for the independent per-user worker process.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn request_shutdown(_: libc::c_int) {
+    SHUTDOWN_REQUESTED.store(true, Ordering::Relaxed);
+}
+
+fn install_signal_handlers() -> std::io::Result<()> {
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    action.sa_sigaction = request_shutdown as libc::sighandler_t;
+    action.sa_flags = 0;
+    unsafe {
+        libc::sigemptyset(&mut action.sa_mask);
+        if libc::sigaction(libc::SIGINT, &action, std::ptr::null_mut()) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut()) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
 
 use boxes_image_optimizer::core::worker_runtime::WorkerRuntime;
 
@@ -78,8 +102,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .serve_at(OBJECT_PATH, api)?
         .build()?;
 
+    install_signal_handlers()?;
     eprintln!("Boxes Image Optimizer worker is available on the session D-Bus ({INTERFACE_NAME}).");
-    loop {
-        std::thread::park();
+    while !SHUTDOWN_REQUESTED.load(Ordering::Relaxed) {
+        std::thread::park_timeout(Duration::from_millis(250));
     }
+
+    eprintln!("Boxes Image Optimizer worker is shutting down cleanly.");
+    drop(_connection);
+    drop(api);
+    Ok(())
 }
