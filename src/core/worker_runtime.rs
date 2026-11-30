@@ -788,7 +788,10 @@ mod tests {
         {
             let jobs = JobStore::open(&jobs_path).unwrap();
             let events = EventStore::open(&events_path).unwrap();
-            assert_eq!(jobs.get("restart-audit-job").unwrap().state, JobState::Interrupted);
+            assert_eq!(
+                jobs.get("restart-audit-job").unwrap().state,
+                JobState::Interrupted
+            );
             assert!(events.list_recent(10).unwrap().is_empty());
 
             assert_eq!(persist_restart_interruption_events(&jobs, &events).unwrap(), 1);
