@@ -154,7 +154,7 @@ mod tests {
         let report = inspect_artifact(&path, ArtifactKind::Backup);
 
         assert_eq!(report.status, ArtifactStatus::VerifiedRegularFileMetadata);
-        assert_eq!(report.size_bytes, Some(15));
+        assert_eq!(report.size_bytes, Some(16));
         assert_eq!(report.link_count, Some(1));
         assert!(report.inode.is_some());
         std::fs::remove_file(path).unwrap();
