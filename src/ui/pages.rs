@@ -232,15 +232,21 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
             )
         })
         .count();
-    let needs_attention = jobs
+    let failed = jobs.iter().filter(|job| job.state == "failed").count();
+    let interrupted = jobs
+        .iter()
+        .filter(|job| job.state == "interrupted")
+        .count();
+    let recovery_required = jobs
         .iter()
         .filter(|job| {
             matches!(
                 job.state.as_str(),
-                "failed" | "interrupted" | "recovery_required" | "manual_intervention_required"
+                "recovery_required" | "manual_intervention_required"
             )
         })
         .count();
+    let needs_attention = failed + interrupted + recovery_required;
     let completed = jobs
         .iter()
         .filter(|job| {
@@ -253,13 +259,16 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
     let cancelled = jobs.iter().filter(|job| job.state == "cancelled").count();
 
     status.set_text(&format!(
-        "{} job(s) · {} queued · {} active · {} completed · {} cancelled · {} require attention",
+        "{} job(s) · {} queued · {} active · {} completed · {} cancelled · {} require attention ({} failed · {} interrupted · {} recovery)",
         jobs.len(),
         queued,
         active,
         completed,
         cancelled,
-        needs_attention
+        needs_attention,
+        failed,
+        interrupted,
+        recovery_required
     ));
     if jobs.is_empty() {
         list.append(&list_row(
@@ -564,6 +573,11 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             .build();
         name.add_css_class("title-4");
         let state_label = metadata_label(state);
+        if machine.active {
+            state_label.add_css_class("success");
+        } else {
+            state_label.add_css_class("dim-label");
+        }
         heading.append(&name);
         heading.append(&state_label);
         card.append(&heading);
@@ -576,7 +590,13 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             .iter()
             .filter(|disk| disk.declared_candidate)
             .count();
-        metadata.append(&metadata_label(provenance));
+        let provenance_label = metadata_label(provenance);
+        if machine.trust == "BoxesCreated" {
+            provenance_label.add_css_class("success");
+        } else {
+            provenance_label.add_css_class("warning");
+        }
+        metadata.append(&provenance_label);
         metadata.append(&metadata_label("·"));
         metadata.append(&metadata_label(persistence));
         metadata.append(&metadata_label("·"));
@@ -799,11 +819,18 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
         .iter()
         .filter(|event| event.severity == "WARN")
         .count();
+    let informational = events
+        .iter()
+        .filter(|event| matches!(event.severity.as_str(), "INFO" | "DEBUG"))
+        .count();
+    let other = events.len().saturating_sub(errors + warnings + informational);
     let status_detail = format!(
-        "Showing latest {} event(s) · {} error(s) · {} warning(s) · newest first · full history retained by the worker",
+        "Showing latest {} event(s) · {} error(s) · {} warning(s) · {} informational/debug · {} other · newest first · full history retained by the worker",
         events.len(),
         errors,
-        warnings
+        warnings,
+        informational,
+        other
     );
     status.set_text(&status_detail);
 
@@ -971,10 +998,14 @@ pub fn update_inventory_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         .flat_map(|machine| machine.disks.iter())
         .filter(|disk| disk.declared_candidate)
         .count();
+    let running = inventory.machines.iter().filter(|machine| machine.active).count();
+    let shut_down = discovered.saturating_sub(running);
 
     label.set_text(&format!(
-        "{} machine(s) discovered · {} verified GNOME Boxes machine(s) · {} declared QCOW2 candidate(s) · {} discovery issue(s) · {}",
+        "{} machine(s) discovered · {} running · {} shut down · {} verified GNOME Boxes machine(s) · {} declared QCOW2 candidate(s) · {} discovery issue(s) · {}",
         discovered,
+        running,
+        shut_down,
         verified,
         candidates,
         inventory.issues.len(),
