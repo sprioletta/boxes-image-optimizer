@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
@@ -15,11 +17,12 @@ pub fn present(application: &adw::Application) {
 
     let (overview_page, overview_status) = pages::overview();
     let (machines_page, machines_status, machines_list) = pages::machines();
+    let (jobs_page, jobs_status, jobs_list, job_detail, job_history) = pages::jobs();
     let (logs_page, logs_status, logs_list) = pages::logs();
 
     stack.add_titled(&overview_page, Some("overview"), "Overview");
     stack.add_titled(&machines_page, Some("machines"), "Machines");
-    stack.add_titled(&pages::jobs(), Some("jobs"), "Jobs");
+    stack.add_titled(&jobs_page, Some("jobs"), "Jobs");
     stack.add_titled(&logs_page, Some("logs"), "Logs");
     stack.add_titled(&pages::preferences(), Some("preferences"), "Preferences");
 
@@ -96,7 +99,19 @@ pub fn present(application: &adw::Application) {
         .build();
 
     let (events, commands) = worker_client::spawn_client();
+    let jobs_state = Rc::new(RefCell::new(Vec::new()));
     let _ = commands.send(ClientCommand::LoadEvents);
+    let _ = commands.send(ClientCommand::LoadJobs);
+
+    let jobs_state_for_selection = Rc::clone(&jobs_state);
+    let commands_for_selection = commands.clone();
+    jobs_list.connect_row_selected(move |_, row| {
+        let Some(row) = row else { return; };
+        let index = row.index() as usize;
+        if let Some(job) = jobs_state_for_selection.borrow().get(index) {
+            let _ = commands_for_selection.send(ClientCommand::LoadJob(job.id.clone()));
+        }
+    });
 
     let stack_for_navigation = stack.clone();
     let content_page_for_navigation = content_page.clone();
@@ -122,6 +137,8 @@ pub fn present(application: &adw::Application) {
         split_view_for_navigation.set_show_content(true);
         if page_id == "logs" {
             let _ = commands_for_navigation.send(ClientCommand::LoadEvents);
+        } else if page_id == "jobs" {
+            let _ = commands_for_navigation.send(ClientCommand::LoadJobs);
         }
     });
 
@@ -150,6 +167,11 @@ pub fn present(application: &adw::Application) {
         machines_list,
         logs_status,
         logs_list,
+        jobs_status,
+        jobs_list,
+        job_detail,
+        job_history,
+        jobs_state,
     );
     connect_refresh_button(&refresh_button, commands);
 
@@ -169,6 +191,11 @@ fn connect_worker_updates(
     machines_list: gtk::ListBox,
     logs_status: gtk::Label,
     logs_list: gtk::ListBox,
+    jobs_status: gtk::Label,
+    jobs_list: gtk::ListBox,
+    job_detail: gtk::Label,
+    job_history: gtk::ListBox,
+    jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>>,
 ) {
     gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
         loop {
@@ -192,6 +219,20 @@ fn connect_worker_updates(
                 }
                 Ok(ClientEvent::EventsUnavailable(message)) => {
                     pages::show_events_unavailable(&logs_status, &logs_list, &message);
+                }
+                Ok(ClientEvent::Jobs(jobs)) => {
+                    *jobs_state.borrow_mut() = jobs.clone();
+                    pages::render_jobs(&jobs_status, &jobs_list, &jobs);
+                }
+                Ok(ClientEvent::JobsUnavailable(message)) => {
+                    pages::show_jobs_unavailable(&jobs_status, &jobs_list, &message);
+                }
+                Ok(ClientEvent::JobDetail(job, transitions)) => {
+                    pages::render_job_detail(&job_detail, &job_history, &job, &transitions);
+                }
+                Ok(ClientEvent::JobDetailUnavailable(message)) => {
+                    job_detail.set_text(&message);
+                    while let Some(child) = job_history.first_child() { job_history.remove(&child); }
                 }
                 Ok(ClientEvent::Unavailable(message)) => {
                     pages::show_unavailable(
