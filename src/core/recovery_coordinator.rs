@@ -158,13 +158,24 @@ fn apply_artifact_inspection_gate(
     assessment: RecoveryAssessment,
     artifact_inspection: &ArtifactInspectionSummary,
 ) -> (RecoveryDisposition, Vec<String>) {
-    let mut assessment_reasons = match assessment {
+    let mut assessment_reasons = match &assessment {
         RecoveryAssessment::ManualInterventionRequired { reasons }
         | RecoveryAssessment::ArtifactInspectionRequired { reasons } => {
-            reasons.into_iter().map(str::to_owned).collect()
+            reasons.iter().map(|reason| (*reason).to_owned()).collect()
         }
         RecoveryAssessment::EvidenceConsistentAwaitingCoordinator => Vec::new(),
     };
+
+    // Identity failures always retain the strongest blocking disposition.
+    if matches!(assessment, RecoveryAssessment::ManualInterventionRequired { .. }) {
+        if artifact_inspection.state != ArtifactInspectionState::MetadataOnly {
+            assessment_reasons.extend(artifact_inspection.reasons.iter().cloned());
+        }
+        return (
+            RecoveryDisposition::ManualInterventionRequired,
+            assessment_reasons,
+        );
+    }
 
     if artifact_inspection.state == ArtifactInspectionState::ContainsUnsafeArtifacts {
         assessment_reasons.extend(artifact_inspection.reasons.iter().cloned());
@@ -183,10 +194,7 @@ fn apply_artifact_inspection_gate(
     }
 
     match assessment {
-        RecoveryAssessment::ManualInterventionRequired { .. } => (
-            RecoveryDisposition::ManualInterventionRequired,
-            assessment_reasons,
-        ),
+        RecoveryAssessment::ManualInterventionRequired { .. } => unreachable!(),
         RecoveryAssessment::ArtifactInspectionRequired { .. } => {
             assessment_reasons.extend(artifact_inspection.reasons.iter().cloned());
             (
