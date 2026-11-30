@@ -23,8 +23,11 @@ pub fn present(application: &adw::Application) {
         jobs_list,
         job_detail,
         job_history,
+        jobs_copy_button,
+        jobs_copy_text,
         recovery_status,
         recovery_list,
+        jobs_copy_button,
     ) = pages::jobs();
     let (logs_page, logs_status, logs_list, logs_copy_button) = pages::logs();
 
@@ -109,6 +112,7 @@ pub fn present(application: &adw::Application) {
     let (events, commands) = worker_client::spawn_client();
     let jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let logs_copy_text = Rc::new(RefCell::new(String::new()));
+    let jobs_copy_text = Rc::new(RefCell::new(String::new()));
     let _ = commands.send(ClientCommand::LoadEvents);
     let _ = commands.send(ClientCommand::LoadJobs);
     let _ = commands.send(ClientCommand::LoadRecoveryPlan);
@@ -187,6 +191,8 @@ pub fn present(application: &adw::Application) {
             jobs_list,
             job_detail,
             job_history,
+            jobs_copy_button: jobs_copy_button.clone(),
+            jobs_copy_text: Rc::clone(&jobs_copy_text),
             recovery_status,
             recovery_list,
             jobs_state,
@@ -194,6 +200,7 @@ pub fn present(application: &adw::Application) {
     );
     connect_refresh_button(&refresh_button, commands);
     connect_copy_logs(&logs_copy_button, logs_copy_text);
+    connect_copy_job(&jobs_copy_button, jobs_copy_text);
 
     window.present();
 }
@@ -205,6 +212,14 @@ fn connect_refresh_button(button: &gtk::Button, commands: Sender<ClientCommand>)
 }
 
 fn connect_copy_logs(button: &gtk::Button, text: Rc<RefCell<String>>) {
+    button.connect_clicked(move |_| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.clipboard().set_text(&text.borrow());
+        }
+    });
+}
+
+fn connect_copy_job(button: &gtk::Button, text: Rc<RefCell<String>>) {
     button.connect_clicked(move |_| {
         if let Some(display) = gtk::gdk::Display::default() {
             display.clipboard().set_text(&text.borrow());
@@ -224,6 +239,8 @@ struct WorkerUpdateTargets {
     jobs_list: gtk::ListBox,
     job_detail: gtk::Label,
     job_history: gtk::ListBox,
+    jobs_copy_button: gtk::Button,
+    jobs_copy_text: Rc<RefCell<String>>,
     recovery_status: gtk::Label,
     recovery_list: gtk::ListBox,
     jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>>,
@@ -295,6 +312,8 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                             job_detail.set_text(
                                 "The selected job is no longer in the worker's current job list.",
                             );
+                            jobs_copy_text.borrow_mut().clear();
+                            jobs_copy_button.set_sensitive(false);
                             while let Some(child) = job_history.first_child() {
                                 job_history.remove(&child);
                             }
@@ -315,10 +334,14 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     );
                 }
                 Ok(ClientEvent::JobDetail(job, transitions)) => {
+                    *jobs_copy_text.borrow_mut() = pages::job_as_text(&job, &transitions);
+                    jobs_copy_button.set_sensitive(true);
                     pages::render_job_detail(&job_detail, &job_history, &job, &transitions);
                 }
                 Ok(ClientEvent::JobDetailUnavailable(message)) => {
                     job_detail.set_text(&message);
+                    jobs_copy_text.borrow_mut().clear();
+                    jobs_copy_button.set_sensitive(false);
                     while let Some(child) = job_history.first_child() {
                         job_history.remove(&child);
                     }
