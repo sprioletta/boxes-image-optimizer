@@ -72,12 +72,9 @@ impl LibvirtDomainProvider for ReadOnlyLibvirtProvider {
         let connection = Connect::open_read_only(Some(&self.uri))
             .map_err(|error| format!("cannot open read-only libvirt connection: {error}"))?;
 
-        let connection_uri = connection
-            .uri()
-            .unwrap_or_else(|_| self.uri.clone());
+        let connection_uri = connection.uri().unwrap_or_else(|_| self.uri.clone());
 
-        let flags = sys::VIR_CONNECT_LIST_DOMAINS_ACTIVE
-            | sys::VIR_CONNECT_LIST_DOMAINS_INACTIVE;
+        let flags = sys::VIR_CONNECT_LIST_DOMAINS_ACTIVE | sys::VIR_CONNECT_LIST_DOMAINS_INACTIVE;
         let domains = connection
             .list_all_domains(flags)
             .map_err(|error| format!("cannot enumerate libvirt domains: {error}"))?;
