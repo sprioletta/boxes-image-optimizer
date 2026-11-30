@@ -7,7 +7,7 @@
 use serde::Serialize;
 
 use super::boxes_discovery::{BoxesProvenance, DiskAttachment, DiskSupport};
-use super::libvirt_provider::{LibvirtDomainProvider, LibvirtDiscoverySnapshot};
+use super::libvirt_provider::{LibvirtDiscoverySnapshot, LibvirtDomainProvider};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum MachineTrust {
@@ -115,9 +115,7 @@ mod tests {
     use crate::core::boxes_discovery::{
         BoxesDomainRecord, BoxesProvenance, DiskDeviceType, DiskSourceType,
     };
-    use crate::core::libvirt_provider::{
-        DomainDiscoveryIssue, LibvirtDomainSnapshot,
-    };
+    use crate::core::libvirt_provider::{DomainDiscoveryIssue, LibvirtDomainSnapshot};
 
     struct FakeProvider(Result<LibvirtDiscoverySnapshot, String>);
 
@@ -136,17 +134,17 @@ mod tests {
                     uuid: "c9069cf9-16ac-4319-8c57-6b9f78d97a17".to_owned(),
                     is_active: active,
                     provenance,
-                    disks: vec![
-                        DiskAttachment {
-                            source_type: DiskSourceType::File,
-                            source: Some("/home/test/.local/share/gnome-boxes/images/alpinelinux3".to_owned()),
-                            device_type: DiskDeviceType::Disk,
-                            target_device: Some("vda".to_owned()),
-                            target_bus: Some("virtio".to_owned()),
-                            driver_format: Some("qcow2".to_owned()),
-                            read_only: false,
-                        },
-                    ],
+                    disks: vec![DiskAttachment {
+                        source_type: DiskSourceType::File,
+                        source: Some(
+                            "/home/test/.local/share/gnome-boxes/images/alpinelinux3".to_owned(),
+                        ),
+                        device_type: DiskDeviceType::Disk,
+                        target_device: Some("vda".to_owned()),
+                        target_bus: Some("virtio".to_owned()),
+                        driver_format: Some("qcow2".to_owned()),
+                        read_only: false,
+                    }],
                 },
                 is_persistent: Some(true),
             }],
@@ -182,9 +180,8 @@ mod tests {
             (BoxesProvenance::Unverified, false),
             (BoxesProvenance::CurrentNamespace, true),
         ] {
-            let service = MachineInventoryService::new(FakeProvider(Ok(sample_snapshot(
-                provenance, active,
-            ))));
+            let service =
+                MachineInventoryService::new(FakeProvider(Ok(sample_snapshot(provenance, active))));
             let inventory = service.refresh().unwrap();
             assert!(!inventory.machines[0].disks[0].declared_candidate);
         }
@@ -192,9 +189,8 @@ mod tests {
 
     #[test]
     fn provider_failure_is_propagated_without_fabricating_inventory() {
-        let service = MachineInventoryService::new(FakeProvider(Err(
-            "libvirt unavailable".to_owned(),
-        )));
+        let service =
+            MachineInventoryService::new(FakeProvider(Err("libvirt unavailable".to_owned())));
         assert_eq!(service.refresh().unwrap_err(), "libvirt unavailable");
     }
 }

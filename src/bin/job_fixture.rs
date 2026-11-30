@@ -19,8 +19,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "diagnostic://no-image-access",
                 "diagnostic-only",
             )?;
-            store.transition(&id, JobState::Validating, Some("Diagnostic fixture only; no image access"))?;
-            store.transition(&id, JobState::Preparing, Some("Persistence test checkpoint"))?;
+            store.transition(
+                &id,
+                JobState::Validating,
+                Some("Diagnostic fixture only; no image access"),
+            )?;
+            store.transition(
+                &id,
+                JobState::Preparing,
+                Some("Persistence test checkpoint"),
+            )?;
             println!("{id}");
         }
         Some("cleanup") if args.len() == 3 => {
@@ -28,7 +36,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("Removed diagnostic fixture {}", args[2]);
         }
         _ => {
-            eprintln!("Usage: boxes-image-optimizer-job-fixture create | cleanup <diagnostic-job-id>");
+            eprintln!(
+                "Usage: boxes-image-optimizer-job-fixture create | cleanup <diagnostic-job-id>"
+            );
             std::process::exit(2);
         }
     }

@@ -99,15 +99,16 @@ pub fn present(application: &adw::Application) {
         .build();
 
     let (events, commands) = worker_client::spawn_client();
-    let jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>> =
-        Rc::new(RefCell::new(Vec::new()));
+    let jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let _ = commands.send(ClientCommand::LoadEvents);
     let _ = commands.send(ClientCommand::LoadJobs);
 
     let jobs_state_for_selection = Rc::clone(&jobs_state);
     let commands_for_selection = commands.clone();
     jobs_list.connect_row_selected(move |_, row| {
-        let Some(row) = row else { return; };
+        let Some(row) = row else {
+            return;
+        };
         let index = row.index() as usize;
         if let Some(job) = jobs_state_for_selection.borrow().get(index) {
             let _ = commands_for_selection.send(ClientCommand::LoadJob(job.id.clone()));
@@ -249,7 +250,9 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                 }
                 Ok(ClientEvent::JobDetailUnavailable(message)) => {
                     job_detail.set_text(&message);
-                    while let Some(child) = job_history.first_child() { job_history.remove(&child); }
+                    while let Some(child) = job_history.first_child() {
+                        job_history.remove(&child);
+                    }
                 }
                 Ok(ClientEvent::Unavailable(message)) => {
                     pages::show_unavailable(

@@ -17,7 +17,11 @@ impl WorkerApi {
     /// Return the latest cached worker and machine inventory state as JSON.
     fn get_snapshot(&self) -> String {
         self.runtime.snapshot_json().unwrap_or_else(|error| {
-            format!(r#"{{"status":"error","error":{}}}"#, serde_json::to_string(&error).unwrap_or_else(|_| "\"serialization error\"".to_owned()))
+            format!(
+                r#"{{"status":"error","error":{}}}"#,
+                serde_json::to_string(&error)
+                    .unwrap_or_else(|_| "\"serialization error\"".to_owned())
+            )
         })
     }
 

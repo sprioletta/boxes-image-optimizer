@@ -1,6 +1,8 @@
 use gtk::prelude::*;
 
-use super::worker_client::{AuditEvent, JobRecord, JobTransition, MachineInventory, WorkerSnapshot};
+use super::worker_client::{
+    AuditEvent, JobRecord, JobTransition, MachineInventory, WorkerSnapshot,
+};
 
 pub fn overview() -> (gtk::Box, gtk::Label) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -53,18 +55,39 @@ pub fn jobs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Label, gtk::ListBox) 
     page.set_margin_end(18);
 
     let status = body_label("Connecting to persistent job history…");
-    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::Single)
+        .build();
     list.add_css_class("boxed-list");
-    let list_scroller = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).min_content_height(180).child(&list).build();
+    let list_scroller = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .min_content_height(180)
+        .child(&list)
+        .build();
 
-    let detail_heading = gtk::Label::builder().label("Job details").xalign(0.0).build();
+    let detail_heading = gtk::Label::builder()
+        .label("Job details")
+        .xalign(0.0)
+        .build();
     detail_heading.add_css_class("title-3");
-    let detail = body_label("The selected job's authoritative state and metadata will appear here.");
-    let history_heading = gtk::Label::builder().label("Transition history").xalign(0.0).build();
+    let detail =
+        body_label("The selected job's authoritative state and metadata will appear here.");
+    let history_heading = gtk::Label::builder()
+        .label("Transition history")
+        .xalign(0.0)
+        .build();
     history_heading.add_css_class("heading");
-    let history = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+    let history = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .build();
     history.add_css_class("boxed-list");
-    let history_scroller = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).min_content_height(140).child(&history).build();
+    let history_scroller = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .min_content_height(140)
+        .child(&history)
+        .build();
 
     page.append(&status);
     page.append(&list_scroller);
@@ -77,19 +100,38 @@ pub fn jobs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Label, gtk::ListBox) 
 
 pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord]) {
     clear_list(list);
-    status.set_text(&format!("{} persistent job(s) · refreshed automatically by the worker", jobs.len()));
+    status.set_text(&format!(
+        "{} persistent job(s) · refreshed automatically by the worker",
+        jobs.len()
+    ));
     if jobs.is_empty() {
-        list.append(&list_row("No jobs recorded", "Persistent operations will appear here when queued by the worker."));
+        list.append(&list_row(
+            "No jobs recorded",
+            "Persistent operations will appear here when queued by the worker.",
+        ));
         return;
     }
     for job in jobs {
         let state = job.state.replace('_', " ");
-        let description = format!("{} · {} · Updated {}", job.machine_id, job.disk_id, format_unix_millis(job.updated_at_ms));
-        list.append(&list_row(&format!("{} · {}", state.to_uppercase(), job.id), &description));
+        let description = format!(
+            "{} · {} · Updated {}",
+            job.machine_id,
+            job.disk_id,
+            format_unix_millis(job.updated_at_ms)
+        );
+        list.append(&list_row(
+            &format!("{} · {}", state.to_uppercase(), job.id),
+            &description,
+        ));
     }
 }
 
-pub fn render_job_detail(detail: &gtk::Label, history: &gtk::ListBox, job: &JobRecord, transitions: &[JobTransition]) {
+pub fn render_job_detail(
+    detail: &gtk::Label,
+    history: &gtk::ListBox,
+    job: &JobRecord,
+    transitions: &[JobTransition],
+) {
     detail.set_text(&format!(
         "ID: {}\nState: {}\nMachine: {}\nDisk: {}\nSource: {}\nFingerprint: {}\nCreated: {} · Updated: {}{}",
         job.id, job.state, job.machine_id, job.disk_id, job.source_path, job.fingerprint,
@@ -98,15 +140,28 @@ pub fn render_job_detail(detail: &gtk::Label, history: &gtk::ListBox, job: &JobR
     ));
     clear_list(history);
     if transitions.is_empty() {
-        history.append(&list_row("No transitions", "No state changes have been recorded."));
+        history.append(&list_row(
+            "No transitions",
+            "No state changes have been recorded.",
+        ));
         return;
     }
     for transition in transitions {
         let from = transition.from_state.as_deref().unwrap_or("—");
-        let detail_text = transition.detail.as_deref().unwrap_or("No additional details");
+        let detail_text = transition
+            .detail
+            .as_deref()
+            .unwrap_or("No additional details");
         history.append(&list_row(
-            &format!("#{} · {} → {}", transition.sequence, from, transition.to_state),
-            &format!("{} · {}", format_unix_millis(transition.timestamp_ms), detail_text),
+            &format!(
+                "#{} · {} → {}",
+                transition.sequence, from, transition.to_state
+            ),
+            &format!(
+                "{} · {}",
+                format_unix_millis(transition.timestamp_ms),
+                detail_text
+            ),
         ));
     }
 }
@@ -160,7 +215,11 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
     }
 
     for machine in &inventory.machines {
-        let state = if machine.active { "Running" } else { "Shut down" };
+        let state = if machine.active {
+            "Running"
+        } else {
+            "Shut down"
+        };
         let provenance = if machine.trust == "BoxesCreated" {
             "GNOME Boxes machine"
         } else {
@@ -188,7 +247,10 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
                 .as_deref()
                 .unwrap_or(disk.id.as_str());
             let bus = attachment.target_bus.as_deref().unwrap_or("bus unknown");
-            let format = attachment.driver_format.as_deref().unwrap_or("format unknown");
+            let format = attachment
+                .driver_format
+                .as_deref()
+                .unwrap_or("format unknown");
             let source = attachment.source.as_deref().unwrap_or("source unavailable");
             let eligibility = if disk.declared_candidate {
                 "Declared QCOW2 candidate — safety checks still required"
@@ -219,11 +281,7 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
     }
 }
 
-pub fn render_events(
-    status: &gtk::Label,
-    list: &gtk::ListBox,
-    events: &[AuditEvent],
-) {
+pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEvent]) {
     clear_list(list);
     status.set_text(&format!(
         "{} persisted event(s) · newest first · history retained by the worker",
@@ -270,16 +328,15 @@ pub fn render_events(
                     .unwrap_or_else(|_| "Event context unavailable".to_owned()),
             );
         }
-        details.push(format!("Redaction policy version: {}", event.redaction_version));
+        details.push(format!(
+            "Redaction policy version: {}",
+            event.redaction_version
+        ));
         list.append(&list_row(&title, &details.join("\n")));
     }
 }
 
-pub fn show_events_unavailable(
-    status: &gtk::Label,
-    list: &gtk::ListBox,
-    message: &str,
-) {
+pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message: &str) {
     status.set_text("Persistent event history is temporarily unavailable.");
     clear_list(list);
     list.append(&list_row("Could not load event history", message));
@@ -342,8 +399,11 @@ pub fn show_unavailable(
     list: &gtk::ListBox,
     message: &str,
 ) {
-    overview_status.set_text(&format!("Worker unavailable — retrying automatically.\n{message}"));
-    machines_status.set_text("Inventory unavailable. The application will reconnect automatically.");
+    overview_status.set_text(&format!(
+        "Worker unavailable — retrying automatically.\n{message}"
+    ));
+    machines_status
+        .set_text("Inventory unavailable. The application will reconnect automatically.");
     clear_list(list);
     list.append(&list_row("Worker unavailable", message));
 }

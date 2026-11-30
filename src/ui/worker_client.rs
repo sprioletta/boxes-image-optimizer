@@ -32,7 +32,6 @@ pub(super) enum ClientEvent {
     Unavailable(String),
 }
 
-
 #[derive(Debug, Deserialize)]
 pub(super) struct AuditEvent {
     pub sequence: i64,
@@ -191,36 +190,66 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                     let json: String = match proxy.call("ListJobs", &(100u16,)) {
                         Ok(json) => json,
                         Err(error) => {
-                            let _ = events.send(ClientEvent::JobsUnavailable(format!("Could not load persistent jobs: {error}")));
+                            let _ = events.send(ClientEvent::JobsUnavailable(format!(
+                                "Could not load persistent jobs: {error}"
+                            )));
                             continue;
                         }
                     };
                     match serde_json::from_str::<Vec<JobRecord>>(&json) {
-                        Ok(jobs) => { if events.send(ClientEvent::Jobs(jobs)).is_err() { return; } }
-                        Err(error) => { let _ = events.send(ClientEvent::JobsUnavailable(format!("Worker returned invalid job data: {error}"))); }
+                        Ok(jobs) => {
+                            if events.send(ClientEvent::Jobs(jobs)).is_err() {
+                                return;
+                            }
+                        }
+                        Err(error) => {
+                            let _ = events.send(ClientEvent::JobsUnavailable(format!(
+                                "Worker returned invalid job data: {error}"
+                            )));
+                        }
                     }
                 }
                 Ok(ClientCommand::LoadJob(id)) => {
                     let record_json: String = match proxy.call("GetJob", &(id.as_str(),)) {
                         Ok(json) => json,
                         Err(error) => {
-                            let _ = events.send(ClientEvent::JobDetailUnavailable(format!("Could not load job {id}: {error}")));
+                            let _ = events.send(ClientEvent::JobDetailUnavailable(format!(
+                                "Could not load job {id}: {error}"
+                            )));
                             continue;
                         }
                     };
-                    let history_json: String = match proxy.call("ListJobTransitions", &(id.as_str(),)) {
-                        Ok(json) => json,
-                        Err(error) => {
-                            let _ = events.send(ClientEvent::JobDetailUnavailable(format!("Could not load job history: {error}")));
-                            continue;
-                        }
-                    };
+                    let history_json: String =
+                        match proxy.call("ListJobTransitions", &(id.as_str(),)) {
+                            Ok(json) => json,
+                            Err(error) => {
+                                let _ = events.send(ClientEvent::JobDetailUnavailable(format!(
+                                    "Could not load job history: {error}"
+                                )));
+                                continue;
+                            }
+                        };
                     let record = serde_json::from_str::<JobRecord>(&record_json);
                     let history = serde_json::from_str::<Vec<JobTransition>>(&history_json);
                     match (record, history) {
-                        (Ok(record), Ok(history)) => { if events.send(ClientEvent::JobDetail(record, history)).is_err() { return; } }
-                        (Err(error), _) => { let _ = events.send(ClientEvent::JobDetailUnavailable(format!("Worker returned invalid job data: {error}"))); }
-                        (_, Err(error)) => { let _ = events.send(ClientEvent::JobDetailUnavailable(format!("Worker returned invalid job history: {error}"))); }
+                        (Ok(record), Ok(history)) => {
+                            if events
+                                .send(ClientEvent::JobDetail(record, history))
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
+                        (Err(error), _) => {
+                            let _ = events.send(ClientEvent::JobDetailUnavailable(format!(
+                                "Worker returned invalid job data: {error}"
+                            )));
+                        }
+                        (_, Err(error)) => {
+                            let _ = events.send(ClientEvent::JobDetailUnavailable(format!(
+                                "Worker returned invalid job history: {error}"
+                            )));
+                        }
                     }
                 }
                 Ok(ClientCommand::LoadEvents) => {
@@ -250,8 +279,14 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                     let json: Result<String, _> = proxy.call("ListJobs", &(100u16,));
                     if let Ok(json) = json {
                         match serde_json::from_str::<Vec<JobRecord>>(&json) {
-                            Ok(jobs) => { let _ = events.send(ClientEvent::Jobs(jobs)); }
-                            Err(error) => { let _ = events.send(ClientEvent::JobsUnavailable(format!("Worker returned invalid job data: {error}"))); }
+                            Ok(jobs) => {
+                                let _ = events.send(ClientEvent::Jobs(jobs));
+                            }
+                            Err(error) => {
+                                let _ = events.send(ClientEvent::JobsUnavailable(format!(
+                                    "Worker returned invalid job data: {error}"
+                                )));
+                            }
                         }
                     }
                 }
@@ -287,7 +322,10 @@ fn read_snapshot(proxy: &Proxy<'_>) -> Result<WorkerSnapshot, String> {
 /// Wait before retrying. A refresh command also wakes the retry loop.
 fn wait_or_refresh(commands: &Receiver<ClientCommand>, duration: Duration) -> bool {
     match commands.recv_timeout(duration) {
-        Ok(ClientCommand::Refresh) | Ok(ClientCommand::LoadEvents) | Ok(ClientCommand::LoadJobs) | Ok(ClientCommand::LoadJob(_))
+        Ok(ClientCommand::Refresh)
+        | Ok(ClientCommand::LoadEvents)
+        | Ok(ClientCommand::LoadJobs)
+        | Ok(ClientCommand::LoadJob(_))
         | Err(mpsc::RecvTimeoutError::Timeout) => true,
         Err(mpsc::RecvTimeoutError::Disconnected) => false,
     }
@@ -348,8 +386,10 @@ mod tests {
         assert_eq!(snapshot.api_version, EXPECTED_API_VERSION);
         let machine = &snapshot.inventory.unwrap().machines[0];
         assert_eq!(machine.name, "alpinelinux3");
-        assert_eq!(machine.disks[0].attachment.driver_format.as_deref(), Some("qcow2"));
+        assert_eq!(
+            machine.disks[0].attachment.driver_format.as_deref(),
+            Some("qcow2")
+        );
         assert!(machine.disks[0].declared_candidate);
     }
 }
-

@@ -12,8 +12,8 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::event_store::{EventStore, NewAuditEvent};
-use super::libvirt_provider::ReadOnlyLibvirtProvider;
 use super::job_store::{JobStore, JobTransition};
+use super::libvirt_provider::ReadOnlyLibvirtProvider;
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
 
 pub const WORKER_API_VERSION: u32 = 1;

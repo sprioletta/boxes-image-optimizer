@@ -54,15 +54,35 @@ impl JobState {
         use JobState::*;
         match self {
             Queued => matches!(next, Validating | Cancelled | Failed | Interrupted),
-            Validating => matches!(next, Preparing | Failed | Cancelled | Interrupted | RecoveryRequired),
-            Preparing => matches!(next, BackingUp | Failed | Cancelled | Interrupted | RecoveryRequired),
-            BackingUp => matches!(next, Compressing | Failed | Cancelled | Interrupted | RecoveryRequired),
-            Compressing => matches!(next, Verifying | Failed | Cancelled | Interrupted | RecoveryRequired),
+            Validating => matches!(
+                next,
+                Preparing | Failed | Cancelled | Interrupted | RecoveryRequired
+            ),
+            Preparing => matches!(
+                next,
+                BackingUp | Failed | Cancelled | Interrupted | RecoveryRequired
+            ),
+            BackingUp => matches!(
+                next,
+                Compressing | Failed | Cancelled | Interrupted | RecoveryRequired
+            ),
+            Compressing => matches!(
+                next,
+                Verifying | Failed | Cancelled | Interrupted | RecoveryRequired
+            ),
             Verifying => matches!(next, Installing | Failed | Interrupted | RecoveryRequired),
             Installing => matches!(next, Completed | Failed | Interrupted | RecoveryRequired),
-            Interrupted => matches!(next, Validating | RecoveryRequired | Recovered | RolledBack | ManualInterventionRequired),
+            Interrupted => matches!(
+                next,
+                Validating | RecoveryRequired | Recovered | RolledBack | ManualInterventionRequired
+            ),
             RecoveryRequired => matches!(next, Recovered | RolledBack | ManualInterventionRequired),
-            Failed | Cancelled | Completed | Recovered | RolledBack | ManualInterventionRequired => false,
+            Failed
+            | Cancelled
+            | Completed
+            | Recovered
+            | RolledBack
+            | ManualInterventionRequired => false,
         }
     }
 }
@@ -110,7 +130,14 @@ mod tests {
 
     #[test]
     fn terminal_states_are_immutable() {
-        for state in [Completed, Failed, Cancelled, Recovered, RolledBack, ManualInterventionRequired] {
+        for state in [
+            Completed,
+            Failed,
+            Cancelled,
+            Recovered,
+            RolledBack,
+            ManualInterventionRequired,
+        ] {
             assert!(state.is_terminal());
             assert!(!state.allows(Validating));
         }

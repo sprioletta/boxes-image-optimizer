@@ -317,15 +317,16 @@ fn redact_context(value: &Value) -> Value {
             }
             Value::Object(redacted)
         }
-        Value::Array(values) => {
-            Value::Array(values.iter().map(redact_context).collect())
-        }
+        Value::Array(values) => Value::Array(values.iter().map(redact_context).collect()),
         _ => value.clone(),
     }
 }
 
 fn validate_event(event: &NewAuditEvent) -> Result<(), String> {
-    if !matches!(event.severity.as_str(), "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR") {
+    if !matches!(
+        event.severity.as_str(),
+        "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR"
+    ) {
         return Err("event severity must be TRACE, DEBUG, INFO, WARN, or ERROR".to_owned());
     }
     for (field, value, max_bytes) in [

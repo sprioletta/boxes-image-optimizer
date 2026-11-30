@@ -1,93 +1,332 @@
 //! Durable worker-owned job records and append-only transition history.
+use super::jobs::JobState;
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
-use rusqlite::{Connection, params};
-use serde::{Deserialize, Serialize};
-use super::jobs::JobState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobRecord {
-    pub id: String, pub machine_id: String, pub disk_id: String,
-    pub source_path: String, pub fingerprint: String, pub state: JobState,
-    pub created_at_ms: i64, pub updated_at_ms: i64, pub error: Option<String>,
+    pub id: String,
+    pub machine_id: String,
+    pub disk_id: String,
+    pub source_path: String,
+    pub fingerprint: String,
+    pub state: JobState,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub error: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobTransition {
-    pub sequence: i64, pub job_id: String, pub from_state: Option<JobState>,
-    pub to_state: JobState, pub timestamp_ms: i64, pub detail: Option<String>,
+    pub sequence: i64,
+    pub job_id: String,
+    pub from_state: Option<JobState>,
+    pub to_state: JobState,
+    pub timestamp_ms: i64,
+    pub detail: Option<String>,
 }
-pub struct JobStore { connection: Mutex<Connection> }
+pub struct JobStore {
+    connection: Mutex<Connection>,
+}
 
 impl JobStore {
-    pub fn open_default() -> Result<Self,String> {
-        let path=default_path()?; let parent=path.parent().ok_or("missing parent")?;
-        std::fs::create_dir_all(parent).map_err(|e|e.to_string())?;
-        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(parent,std::fs::Permissions::from_mode(0o700)).map_err(|e|e.to_string())?; }
+    pub fn open_default() -> Result<Self, String> {
+        let path = default_path()?;
+        let parent = path.parent().ok_or("missing parent")?;
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| e.to_string())?;
+        }
         Self::open(&path)
     }
-    pub fn open(path:&Path)->Result<Self,String>{
-        let parent=path.parent().ok_or("missing parent")?;
-        std::fs::create_dir_all(parent).map_err(|e|e.to_string())?;
-        let c=Connection::open(path).map_err(|e|e.to_string())?;
-        c.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e|e.to_string())?;
-        c.pragma_update(None,"foreign_keys","ON").map_err(|e|e.to_string())?;
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let parent = path.parent().ok_or("missing parent")?;
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let c = Connection::open(path).map_err(|e| e.to_string())?;
+        c.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|e| e.to_string())?;
+        c.pragma_update(None, "foreign_keys", "ON")
+            .map_err(|e| e.to_string())?;
         c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC);").map_err(|e|e.to_string())?;
-        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(path,std::fs::Permissions::from_mode(0o600)).map_err(|e|e.to_string())?; }
-        Ok(Self{connection:Mutex::new(c)})
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(Self {
+            connection: Mutex::new(c),
+        })
     }
     /// Durable record only: no validation or authorization of the source path.
-    pub fn create_queued(&self,id:&str,machine_id:&str,disk_id:&str,path:&str,fingerprint:&str)->Result<JobRecord,String>{
-        for (label,value,max) in [("id",id,128usize),("machine",machine_id,256),("disk",disk_id,256),("path",path,4096),("fingerprint",fingerprint,512)] { if value.trim().is_empty()||value.len()>max{return Err(format!("invalid {label}"));} }
-        let now=now_ms()?; let mut c=self.connection.lock().map_err(|_|"store mutex poisoned")?; let tx=c.transaction().map_err(|e|e.to_string())?;
-        tx.execute("INSERT INTO jobs VALUES(?1,?2,?3,?4,?5,'queued',?6,?6,NULL)",params![id,machine_id,disk_id,path,fingerprint,now]).map_err(|e|e.to_string())?;
+    pub fn create_queued(
+        &self,
+        id: &str,
+        machine_id: &str,
+        disk_id: &str,
+        path: &str,
+        fingerprint: &str,
+    ) -> Result<JobRecord, String> {
+        for (label, value, max) in [
+            ("id", id, 128usize),
+            ("machine", machine_id, 256),
+            ("disk", disk_id, 256),
+            ("path", path, 4096),
+            ("fingerprint", fingerprint, 512),
+        ] {
+            if value.trim().is_empty() || value.len() > max {
+                return Err(format!("invalid {label}"));
+            }
+        }
+        let now = now_ms()?;
+        let mut c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let tx = c.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO jobs VALUES(?1,?2,?3,?4,?5,'queued',?6,?6,NULL)",
+            params![id, machine_id, disk_id, path, fingerprint, now],
+        )
+        .map_err(|e| e.to_string())?;
         tx.execute("INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,NULL,'queued',?2,'Job accepted')",params![id,now]).map_err(|e|e.to_string())?;
-        tx.commit().map_err(|e|e.to_string())?;
-        Ok(JobRecord{id:id.into(),machine_id:machine_id.into(),disk_id:disk_id.into(),source_path:path.into(),fingerprint:fingerprint.into(),state:JobState::Queued,created_at_ms:now,updated_at_ms:now,error:None})
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(JobRecord {
+            id: id.into(),
+            machine_id: machine_id.into(),
+            disk_id: disk_id.into(),
+            source_path: path.into(),
+            fingerprint: fingerprint.into(),
+            state: JobState::Queued,
+            created_at_ms: now,
+            updated_at_ms: now,
+            error: None,
+        })
     }
-    pub fn transition(&self,id:&str,next:JobState,detail:Option<&str>)->Result<JobRecord,String>{
-        if detail.is_some_and(|s|s.len()>4096){return Err("transition detail too large".into());}
-        let now=now_ms()?; let mut c=self.connection.lock().map_err(|_|"store mutex poisoned")?; let tx=c.transaction().map_err(|e|e.to_string())?;
-        let current_text:String=tx.query_row("SELECT state FROM jobs WHERE id=?1",[id],|r|r.get(0)).map_err(|e|e.to_string())?;
-        let current=parse(&current_text)?; if !current.allows(next){return Err(format!("invalid transition {current:?} -> {next:?}"));}
-        let from=state_name(current);let to=state_name(next);
+    pub fn transition(
+        &self,
+        id: &str,
+        next: JobState,
+        detail: Option<&str>,
+    ) -> Result<JobRecord, String> {
+        if detail.is_some_and(|s| s.len() > 4096) {
+            return Err("transition detail too large".into());
+        }
+        let now = now_ms()?;
+        let mut c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let tx = c.transaction().map_err(|e| e.to_string())?;
+        let current_text: String = tx
+            .query_row("SELECT state FROM jobs WHERE id=?1", [id], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        let current = parse(&current_text)?;
+        if !current.allows(next) {
+            return Err(format!("invalid transition {current:?} -> {next:?}"));
+        }
+        let from = state_name(current);
+        let to = state_name(next);
         tx.execute("UPDATE jobs SET state=?2,updated_at_ms=?3,error=CASE WHEN ?2='failed' THEN ?4 ELSE NULL END WHERE id=?1",params![id,to,now,detail]).map_err(|e|e.to_string())?;
         tx.execute("INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,?2,?3,?4,?5)",params![id,from,to,now,detail]).map_err(|e|e.to_string())?;
-        let record=read_job(&tx,id)?;tx.commit().map_err(|e|e.to_string())?;Ok(record)
+        let record = read_job(&tx, id)?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(record)
     }
-    pub fn get(&self,id:&str)->Result<JobRecord,String>{let c=self.connection.lock().map_err(|_|"store mutex poisoned")?;read_job(&c,id)}
-    pub fn list(&self,limit:usize)->Result<Vec<JobRecord>,String>{
-        let c=self.connection.lock().map_err(|_|"store mutex poisoned")?;let mut s=c.prepare("SELECT id,machine_id,disk_id,source_path,fingerprint,state,created_at_ms,updated_at_ms,error FROM jobs ORDER BY updated_at_ms DESC LIMIT ?1").map_err(|e|e.to_string())?;
-        let rows=s.query_map([limit.clamp(1,200) as i64],row_job).map_err(|e|e.to_string())?;rows.map(|r|r.map_err(|e|e.to_string())).collect()
+    pub fn get(&self, id: &str) -> Result<JobRecord, String> {
+        let c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        read_job(&c, id)
+    }
+    pub fn list(&self, limit: usize) -> Result<Vec<JobRecord>, String> {
+        let c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let mut s=c.prepare("SELECT id,machine_id,disk_id,source_path,fingerprint,state,created_at_ms,updated_at_ms,error FROM jobs ORDER BY updated_at_ms DESC LIMIT ?1").map_err(|e|e.to_string())?;
+        let rows = s
+            .query_map([limit.clamp(1, 200) as i64], row_job)
+            .map_err(|e| e.to_string())?;
+        rows.map(|r| r.map_err(|e| e.to_string())).collect()
     }
     /// Remove only explicitly namespaced diagnostic fixtures; never touches disk images.
-    pub fn delete_diagnostic_fixture(&self,id:&str)->Result<(),String>{
-        if !id.starts_with("diagnostic-"){return Err("refusing to delete a non-diagnostic job".into());}
-        let mut c=self.connection.lock().map_err(|_|"store mutex poisoned")?;
-        let tx=c.transaction().map_err(|e|e.to_string())?;
-        tx.execute("DELETE FROM job_transitions WHERE job_id=?1",[id]).map_err(|e|e.to_string())?;
-        let deleted=tx.execute("DELETE FROM jobs WHERE id=?1",[id]).map_err(|e|e.to_string())?;
-        if deleted==0{return Err("diagnostic job not found".into());}
-        tx.commit().map_err(|e|e.to_string())
+    pub fn delete_diagnostic_fixture(&self, id: &str) -> Result<(), String> {
+        if !id.starts_with("diagnostic-") {
+            return Err("refusing to delete a non-diagnostic job".into());
+        }
+        let mut c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let tx = c.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM job_transitions WHERE job_id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        let deleted = tx
+            .execute("DELETE FROM jobs WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        if deleted == 0 {
+            return Err("diagnostic job not found".into());
+        }
+        tx.commit().map_err(|e| e.to_string())
     }
-    pub fn transitions(&self,id:&str)->Result<Vec<JobTransition>,String>{
-        let c=self.connection.lock().map_err(|_|"store mutex poisoned")?;let mut s=c.prepare("SELECT sequence,job_id,from_state,to_state,timestamp_ms,detail FROM job_transitions WHERE job_id=?1 ORDER BY sequence").map_err(|e|e.to_string())?;
-        let rows=s.query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?,r.get::<_,Option<String>>(5)?))).map_err(|e|e.to_string())?;
-        let mut out=Vec::new();for row in rows{let(a,b,c,d,e,f)=row.map_err(|e|e.to_string())?;out.push(JobTransition{sequence:a,job_id:b,from_state:c.map(|s|parse(&s)).transpose()?,to_state:parse(&d)?,timestamp_ms:e,detail:f});}Ok(out)
+    pub fn transitions(&self, id: &str) -> Result<Vec<JobTransition>, String> {
+        let c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let mut s=c.prepare("SELECT sequence,job_id,from_state,to_state,timestamp_ms,detail FROM job_transitions WHERE job_id=?1 ORDER BY sequence").map_err(|e|e.to_string())?;
+        let rows = s
+            .query_map([id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (a, b, c, d, e, f) = row.map_err(|e| e.to_string())?;
+            out.push(JobTransition {
+                sequence: a,
+                job_id: b,
+                from_state: c.map(|s| parse(&s)).transpose()?,
+                to_state: parse(&d)?,
+                timestamp_ms: e,
+                detail: f,
+            });
+        }
+        Ok(out)
     }
 }
-fn read_job(c:&Connection,id:&str)->Result<JobRecord,String>{c.query_row("SELECT id,machine_id,disk_id,source_path,fingerprint,state,created_at_ms,updated_at_ms,error FROM jobs WHERE id=?1",[id],row_job).map_err(|e|e.to_string())}
-fn row_job(r:&rusqlite::Row<'_>)->rusqlite::Result<JobRecord>{let s:String=r.get(5)?;let state=parse(&s).map_err(|e|rusqlite::Error::FromSqlConversionFailure(5,rusqlite::types::Type::Text,Box::new(std::io::Error::other(e))))?;Ok(JobRecord{id:r.get(0)?,machine_id:r.get(1)?,disk_id:r.get(2)?,source_path:r.get(3)?,fingerprint:r.get(4)?,state,created_at_ms:r.get(6)?,updated_at_ms:r.get(7)?,error:r.get(8)?})}
-fn parse(s:&str)->Result<JobState,String>{match s{"queued"=>Ok(JobState::Queued),"validating"=>Ok(JobState::Validating),"preparing"=>Ok(JobState::Preparing),"backing_up"=>Ok(JobState::BackingUp),"compressing"=>Ok(JobState::Compressing),"verifying"=>Ok(JobState::Verifying),"installing"=>Ok(JobState::Installing),"completed"=>Ok(JobState::Completed),"failed"=>Ok(JobState::Failed),"cancelled"=>Ok(JobState::Cancelled),"interrupted"=>Ok(JobState::Interrupted),"recovery_required"=>Ok(JobState::RecoveryRequired),"recovered"=>Ok(JobState::Recovered),"rolled_back"=>Ok(JobState::RolledBack),"manual_intervention_required"=>Ok(JobState::ManualInterventionRequired),_=>Err(format!("unknown job state: {s}"))}}
-fn state_name(s:JobState)->&'static str{match s{JobState::Queued=>"queued",JobState::Validating=>"validating",JobState::Preparing=>"preparing",JobState::BackingUp=>"backing_up",JobState::Compressing=>"compressing",JobState::Verifying=>"verifying",JobState::Installing=>"installing",JobState::Completed=>"completed",JobState::Failed=>"failed",JobState::Cancelled=>"cancelled",JobState::Interrupted=>"interrupted",JobState::RecoveryRequired=>"recovery_required",JobState::Recovered=>"recovered",JobState::RolledBack=>"rolled_back",JobState::ManualInterventionRequired=>"manual_intervention_required"}}
-fn now_ms()->Result<i64,String>{i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e|e.to_string())?.as_millis()).map_err(|e|e.to_string())}
-fn default_path()->Result<PathBuf,String>{if let Some(x)=std::env::var_os("XDG_STATE_HOME"){Ok(PathBuf::from(x).join("boxes-image-optimizer/events.sqlite3"))}else{let h=std::env::var_os("HOME").ok_or("HOME unavailable")?;Ok(PathBuf::from(h).join(".local/state/boxes-image-optimizer/events.sqlite3"))}}
+fn read_job(c: &Connection, id: &str) -> Result<JobRecord, String> {
+    c.query_row("SELECT id,machine_id,disk_id,source_path,fingerprint,state,created_at_ms,updated_at_ms,error FROM jobs WHERE id=?1",[id],row_job).map_err(|e|e.to_string())
+}
+fn row_job(r: &rusqlite::Row<'_>) -> rusqlite::Result<JobRecord> {
+    let s: String = r.get(5)?;
+    let state = parse(&s).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(
+            5,
+            rusqlite::types::Type::Text,
+            Box::new(std::io::Error::other(e)),
+        )
+    })?;
+    Ok(JobRecord {
+        id: r.get(0)?,
+        machine_id: r.get(1)?,
+        disk_id: r.get(2)?,
+        source_path: r.get(3)?,
+        fingerprint: r.get(4)?,
+        state,
+        created_at_ms: r.get(6)?,
+        updated_at_ms: r.get(7)?,
+        error: r.get(8)?,
+    })
+}
+fn parse(s: &str) -> Result<JobState, String> {
+    match s {
+        "queued" => Ok(JobState::Queued),
+        "validating" => Ok(JobState::Validating),
+        "preparing" => Ok(JobState::Preparing),
+        "backing_up" => Ok(JobState::BackingUp),
+        "compressing" => Ok(JobState::Compressing),
+        "verifying" => Ok(JobState::Verifying),
+        "installing" => Ok(JobState::Installing),
+        "completed" => Ok(JobState::Completed),
+        "failed" => Ok(JobState::Failed),
+        "cancelled" => Ok(JobState::Cancelled),
+        "interrupted" => Ok(JobState::Interrupted),
+        "recovery_required" => Ok(JobState::RecoveryRequired),
+        "recovered" => Ok(JobState::Recovered),
+        "rolled_back" => Ok(JobState::RolledBack),
+        "manual_intervention_required" => Ok(JobState::ManualInterventionRequired),
+        _ => Err(format!("unknown job state: {s}")),
+    }
+}
+fn state_name(s: JobState) -> &'static str {
+    match s {
+        JobState::Queued => "queued",
+        JobState::Validating => "validating",
+        JobState::Preparing => "preparing",
+        JobState::BackingUp => "backing_up",
+        JobState::Compressing => "compressing",
+        JobState::Verifying => "verifying",
+        JobState::Installing => "installing",
+        JobState::Completed => "completed",
+        JobState::Failed => "failed",
+        JobState::Cancelled => "cancelled",
+        JobState::Interrupted => "interrupted",
+        JobState::RecoveryRequired => "recovery_required",
+        JobState::Recovered => "recovered",
+        JobState::RolledBack => "rolled_back",
+        JobState::ManualInterventionRequired => "manual_intervention_required",
+    }
+}
+fn now_ms() -> Result<i64, String> {
+    i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_millis(),
+    )
+    .map_err(|e| e.to_string())
+}
+fn default_path() -> Result<PathBuf, String> {
+    if let Some(x) = std::env::var_os("XDG_STATE_HOME") {
+        Ok(PathBuf::from(x).join("boxes-image-optimizer/events.sqlite3"))
+    } else {
+        let h = std::env::var_os("HOME").ok_or("HOME unavailable")?;
+        Ok(PathBuf::from(h).join(".local/state/boxes-image-optimizer/events.sqlite3"))
+    }
+}
 
-#[cfg(test)] mod tests{
- use super::*;use std::time::{SystemTime,UNIX_EPOCH};
- fn p()->PathBuf{std::env::temp_dir().join(format!("boxes-job-{}-{}.db",std::process::id(),SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()))}
- fn cleanup(p:&Path){let _=std::fs::remove_file(p);let _=std::fs::remove_file(p.with_extension("db-wal"));let _=std::fs::remove_file(p.with_extension("db-shm"));}
- #[test]fn reopen_preserves_record_and_history(){let p=p();{let s=JobStore::open(&p).unwrap();s.create_queued("job1","machine","disk","/disk","fp").unwrap();s.transition("job1",JobState::Validating,None).unwrap();s.transition("job1",JobState::Preparing,None).unwrap();}{let s=JobStore::open(&p).unwrap();assert_eq!(s.get("job1").unwrap().state,JobState::Preparing);assert_eq!(s.transitions("job1").unwrap().len(),3);assert_eq!(s.list(10).unwrap().len(),1);}cleanup(&p);}
- #[test]fn rejects_invalid_transition_without_mutating_record(){let p=p();let s=JobStore::open(&p).unwrap();s.create_queued("j","m","d","/d","fp").unwrap();assert!(s.transition("j",JobState::Completed,None).is_err());assert_eq!(s.get("j").unwrap().state,JobState::Queued);assert_eq!(s.transitions("j").unwrap().len(),1);drop(s);cleanup(&p);}
- #[test]fn rejects_duplicate_id(){let p=p();let s=JobStore::open(&p).unwrap();s.create_queued("j","m","d","/d","fp").unwrap();assert!(s.create_queued("j","m","d","/d","fp").is_err());drop(s);cleanup(&p);}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    fn p() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "boxes-job-{}-{}.db",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+    fn cleanup(p: &Path) {
+        let _ = std::fs::remove_file(p);
+        let _ = std::fs::remove_file(p.with_extension("db-wal"));
+        let _ = std::fs::remove_file(p.with_extension("db-shm"));
+    }
+    #[test]
+    fn reopen_preserves_record_and_history() {
+        let p = p();
+        {
+            let s = JobStore::open(&p).unwrap();
+            s.create_queued("job1", "machine", "disk", "/disk", "fp")
+                .unwrap();
+            s.transition("job1", JobState::Validating, None).unwrap();
+            s.transition("job1", JobState::Preparing, None).unwrap();
+        }
+        {
+            let s = JobStore::open(&p).unwrap();
+            assert_eq!(s.get("job1").unwrap().state, JobState::Preparing);
+            assert_eq!(s.transitions("job1").unwrap().len(), 3);
+            assert_eq!(s.list(10).unwrap().len(), 1);
+        }
+        cleanup(&p);
+    }
+    #[test]
+    fn rejects_invalid_transition_without_mutating_record() {
+        let p = p();
+        let s = JobStore::open(&p).unwrap();
+        s.create_queued("j", "m", "d", "/d", "fp").unwrap();
+        assert!(s.transition("j", JobState::Completed, None).is_err());
+        assert_eq!(s.get("j").unwrap().state, JobState::Queued);
+        assert_eq!(s.transitions("j").unwrap().len(), 1);
+        drop(s);
+        cleanup(&p);
+    }
+    #[test]
+    fn rejects_duplicate_id() {
+        let p = p();
+        let s = JobStore::open(&p).unwrap();
+        s.create_queued("j", "m", "d", "/d", "fp").unwrap();
+        assert!(s.create_queued("j", "m", "d", "/d", "fp").is_err());
+        drop(s);
+        cleanup(&p);
+    }
 }
