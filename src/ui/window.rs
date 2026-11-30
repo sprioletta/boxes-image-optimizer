@@ -16,7 +16,7 @@ pub fn present(application: &adw::Application) {
         .build();
 
     let (overview_page, overview_status) = pages::overview();
-    let (machines_page, machines_status, machines_list) = pages::machines();
+    let (machines_page, machines_status, machines_list, machines_copy_button) = pages::machines();
     let (
         jobs_page,
         jobs_status,
@@ -109,6 +109,7 @@ pub fn present(application: &adw::Application) {
 
     let (events, commands) = worker_client::spawn_client();
     let jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>> = Rc::new(RefCell::new(Vec::new()));
+    let machines_copy_text = Rc::new(RefCell::new(String::new()));
     let logs_copy_text = Rc::new(RefCell::new(String::new()));
     let jobs_copy_text = Rc::new(RefCell::new(String::new()));
     let _ = commands.send(ClientCommand::LoadEvents);
@@ -181,6 +182,8 @@ pub fn present(application: &adw::Application) {
             overview_status,
             machines_status,
             machines_list,
+            machines_copy_button: machines_copy_button.clone(),
+            machines_copy_text: Rc::clone(&machines_copy_text),
             logs_status,
             logs_list,
             logs_copy_button: logs_copy_button.clone(),
@@ -197,6 +200,7 @@ pub fn present(application: &adw::Application) {
         },
     );
     connect_refresh_button(&refresh_button, commands);
+    connect_copy_machines(&machines_copy_button, machines_copy_text);
     connect_copy_logs(&logs_copy_button, logs_copy_text);
     connect_copy_job(&jobs_copy_button, jobs_copy_text);
 
@@ -206,6 +210,14 @@ pub fn present(application: &adw::Application) {
 fn connect_refresh_button(button: &gtk::Button, commands: Sender<ClientCommand>) {
     button.connect_clicked(move |_| {
         let _ = commands.send(ClientCommand::Refresh);
+    });
+}
+
+fn connect_copy_machines(button: &gtk::Button, text: Rc<RefCell<String>>) {
+    button.connect_clicked(move |_| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.clipboard().set_text(&text.borrow());
+        }
     });
 }
 
@@ -229,6 +241,8 @@ struct WorkerUpdateTargets {
     overview_status: gtk::Label,
     machines_status: gtk::Label,
     machines_list: gtk::ListBox,
+    machines_copy_button: gtk::Button,
+    machines_copy_text: Rc<RefCell<String>>,
     logs_status: gtk::Label,
     logs_list: gtk::ListBox,
     logs_copy_button: gtk::Button,
@@ -249,6 +263,8 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
         overview_status,
         machines_status,
         machines_list,
+        machines_copy_button,
+        machines_copy_text,
         logs_status,
         logs_list,
         logs_copy_button,
@@ -272,7 +288,13 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     pages::update_inventory_status(&machines_status, &snapshot);
                     if let Some(inventory) = snapshot.inventory.as_ref() {
                         pages::render_inventory(&machines_list, inventory);
+                        *machines_copy_text.borrow_mut() = pages::machine_inventory_as_text(inventory);
+                        machines_copy_button.set_sensitive(
+                            !inventory.machines.is_empty() || !inventory.issues.is_empty(),
+                        );
                     } else {
+                        machines_copy_text.borrow_mut().clear();
+                        machines_copy_button.set_sensitive(false);
                         pages::show_unavailable(
                             &overview_status,
                             &machines_status,
@@ -347,6 +369,8 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     }
                 }
                 Ok(ClientEvent::Unavailable(message)) => {
+                    machines_copy_text.borrow_mut().clear();
+                    machines_copy_button.set_sensitive(false);
                     pages::show_unavailable(
                         &overview_status,
                         &machines_status,
