@@ -599,40 +599,46 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             event.redaction_version
         ));
 
-        if event.context == serde_json::Value::Null {
-            list.append(&list_row(&title, &details.join("\n")));
-        } else {
-            let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            content.set_margin_top(12);
-            content.set_margin_bottom(12);
-            content.set_margin_start(14);
-            content.set_margin_end(14);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        content.set_margin_top(12);
+        content.set_margin_bottom(12);
+        content.set_margin_start(14);
+        content.set_margin_end(14);
 
-            let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let title_label = gtk::Label::builder()
-                .label(&title)
-                .xalign(0.0)
-                .hexpand(true)
-                .wrap(true)
-                .build();
-            title_label.add_css_class("heading");
+        let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let title_label = gtk::Label::builder()
+            .label(&title)
+            .xalign(0.0)
+            .hexpand(true)
+            .wrap(true)
+            .build();
+        title_label.add_css_class("heading");
 
-            let severity_label = metadata_label(&event.severity);
-            match event.severity.as_str() {
-                "ERROR" => severity_label.add_css_class("error"),
-                "WARN" => severity_label.add_css_class("warning"),
-                _ => {}
-            }
-            heading.append(&title_label);
-            heading.append(&severity_label);
+        let severity_label = gtk::Label::builder()
+            .label(&event.severity)
+            .xalign(1.0)
+            .build();
+        severity_label.add_css_class("caption");
+        severity_label.add_css_class("pill");
+        match event.severity.as_str() {
+            "ERROR" => severity_label.add_css_class("error"),
+            "WARN" => severity_label.add_css_class("warning"),
+            _ => severity_label.add_css_class("dim-label"),
+        }
+        heading.append(&title_label);
+        heading.append(&severity_label);
 
-            let detail = gtk::Label::builder()
-                .label(details.join("\n"))
-                .xalign(0.0)
-                .wrap(true)
-                .selectable(true)
-                .build();
+        let detail = gtk::Label::builder()
+            .label(details.join("\n"))
+            .xalign(0.0)
+            .wrap(true)
+            .selectable(true)
+            .build();
 
+        content.append(&heading);
+        content.append(&detail);
+
+        if event.context != serde_json::Value::Null {
             let context_json = serde_json::to_string_pretty(&event.context)
                 .unwrap_or_else(|_| "Event context unavailable".to_owned());
             let context_label = gtk::Label::builder()
@@ -645,15 +651,12 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             let context_expander = gtk::Expander::new(Some("Event context · JSON"));
             context_expander.set_expanded(false);
             context_expander.set_child(Some(&context_label));
-
-            content.append(&heading);
-            content.append(&detail);
             content.append(&context_expander);
-
-            let row = gtk::ListBoxRow::new();
-            row.set_child(Some(&content));
-            list.append(&row);
         }
+
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&content));
+        list.append(&row);
     }
 }
 
