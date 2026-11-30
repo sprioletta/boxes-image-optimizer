@@ -1,5 +1,5 @@
 //! Durable worker-owned job records and append-only transition history.
-use super::artifact_inspection::ArtifactKind;
+use super::artifact_inspection::{ArtifactInspectionReport, ArtifactKind};
 use super::jobs::JobState;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,13 @@ pub struct JobTransition {
     pub to_state: JobState,
     pub timestamp_ms: i64,
     pub detail: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArtifactInspectionReportRecord {
+    pub id: String,
+    pub job_id: String,
+    pub inspected_at_ms: i64,
+    pub report: serde_json::Value,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactRecord {
@@ -68,7 +75,7 @@ impl JobStore {
             .map_err(|e| e.to_string())?;
         c.pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| e.to_string())?;
-        c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC); CREATE TRIGGER IF NOT EXISTS job_transitions_no_update BEFORE UPDATE ON job_transitions BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TRIGGER IF NOT EXISTS job_transitions_no_delete BEFORE DELETE ON job_transitions WHEN OLD.job_id NOT LIKE 'diagnostic-%' BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TABLE IF NOT EXISTS worker_lease(singleton INTEGER PRIMARY KEY CHECK(singleton=1),instance_id TEXT NOT NULL,process_id INTEGER NOT NULL,started_at_ms INTEGER NOT NULL,heartbeat_at_ms INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS job_artifacts(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id),kind TEXT NOT NULL CHECK(kind IN ('backup','staging_image','rollback_image','temporary_directory')),path TEXT NOT NULL,recorded_at_ms INTEGER NOT NULL,UNIQUE(job_id,kind,path)); CREATE INDEX IF NOT EXISTS idx_job_artifacts_job ON job_artifacts(job_id,recorded_at_ms);").map_err(|e|e.to_string())?;
+        c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC); CREATE TRIGGER IF NOT EXISTS job_transitions_no_update BEFORE UPDATE ON job_transitions BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TRIGGER IF NOT EXISTS job_transitions_no_delete BEFORE DELETE ON job_transitions WHEN OLD.job_id NOT LIKE 'diagnostic-%' BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TABLE IF NOT EXISTS worker_lease(singleton INTEGER PRIMARY KEY CHECK(singleton=1),instance_id TEXT NOT NULL,process_id INTEGER NOT NULL,started_at_ms INTEGER NOT NULL,heartbeat_at_ms INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS job_artifacts(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id),kind TEXT NOT NULL CHECK(kind IN ('backup','staging_image','rollback_image','temporary_directory')),path TEXT NOT NULL,recorded_at_ms INTEGER NOT NULL,UNIQUE(job_id,kind,path)); CREATE INDEX IF NOT EXISTS idx_job_artifacts_job ON job_artifacts(job_id,recorded_at_ms); CREATE TABLE IF NOT EXISTS artifact_inspection_reports(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id),inspected_at_ms INTEGER NOT NULL,api_version INTEGER NOT NULL,report_json TEXT NOT NULL CHECK(length(report_json)<=1048576)); CREATE INDEX IF NOT EXISTS idx_artifact_reports_job ON artifact_inspection_reports(job_id,inspected_at_ms,id); CREATE TRIGGER IF NOT EXISTS artifact_inspection_reports_no_update BEFORE UPDATE ON artifact_inspection_reports BEGIN SELECT RAISE(ABORT, 'artifact inspection reports are immutable'); END; CREATE TRIGGER IF NOT EXISTS artifact_inspection_reports_no_delete BEFORE DELETE ON artifact_inspection_reports BEGIN SELECT RAISE(ABORT, 'artifact inspection reports are immutable'); END;").map_err(|e|e.to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -326,6 +333,69 @@ impl JobStore {
             .collect()
     }
 
+    /// Append a versioned metadata-only inspection report for an existing job.
+    /// The JSON is retained verbatim and protected by immutable SQLite triggers.
+    pub fn append_artifact_inspection_report(
+        &self,
+        id: &str,
+        job_id: &str,
+        report: &ArtifactInspectionReport,
+    ) -> Result<ArtifactInspectionReportRecord, String> {
+        if id.trim().is_empty() || id.len() > 160 {
+            return Err("invalid artifact inspection report identifier".to_owned());
+        }
+        if report.job_id != job_id {
+            return Err("artifact inspection report job ID mismatch".to_owned());
+        }
+        let report_json = serde_json::to_string(report)
+            .map_err(|error| format!("cannot serialize artifact inspection report: {error}"))?;
+        if report_json.len() > 1_048_576 {
+            return Err("artifact inspection report exceeds 1 MiB".to_owned());
+        }
+        let inspected_at_ms = now_ms()?;
+        let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        connection.execute(
+            "INSERT INTO artifact_inspection_reports(id,job_id,inspected_at_ms,api_version,report_json) VALUES(?1,?2,?3,?4,?5)",
+            params![id, job_id, inspected_at_ms, report.api_version, report_json],
+        ).map_err(|error| error.to_string())?;
+        Ok(ArtifactInspectionReportRecord {
+            id: id.to_owned(),
+            job_id: job_id.to_owned(),
+            inspected_at_ms,
+            report: serde_json::to_value(report)
+                .map_err(|error| format!("cannot convert artifact inspection report: {error}"))?,
+        })
+    }
+
+    /// Return append-only inspection history, newest report first.
+    pub fn list_artifact_inspection_reports(
+        &self,
+        job_id: &str,
+        limit: usize,
+    ) -> Result<Vec<ArtifactInspectionReportRecord>, String> {
+        let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let mut statement = connection.prepare(
+            "SELECT id,job_id,inspected_at_ms,report_json FROM artifact_inspection_reports WHERE job_id=?1 ORDER BY inspected_at_ms DESC,id DESC LIMIT ?2"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map(params![job_id, limit.clamp(1, 100) as i64], |row| {
+            let report_json: String = row.get(3)?;
+            let report = serde_json::from_str(&report_json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    3,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            Ok(ArtifactInspectionReportRecord {
+                id: row.get(0)?,
+                job_id: row.get(1)?,
+                inspected_at_ms: row.get(2)?,
+                report,
+            })
+        }).map_err(|error| error.to_string())?;
+        rows.map(|row| row.map_err(|error| error.to_string())).collect()
+    }
+
     pub fn get(&self, id: &str) -> Result<JobRecord, String> {
         let c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
         read_job(&c, id)
@@ -502,6 +572,79 @@ mod tests {
         let _ = std::fs::remove_file(p);
         let _ = std::fs::remove_file(p.with_extension("db-wal"));
         let _ = std::fs::remove_file(p.with_extension("db-shm"));
+    }
+
+
+    #[test]
+    fn artifact_inspection_reports_are_durable_versioned_and_job_scoped() {
+        let path = p();
+        let report = ArtifactInspectionReport {
+            api_version: 1,
+            job_id: "job-report".to_owned(),
+            entries: Vec::new(),
+        };
+        {
+            let store = JobStore::open(&path).unwrap();
+            store.create_queued("job-report", "m", "d", "/disk", "fp").unwrap();
+            store.create_queued("other-job", "m", "d", "/other", "fp").unwrap();
+            let saved = store.append_artifact_inspection_report("report-1", "job-report", &report).unwrap();
+            assert_eq!(saved.report["api_version"], 1);
+            assert_eq!(store.list_artifact_inspection_reports("job-report", 10).unwrap().len(), 1);
+            assert!(store.list_artifact_inspection_reports("other-job", 10).unwrap().is_empty());
+        }
+        {
+            let store = JobStore::open(&path).unwrap();
+            let reports = store.list_artifact_inspection_reports("job-report", 10).unwrap();
+            assert_eq!(reports.len(), 1);
+            assert_eq!(reports[0].id, "report-1");
+            assert_eq!(reports[0].report["job_id"], "job-report");
+        }
+        cleanup(&path);
+    }
+
+    #[test]
+    fn artifact_inspection_report_history_rejects_update_and_delete() {
+        let path = p();
+        let store = JobStore::open(&path).unwrap();
+        store.create_queued("job-immutable", "m", "d", "/disk", "fp").unwrap();
+        let report = ArtifactInspectionReport {
+            api_version: 1,
+            job_id: "job-immutable".to_owned(),
+            entries: Vec::new(),
+        };
+        store.append_artifact_inspection_report("immutable-report", "job-immutable", &report).unwrap();
+        let connection = store.connection.lock().unwrap();
+        assert!(connection.execute(
+            "UPDATE artifact_inspection_reports SET report_json='{}' WHERE id='immutable-report'", []
+        ).is_err());
+        assert!(connection.execute(
+            "DELETE FROM artifact_inspection_reports WHERE id='immutable-report'", []
+        ).is_err());
+        drop(connection);
+        assert_eq!(store.list_artifact_inspection_reports("job-immutable", 10).unwrap().len(), 1);
+        drop(store);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn artifact_inspection_report_rejects_mismatched_job_and_unknown_job() {
+        let path = p();
+        let store = JobStore::open(&path).unwrap();
+        store.create_queued("job-real", "m", "d", "/disk", "fp").unwrap();
+        let report = ArtifactInspectionReport {
+            api_version: 1,
+            job_id: "job-other".to_owned(),
+            entries: Vec::new(),
+        };
+        assert!(store.append_artifact_inspection_report("mismatch", "job-real", &report).is_err());
+        let matching = ArtifactInspectionReport {
+            api_version: 1,
+            job_id: "missing-job".to_owned(),
+            entries: Vec::new(),
+        };
+        assert!(store.append_artifact_inspection_report("missing", "missing-job", &matching).is_err());
+        drop(store);
+        cleanup(&path);
     }
 
     #[test]
