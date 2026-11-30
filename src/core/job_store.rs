@@ -54,7 +54,6 @@ pub struct JobStore {
     connection: Mutex<Connection>,
 }
 
-
 /// Reject database paths that could redirect permission changes or writes.
 fn validate_database_file(path: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(path) {
@@ -1059,7 +1058,10 @@ mod tests {
 
         std::fs::hard_link(&target, &hardlink).unwrap();
         assert!(open_database_connection(&hardlink).is_err());
-        assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o644);
+        assert_eq!(
+            std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
         assert_eq!(std::fs::read(&target).unwrap(), b"preserve-me");
 
         std::fs::remove_file(&hardlink).unwrap();
