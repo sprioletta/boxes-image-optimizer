@@ -28,6 +28,27 @@ impl WorkerApi {
             .map_err(zbus::fdo::Error::Failed)
     }
 
+    /// Return a bounded list of persisted jobs as JSON.
+    fn list_jobs(&self, limit: u16) -> zbus::fdo::Result<String> {
+        self.runtime
+            .list_jobs_json(usize::from(limit))
+            .map_err(zbus::fdo::Error::Failed)
+    }
+
+    /// Return one persisted job by its opaque identifier.
+    fn get_job(&self, id: &str) -> zbus::fdo::Result<String> {
+        self.runtime
+            .get_job_json(id)
+            .map_err(zbus::fdo::Error::Failed)
+    }
+
+    /// Return the persisted transition history for one job.
+    fn list_job_transitions(&self, id: &str) -> zbus::fdo::Result<String> {
+        self.runtime
+            .job_transitions_json(id)
+            .map_err(zbus::fdo::Error::Failed)
+    }
+
     /// Queue a refresh. The method returns immediately; GetSnapshot reports
     /// the result when the background refresh completes.
     fn refresh(&self) -> zbus::fdo::Result<()> {
