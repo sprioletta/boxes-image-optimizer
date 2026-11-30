@@ -1165,23 +1165,29 @@ pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message
 
 pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &WorkerSnapshot) {
     clear_box(details);
-    let heartbeat = snapshot.heartbeat_status.as_deref().unwrap_or("unknown");
-    let tone = if matches!(heartbeat, "error" | "ownership_lost") {
+    // Older installed workers may omit heartbeat_status from GetSnapshot.
+    // A ready service with no reported error is still Ready; do not leave the
+    // dashboard stuck on Connecting while remaining explicit about heartbeat data.
+    let heartbeat = snapshot.heartbeat_status.as_deref().unwrap_or("not reported");
+    let heartbeat_failed = matches!(heartbeat, "error" | "ownership_lost");
+    let degraded = snapshot.status == "degraded" || snapshot.last_error.is_some();
+    let ready = snapshot.status == "ready" && !degraded && !heartbeat_failed;
+    let tone = if heartbeat_failed {
         "error"
-    } else if snapshot.status == "degraded" || snapshot.last_error.is_some() {
+    } else if degraded {
         "warning"
-    } else if snapshot.status == "ready" && heartbeat == "healthy" {
+    } else if ready {
         "success"
     } else {
         "accent"
     };
 
-    let label = if snapshot.status == "ready" && heartbeat == "healthy" {
-        "Healthy"
-    } else if snapshot.status == "degraded" || snapshot.last_error.is_some() {
-        "Degraded"
-    } else if matches!(heartbeat, "error" | "ownership_lost") {
+    let label = if heartbeat_failed {
         "Attention required"
+    } else if degraded {
+        "Degraded"
+    } else if ready {
+        if heartbeat == "healthy" { "Healthy" } else { "Ready" }
     } else {
         "Connecting…"
     };
