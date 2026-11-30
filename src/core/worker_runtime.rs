@@ -327,6 +327,7 @@ impl WorkerRuntime {
             &live_inspections,
             &reports,
         )?;
+        persist_recovery_disposition_observations(&self.event_store, &plan)?;
 
         serde_json::to_string(&plan)
             .map_err(|error| format!("cannot serialize recovery plan: {error}"))
@@ -397,8 +398,50 @@ fn persist_changed_artifact_observations(
     Ok(())
 }
 
-fn refresh_inventory(
-    service: &MachineInventoryService<ReadOnlyLibvirtProvider>,
+/// Append an audit event only when a job's recovery assessment changes.
+/// Repeated GetRecoveryPlan calls therefore remain idempotent while every
+/// distinct disposition/evidence summary remains traceable in durable history.
+fn persist_recovery_disposition_observations(
+    event_store: &EventStore,
+    plan: &super::recovery_coordinator::RecoveryPlan,
+) -> Result<(), String> {
+    const EVENT_CODE: &str = "recovery.disposition.changed";
+
+    for entry in &plan.entries {
+        let context = json!({
+            "disposition": entry.disposition,
+            "reasons": entry.reasons,
+            "artifact_inspection": entry.artifact_inspection
+        });
+        let previous = event_store.latest_context_for_job_code(&entry.job_id, EVENT_CODE)?;
+        if previous.as_ref() == Some(&context) {
+            continue;
+        }
+
+        let mut event = NewAuditEvent::new(
+            "WARN",
+            "recovery",
+            EVENT_CODE,
+            "Recovery disposition or its supporting evidence changed; the new read-only assessment was recorded",
+        );
+        event.job_id = Some(entry.job_id.clone());
+        event.machine_id = Some(entry.machine_id.clone());
+        event.disk_id = Some(entry.disk_id.clone());
+        event.context = context;
+        event_store.append(event)?;
+    }
+    Ok(())
+}
+
+        persist_changed_artifact_observations(
+            &self.job_store,
+            &self.event_store,
+            &plan,
+            &live_inspections,
+            &reports,
+        )?;
+
+        serde_json::to_string(&plan)
     snapshot: &RwLock<WorkerSnapshot>,
     event_store: &EventStore,
 ) {
