@@ -10,6 +10,8 @@ pub struct OverviewMetrics {
     verified: gtk::Label,
     candidates: gtk::Label,
     discovery_issues: gtk::Label,
+    inventory_freshness: gtk::Label,
+    inventory_health: gtk::Label,
     active_jobs: gtk::Label,
     attention_jobs: gtk::Label,
     queued_jobs: gtk::Label,
@@ -41,10 +43,15 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let (worker_card, worker_status) =
         metric_card("system-run-symbolic", "Worker status", "Connecting…");
     let (machines_card, machines) = metric_card("computer-symbolic", "Machine inventory", "—");
+    machines.set_margin_bottom(4);
+    let inventory_freshness = overview_caption("Last scan: waiting for first refresh");
+    let inventory_health = overview_caption("Discovery status unavailable");
+    machines_card.append(&inventory_freshness);
+    machines_card.append(&inventory_health);
     let (job_activity_card, active_jobs) =
         metric_card("view-list-bullet-symbolic", "Job activity", "— active");
     let attention_jobs = gtk::Label::builder()
-        .label("— jobs needing attention")
+        .label("Job attention status unavailable")
         .xalign(0.0)
         .build();
     attention_jobs.add_css_class("caption");
@@ -137,6 +144,8 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         verified,
         candidates,
         discovery_issues,
+        inventory_freshness,
+        inventory_health,
         active_jobs,
         attention_jobs,
         queued_jobs,
@@ -158,6 +167,23 @@ fn info_menu_button(tooltip: &str, popover: &gtk::Popover) -> gtk::MenuButton {
     button.set_valign(gtk::Align::Center);
     button.set_popover(Some(popover));
     button
+}
+
+fn return_with_issue_count(count: usize) -> String {
+    format!("{count} discovery issues")
+}
+
+fn overview_caption(text: &str) -> gtk::Label {
+    let label = gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    label.add_css_class("caption");
+    label.add_css_class("dim-label");
+    label.set_margin_start(16);
+    label.set_margin_end(16);
+    label
 }
 
 fn detail_value() -> gtk::Label {
@@ -1476,6 +1502,9 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
         ] {
             label.set_text("—");
         }
+        metrics.inventory_freshness.set_text("Last scan: unavailable");
+        metrics.inventory_health.set_text("Discovery status unavailable");
+        set_status_tone(&metrics.inventory_health, "warning");
         return;
     };
     let discovered = inventory.machines.len();
@@ -1502,9 +1531,31 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
     metrics
         .discovery_issues
         .set_text(&inventory.issues.len().to_string());
+    let freshness = snapshot
+        .last_refresh_unix_seconds
+        .map(format_unix_seconds)
+        .unwrap_or_else(|| "Not reported".to_owned());
+    metrics
+        .inventory_freshness
+        .set_text(&format!("Last scan: {freshness}"));
+    let issue_count = inventory.issues.len();
+    metrics.inventory_health.set_text(if issue_count == 0 {
+        "No discovery issues"
+    } else if issue_count == 1 {
+        "1 discovery issue"
+    } else {
+        return_with_issue_count(issue_count)
+    });
+    set_status_tone(
+        &metrics.inventory_health,
+        if issue_count == 0 { "success" } else { "warning" },
+    );
 }
 
 pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
+    metrics.inventory_freshness.set_text("Last scan: unavailable");
+    metrics.inventory_health.set_text("Discovery status unavailable");
+    set_status_tone(&metrics.inventory_health, "warning");
     for label in [
         &metrics.machines,
         &metrics.running,
@@ -1517,8 +1568,8 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
 }
 
 pub fn reset_overview_job_metrics(metrics: &OverviewMetrics) {
-    metrics.active_jobs.set_text("— active");
-    metrics.attention_jobs.set_text("— jobs needing attention");
+    metrics.active_jobs.set_text("Job activity unavailable");
+    metrics.attention_jobs.set_text("Job attention status unavailable");
     for label in [
         &metrics.queued_jobs,
         &metrics.completed_jobs,
@@ -1574,10 +1625,15 @@ pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]
             )
         })
         .count();
-    metrics.active_jobs.set_text(&format!("{active} active"));
-    metrics
-        .attention_jobs
-        .set_text(&format!("{attention} jobs needing attention"));
+    metrics.active_jobs.set_text(&format!(
+        "{active} active {}",
+        if active == 1 { "job" } else { "jobs" }
+    ));
+    metrics.attention_jobs.set_text(match attention {
+        0 => "No jobs need attention".to_owned(),
+        1 => "1 job needs attention".to_owned(),
+        count => format!("{count} jobs need attention"),
+    });
     metrics.queued_jobs.set_text(&count("queued").to_string());
     metrics.completed_jobs.set_text(&completed.to_string());
     metrics
