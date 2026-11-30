@@ -26,6 +26,122 @@ pub struct SourceFileIdentity {
     pub changed_nanoseconds: i64,
 }
 
+/// Result of a best-effort Linux /proc descriptor scan.
+/// A negative result means only that no matching descriptor was observed
+/// during this scan; it is not an exclusive lock and cannot prevent a new open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenHandleInspection {
+    MatchingProcessHandles { process_ids: Vec<u32> },
+    NoMatchingHandlesObserved,
+    Inconclusive { inaccessible_processes: Vec<u32>, errors: Vec<String> },
+}
+
+/// Inspect process file descriptors for references to the same device/inode.
+/// The scan is read-only and does not open the QCOW2 image itself. Vanished
+/// processes/descriptors are normal races; permission and I/O failures make
+/// the result inconclusive. This must never be used as a mutation lock.
+pub fn inspect_linux_open_handles(
+    source: &SourceFileIdentity,
+) -> OpenHandleInspection {
+    inspect_linux_open_handles_at(source, Path::new("/proc"))
+}
+
+fn inspect_linux_open_handles_at(
+    source: &SourceFileIdentity,
+    proc_root: &Path,
+) -> OpenHandleInspection {
+    use std::os::unix::fs::MetadataExt;
+
+    let processes = match std::fs::read_dir(proc_root) {
+        Ok(entries) => entries,
+        Err(error) => {
+            return OpenHandleInspection::Inconclusive {
+                inaccessible_processes: Vec::new(),
+                errors: vec![format!("cannot enumerate procfs: {error}")],
+            };
+        }
+    };
+
+    let mut matching = Vec::new();
+    let mut inaccessible = Vec::new();
+    let mut errors = Vec::new();
+
+    for entry in processes {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                errors.push(format!("cannot read procfs entry: {error}"));
+                continue;
+            }
+        };
+        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else {
+            continue;
+        };
+        let fd_dir = entry.path().join("fd");
+        let descriptors = match std::fs::read_dir(&fd_dir) {
+            Ok(descriptors) => descriptors,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                inaccessible.push(pid);
+                continue;
+            }
+            Err(error) => {
+                errors.push(format!("cannot inspect descriptors for pid {pid}: {error}"));
+                continue;
+            }
+        };
+
+        let mut found = false;
+        for descriptor in descriptors {
+            let descriptor = match descriptor {
+                Ok(descriptor) => descriptor,
+                Err(error) => {
+                    errors.push(format!("cannot read descriptor for pid {pid}: {error}"));
+                    continue;
+                }
+            };
+            match std::fs::metadata(descriptor.path()) {
+                Ok(metadata)
+                    if metadata.dev() == source.device && metadata.ino() == source.inode =>
+                {
+                    found = true;
+                    break;
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    inaccessible.push(pid);
+                    break;
+                }
+                Err(error) => {
+                    errors.push(format!("cannot inspect a descriptor for pid {pid}: {error}"));
+                }
+            }
+        }
+        if found {
+            matching.push(pid);
+        }
+    }
+
+    matching.sort_unstable();
+    matching.dedup();
+    inaccessible.sort_unstable();
+    inaccessible.dedup();
+
+    if !matching.is_empty() {
+        OpenHandleInspection::MatchingProcessHandles {
+            process_ids: matching,
+        }
+    } else if inaccessible.is_empty() && errors.is_empty() {
+        OpenHandleInspection::NoMatchingHandlesObserved
+    } else {
+        OpenHandleInspection::Inconclusive {
+            inaccessible_processes: inaccessible,
+            errors,
+        }
+    }
+}
+
 /// Versioned envelope for durable source-file fingerprints.
 /// Unknown versions are rejected rather than interpreted as current metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
