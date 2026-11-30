@@ -163,16 +163,18 @@ pub fn present(application: &adw::Application) {
 
     connect_worker_updates(
         events,
-        overview_status,
-        machines_status,
-        machines_list,
-        logs_status,
-        logs_list,
-        jobs_status,
-        jobs_list,
-        job_detail,
-        job_history,
-        jobs_state,
+        WorkerUpdateTargets {
+            overview_status,
+            machines_status,
+            machines_list,
+            logs_status,
+            logs_list,
+            jobs_status,
+            jobs_list,
+            job_detail,
+            job_history,
+            jobs_state,
+        },
     );
     connect_refresh_button(&refresh_button, commands);
 
@@ -185,8 +187,7 @@ fn connect_refresh_button(button: &gtk::Button, commands: Sender<ClientCommand>)
     });
 }
 
-fn connect_worker_updates(
-    events: Receiver<ClientEvent>,
+struct WorkerUpdateTargets {
     overview_status: gtk::Label,
     machines_status: gtk::Label,
     machines_list: gtk::ListBox,
@@ -197,7 +198,22 @@ fn connect_worker_updates(
     job_detail: gtk::Label,
     job_history: gtk::ListBox,
     jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>>,
-) {
+}
+
+fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTargets) {
+    let WorkerUpdateTargets {
+        overview_status,
+        machines_status,
+        machines_list,
+        logs_status,
+        logs_list,
+        jobs_status,
+        jobs_list,
+        job_detail,
+        job_history,
+        jobs_state,
+    } = targets;
+
     gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
         loop {
             match events.try_recv() {
