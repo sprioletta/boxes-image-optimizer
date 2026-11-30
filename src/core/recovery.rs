@@ -134,11 +134,7 @@ pub fn collect_identity_evidence(
         return evidence;
     };
 
-    evidence.disk_target_matches = disk
-        .attachment
-        .target_device
-        .as_deref()
-        == Some(disk_target);
+    evidence.disk_target_matches = disk.attachment.target_device.as_deref() == Some(disk_target);
     evidence.disk_source_matches = disk.attachment.source.as_deref() == Some(source_path);
     evidence.disk_is_declared_writable_qcow2 = disk.declared_candidate;
 
@@ -337,10 +333,10 @@ mod tests {
 
     #[test]
     fn collected_evidence_matches_verified_inventory_and_source_metadata() {
-        use super::super::boxes_discovery::{
-            DiskAttachment, DiskDeviceType, DiskSourceType,
+        use super::super::boxes_discovery::{DiskAttachment, DiskDeviceType, DiskSourceType};
+        use super::super::machine_inventory::{
+            Machine, MachineDisk, MachineInventory, MachineTrust,
         };
-        use super::super::machine_inventory::{Machine, MachineDisk, MachineInventory, MachineTrust};
 
         let path = temporary_path("inventory-source");
         std::fs::write(&path, b"source identity").unwrap();
@@ -375,13 +371,8 @@ mod tests {
             issues: Vec::new(),
         };
 
-        let evidence = collect_identity_evidence(
-            &inventory,
-            "machine-uuid",
-            "vda",
-            &path_text,
-            &fingerprint,
-        );
+        let evidence =
+            collect_identity_evidence(&inventory, "machine-uuid", "vda", &path_text, &fingerprint);
 
         assert!(evidence.machine_uuid_matches);
         assert!(evidence.machine_is_verified_boxes_domain);
@@ -401,7 +392,7 @@ mod tests {
 
     #[test]
     fn collected_evidence_fails_closed_for_wrong_machine_or_disk() {
-        use super::super::machine_inventory::{MachineInventory};
+        use super::super::machine_inventory::MachineInventory;
         let inventory = MachineInventory {
             connection_uri: "qemu+unix:///session".to_owned(),
             machines: Vec::new(),
