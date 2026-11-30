@@ -306,7 +306,10 @@ pub fn job_as_text(job: &JobRecord, transitions: &[JobTransition]) -> String {
                 .as_deref()
                 .map(format_job_state)
                 .unwrap_or_else(|| "Initial state".to_owned());
-            let detail = transition.detail.as_deref().unwrap_or("No additional details");
+            let detail = transition
+                .detail
+                .as_deref()
+                .unwrap_or("No additional details");
             output.push_str(&format!(
                 "#{} · {} → {} · {} · {}\n",
                 transition.sequence,
