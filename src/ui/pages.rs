@@ -411,7 +411,7 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
     let cancelled = jobs.iter().filter(|job| job.state == "cancelled").count();
 
     status.set_text(&format!(
-        "{} job(s) · {} queued · {} active · {} completed · {} cancelled · {} require attention ({} failed · {} interrupted · {} recovery)",
+        "{} job(s) recorded\n{} queued · {} active · {} completed · {} cancelled\n{} require attention: {} failed · {} interrupted · {} recovery",
         jobs.len(),
         queued,
         active,
@@ -437,7 +437,9 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
         ));
         return;
     }
-    for job in jobs {
+    let mut ordered_jobs: Vec<_> = jobs.iter().collect();
+    ordered_jobs.sort_by_key(|job| std::cmp::Reverse(job.updated_at_ms));
+    for job in ordered_jobs {
         let state = format_job_state(&job.state);
         let error = job
             .error
@@ -445,13 +447,14 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
             .map(|message| format!("\nReported error: {message}"))
             .unwrap_or_default();
         let description = format!(
-            "Machine: {} · Disk: {}\nUpdated: {}{}",
+            "Job: {}\nMachine: {} · Disk: {}\nUpdated: {}{}",
+            job.id,
             job.machine_id,
             job.disk_id,
             format_unix_millis(job.updated_at_ms),
             error
         );
-        let row = list_row(&format!("{} · {}", state, job.id), &description);
+        let row = list_row(&state, &description);
         row.add_css_class(job_state_css_class(&job.state));
         if job.error.is_some() {
             row.add_css_class("error");
@@ -517,7 +520,7 @@ pub fn render_job_detail(
         ));
         return;
     }
-    for transition in transitions {
+    for transition in transitions.iter().rev() {
         let from = transition
             .from_state
             .as_deref()
@@ -568,7 +571,7 @@ pub fn job_as_text(job: &JobRecord, transitions: &[JobTransition]) -> String {
     if transitions.is_empty() {
         output.push_str("No transitions recorded.\n");
     } else {
-        for transition in transitions {
+        for transition in transitions.iter().rev() {
             let from = transition
                 .from_state
                 .as_deref()
@@ -593,10 +596,15 @@ pub fn job_as_text(job: &JobRecord, transitions: &[JobTransition]) -> String {
 
 pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &RecoveryPlan) {
     clear_list(list);
-    status.set_text(&format!(
-        "{} job(s) require reconciliation · assessment only · no operation is resumed",
-        plan.entries.len()
-    ));
+    status.set_text(if plan.entries.is_empty() {
+        "No jobs require reconciliation · assessment complete · no operation was resumed"
+            .to_owned()
+    } else {
+        format!(
+            "{} job(s) require reconciliation · assessment only · no operation is resumed",
+            plan.entries.len()
+        )
+    });
     status.remove_css_class("success");
     status.remove_css_class("warning");
     if plan.entries.is_empty() {
@@ -802,8 +810,14 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         let persistence_label = metadata_label(persistence);
         set_status_tone(&persistence_label, persistence_tone);
         metadata.append(&persistence_label);
+        let disk_word = if disk_count == 1 { "disk" } else { "disks" };
+        let candidate_word = if candidate_count == 1 {
+            "declared QCOW2 candidate"
+        } else {
+            "declared QCOW2 candidates"
+        };
         let disk_summary = metadata_label(&format!(
-            "{disk_count} disk(s) · {candidate_count} declared QCOW2 candidate(s)"
+            "{disk_count} {disk_word} · {candidate_count} {candidate_word}"
         ));
         metadata.append(&disk_summary);
         card.append(&metadata);
@@ -834,8 +848,15 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             }
         }
 
-        let disks_section =
-            gtk::Expander::new(Some(&format!("Disk attachments · {}", machine.disks.len())));
+        let disk_attachment_word = if machine.disks.len() == 1 {
+            "disk attachment"
+        } else {
+            "disk attachments"
+        };
+        let disks_section = gtk::Expander::new(Some(&format!(
+            "{disk_attachment_word} · {}",
+            machine.disks.len()
+        )));
         disks_section.set_expanded(false);
         disks_section.set_child(Some(&disks_content));
         card.append(&disks_section);
@@ -1147,7 +1168,7 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
     for event in events {
         let timestamp = format_unix_millis(event.timestamp_unix_millis);
         let title = format!("#{} · {} · {}", event.sequence, event.component, event.code);
-        let mut details = vec![event.message.clone()];
+        let mut details = Vec::new();
         if let Some(job_id) = event.job_id.as_deref() {
             details.push(format!("Job: {job_id}"));
         }
@@ -1201,20 +1222,36 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
         heading.append(&title_label);
         heading.append(&severity_label);
 
+        let message_label = gtk::Label::builder()
+            .label(&event.message)
+            .xalign(0.0)
+            .wrap(true)
+            .selectable(true)
+            .build();
+        message_label.add_css_class("body");
+
         let detail = gtk::Label::builder()
             .label(details.join("\n"))
             .xalign(0.0)
             .wrap(true)
             .selectable(true)
             .build();
+        detail.add_css_class("caption");
+        detail.add_css_class("dim-label");
 
-        let timestamp_label = gtk::Label::builder().label(&timestamp).xalign(0.0).build();
+        let timestamp_label = gtk::Label::builder()
+            .label(&format!("Recorded · {timestamp}"))
+            .xalign(0.0)
+            .build();
         timestamp_label.add_css_class("caption");
         timestamp_label.add_css_class("dim-label");
 
         content.append(&heading);
         content.append(&timestamp_label);
-        content.append(&detail);
+        content.append(&message_label);
+        if !details.is_empty() {
+            content.append(&detail);
+        }
 
         if event.context != serde_json::Value::Null {
             let context_json = serde_json::to_string_pretty(&event.context)
