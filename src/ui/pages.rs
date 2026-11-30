@@ -55,7 +55,8 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let (candidates_card, candidates) = metric_card("QCOW2 candidates", "—");
     let (issues_card, discovery_issues) = metric_card("Discovery issues", "—");
     let (active_jobs_card, active_jobs) = metric_card("Active jobs", "—");
-    let secondary_grid = gtk::Grid::builder()
+
+    let inventory_grid = gtk::Grid::builder()
         .column_spacing(12)
         .row_spacing(12)
         .column_homogeneous(true)
@@ -66,12 +67,11 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         verified_card,
         candidates_card,
         issues_card,
-        active_jobs_card,
     ]
     .into_iter()
     .enumerate()
     {
-        secondary_grid.attach(&card, (column % 2) as i32, (column / 2) as i32, 1, 1);
+        inventory_grid.attach(&card, (column % 2) as i32, (column / 2) as i32, 1, 1);
     }
 
     let details = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -79,8 +79,31 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     diagnostics_expander.set_expanded(false);
     diagnostics_expander.set_child(Some(&details));
 
-    let secondary_content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    secondary_content.append(&secondary_grid);
+    let secondary_content = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    let inventory_heading = gtk::Label::builder()
+        .label("Machine inventory")
+        .xalign(0.0)
+        .build();
+    inventory_heading.add_css_class("heading");
+    secondary_content.append(&inventory_heading);
+    secondary_content.append(&inventory_grid);
+
+    let jobs_section = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let jobs_heading = gtk::Label::builder()
+        .label("Job activity")
+        .xalign(0.0)
+        .build();
+    jobs_heading.add_css_class("heading");
+    jobs_section.append(&jobs_heading);
+    jobs_section.append(&active_jobs_card);
+    secondary_content.append(&jobs_section);
+
+    let diagnostics_heading = gtk::Label::builder()
+        .label("Diagnostics")
+        .xalign(0.0)
+        .build();
+    diagnostics_heading.add_css_class("heading");
+    secondary_content.append(&diagnostics_heading);
     secondary_content.append(&diagnostics_expander);
     let secondary_expander = gtk::Expander::new(Some("More details"));
     secondary_expander.set_expanded(false);
@@ -1176,6 +1199,7 @@ pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message
 
 pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &WorkerSnapshot) {
     clear_box(details);
+    details.set_spacing(10);
     // Older installed workers may omit heartbeat_status from GetSnapshot.
     // A ready service with no reported error is still Ready; do not leave the
     // dashboard stuck on Connecting while remaining explicit about heartbeat data.
@@ -1212,13 +1236,18 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
     status.set_text(label);
     set_status_tone(status, tone);
 
-    append_status_section(details, "Worker service");
-    append_status_detail(details, "API version", &snapshot.api_version.to_string());
-    append_status_detail(details, "Service state", &snapshot.status);
-    append_status_section(details, "Heartbeat");
-    append_status_detail(details, "Health", heartbeat);
+    let service = append_status_section(details, "Service");
+    append_status_detail(&service, "API version", &snapshot.api_version.to_string());
+    append_status_detail(&service, "State", &format_job_state(&snapshot.status));
 
-    append_status_section(details, "Inventory");
+    let heartbeat_section = append_status_section(details, "Heartbeat");
+    append_status_detail(
+        &heartbeat_section,
+        "Health",
+        &format_job_state(heartbeat),
+    );
+
+    let inventory_section = append_status_section(details, "Inventory");
     if let Some(inventory) = snapshot.inventory.as_ref() {
         let discovered = inventory.machines.len();
         let verified = inventory
@@ -1232,31 +1261,31 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
             .flat_map(|machine| machine.disks.iter())
             .filter(|disk| disk.declared_candidate)
             .count();
-        append_status_detail(details, "Machines discovered", &discovered.to_string());
-        append_status_detail(details, "Verified GNOME Boxes", &verified.to_string());
+        append_status_detail(&inventory_section, "Machines discovered", &discovered.to_string());
+        append_status_detail(&inventory_section, "Verified GNOME Boxes", &verified.to_string());
         append_status_detail(
-            details,
+            &inventory_section,
             "Declared QCOW2 candidates",
             &candidates.to_string(),
         );
         append_status_detail(
-            details,
+            &inventory_section,
             "Discovery issues",
             &inventory.issues.len().to_string(),
         );
-        append_status_detail(details, "Libvirt connection", &inventory.connection_uri);
+        append_status_detail(&inventory_section, "Libvirt connection", &inventory.connection_uri);
     } else {
-        append_status_detail(details, "Availability", "Inventory is not available yet");
+        append_status_detail(&inventory_section, "Availability", "Inventory is not available yet");
     }
 
-    append_status_section(details, "Worker activity");
+    let activity = append_status_section(details, "Worker activity");
     let refresh = snapshot
         .last_refresh_unix_seconds
         .map(format_unix_seconds)
         .unwrap_or_else(|| "Not reported".to_owned());
-    append_status_detail(details, "Last refresh", &refresh);
+    append_status_detail(&activity, "Last refresh", &refresh);
     if let Some(message) = snapshot.last_error.as_deref() {
-        append_status_detail(details, "Last error", message);
+        append_status_detail(&activity, "Last error", message);
     }
 }
 
@@ -1347,15 +1376,31 @@ pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]
     );
 }
 
-fn append_status_section(container: &gtk::Box, title: &str) {
-    let heading = gtk::Label::builder().label(title).xalign(0.0).build();
+fn append_status_section(container: &gtk::Box, title: &str) -> gtk::Box {
+    let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    section.add_css_class("card");
+    section.set_margin_start(4);
+    section.set_margin_end(4);
+    section.set_margin_top(2);
+    section.set_margin_bottom(2);
+
+    let heading = gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .build();
     heading.add_css_class("heading");
-    heading.set_margin_top(4);
-    container.append(&heading);
+    heading.set_margin_top(12);
+    heading.set_margin_start(14);
+    heading.set_margin_end(14);
+    section.append(&heading);
+    container.append(&section);
+    section
 }
 
 fn append_status_detail(container: &gtk::Box, key: &str, value: &str) {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.set_margin_start(14);
+    row.set_margin_end(14);
     let key_label = gtk::Label::builder()
         .label(key)
         .xalign(0.0)
