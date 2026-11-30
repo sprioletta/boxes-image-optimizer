@@ -718,7 +718,9 @@ mod tests {
         let database = root.join("jobs.sqlite3");
         let job_store = Arc::new(JobStore::open(&database).unwrap());
         let instance_id = "heartbeat-guard-test";
-        job_store.register_worker_heartbeat(instance_id, std::process::id()).unwrap();
+        job_store
+            .register_worker_heartbeat(instance_id, std::process::id())
+            .unwrap();
 
         let registration = WorkerHeartbeatRegistration {
             job_store: Arc::clone(&job_store),
