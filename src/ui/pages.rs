@@ -597,8 +597,7 @@ pub fn job_as_text(job: &JobRecord, transitions: &[JobTransition]) -> String {
 pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &RecoveryPlan) {
     clear_list(list);
     status.set_text(if plan.entries.is_empty() {
-        "No jobs require reconciliation · assessment complete · no operation was resumed"
-            .to_owned()
+        "No jobs require reconciliation · assessment complete · no operation was resumed".to_owned()
     } else {
         format!(
             "{} job(s) require reconciliation · assessment only · no operation is resumed",
