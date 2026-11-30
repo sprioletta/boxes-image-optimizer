@@ -1090,11 +1090,7 @@ pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message
     list.append(&list_row("Could not load event history", message));
 }
 
-pub fn update_worker_status(
-    status: &gtk::Label,
-    details: &gtk::Box,
-    snapshot: &WorkerSnapshot,
-) {
+pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &WorkerSnapshot) {
     clear_box(details);
     let heartbeat = snapshot.heartbeat_status.as_deref().unwrap_or("unknown");
     let tone = if matches!(heartbeat, "error" | "ownership_lost") {
@@ -1126,20 +1122,31 @@ pub fn update_worker_status(
     append_status_section(details, "Inventory");
     if let Some(inventory) = snapshot.inventory.as_ref() {
         let discovered = inventory.machines.len();
-        let verified = inventory.machines.iter()
-            .filter(|machine| machine.trust == "BoxesCreated").count();
-        let candidates = inventory.machines.iter()
+        let verified = inventory
+            .machines
+            .iter()
+            .filter(|machine| machine.trust == "BoxesCreated")
+            .count();
+        let candidates = inventory
+            .machines
+            .iter()
             .flat_map(|machine| machine.disks.iter())
-            .filter(|disk| disk.declared_candidate).count();
+            .filter(|disk| disk.declared_candidate)
+            .count();
         append_status_detail(details, "Machines discovered", &discovered.to_string());
         append_status_detail(details, "Verified GNOME Boxes", &verified.to_string());
-        append_status_detail(details, "Declared QCOW2 candidates", &candidates.to_string());
+        append_status_detail(
+            details,
+            "Declared QCOW2 candidates",
+            &candidates.to_string(),
+        );
     } else {
         append_status_detail(details, "Availability", "Inventory is not available yet");
     }
 
     append_status_section(details, "Worker activity");
-    let refresh = snapshot.last_refresh_unix_seconds
+    let refresh = snapshot
+        .last_refresh_unix_seconds
         .map(format_unix_seconds)
         .unwrap_or_else(|| "Not reported".to_owned());
     append_status_detail(details, "Last refresh", &refresh);
