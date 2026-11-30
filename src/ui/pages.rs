@@ -330,7 +330,7 @@ pub fn show_jobs_unavailable(status: &gtk::Label, list: &gtk::ListBox, message: 
     list.append(&list_row("Could not load jobs", message));
 }
 
-pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox) {
+pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
     page.set_margin_top(18);
     page.set_margin_bottom(18);
@@ -349,9 +349,16 @@ pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox) {
         .child(&list)
         .build();
 
-    page.append(&status);
+    let copy_button = gtk::Button::with_label("Copy event log");
+    copy_button.set_sensitive(false);
+    let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    status_row.append(&status);
+    status.set_hexpand(true);
+    status_row.append(&copy_button);
+
+    page.append(&status_row);
     page.append(&scroller);
-    (page, status, list)
+    (page, status, list, copy_button)
 }
 
 pub fn preferences() -> adw::StatusPage {
@@ -560,6 +567,47 @@ fn metadata_label(text: &str) -> gtk::Label {
     label.add_css_class("caption");
     label.add_css_class("dim-label");
     label
+}
+
+pub fn events_as_text(events: &[AuditEvent]) -> String {
+    let mut output = String::new();
+    for event in events {
+        output.push_str(&format!(
+            "#{} [{}] {} · {}\n{}\nTimestamp: {}\n",
+            event.sequence,
+            event.severity,
+            event.component,
+            event.code,
+            event.message,
+            format_unix_millis(event.timestamp_unix_millis)
+        ));
+        for (label, value) in [
+            ("Job", event.job_id.as_deref()),
+            ("Machine", event.machine_id.as_deref()),
+            ("Disk", event.disk_id.as_deref()),
+            ("Stage", event.stage.as_deref()),
+        ] {
+            if let Some(value) = value {
+                output.push_str(&format!("{label}: {value}\n"));
+            }
+        }
+        if let Some(duration_ms) = event.duration_ms {
+            output.push_str(&format!("Duration: {duration_ms} ms\n"));
+        }
+        output.push_str(&format!(
+            "Redaction policy version: {}\n",
+            event.redaction_version
+        ));
+        if event.context != serde_json::Value::Null {
+            let context = serde_json::to_string_pretty(&event.context)
+                .unwrap_or_else(|_| "Event context unavailable".to_owned());
+            output.push_str("Event context · JSON:\n");
+            output.push_str(&context);
+            output.push('\n');
+        }
+        output.push('\n');
+    }
+    output
 }
 
 pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEvent]) {
