@@ -116,19 +116,8 @@ impl WorkerRuntime {
         // Never resume work merely because it was active before a worker exit.
         // Persist an Interrupted transition and require a separate recovery
         // coordinator to reconcile the machine, disk and source-file identity.
-        let interrupted_jobs = job_store.interrupt_active_jobs_after_restart()?;
-        if interrupted_jobs > 0 {
-            let mut event = NewAuditEvent::new(
-                "WARN",
-                "jobs",
-                "jobs.interrupted_on_worker_restart",
-                "Active jobs were marked interrupted; reconciliation is required before resuming",
-            );
-            event.context = json!({ "interrupted_job_count": interrupted_jobs });
-            event_store
-                .append(event)
-                .map_err(|error| format!("cannot persist worker recovery event: {error}"))?;
-        }
+        job_store.interrupt_active_jobs_after_restart()?;
+        persist_restart_interruption_events(&job_store, &event_store)?;
 
         event_store
             .append(NewAuditEvent::new(
@@ -384,6 +373,38 @@ impl WorkerRuntime {
             }
         }
     }
+}
+
+/// Retry audit delivery for every durable worker-restart interruption.
+/// Each job/transition pair is idempotent, so a failed append is retried on the
+/// next worker start without duplicating an already persisted observation.
+fn persist_restart_interruption_events(
+    job_store: &JobStore,
+    event_store: &EventStore,
+) -> Result<usize, String> {
+    let transitions = job_store.restart_interruption_transitions()?;
+    let mut appended = 0;
+    for transition in transitions {
+        let mut event = NewAuditEvent::new(
+            "WARN",
+            "jobs",
+            "jobs.interrupted_on_worker_restart",
+            "Job was interrupted by worker restart; reconciliation is required before resuming",
+        );
+        event.job_id = Some(transition.job_id);
+        event.context = json!({
+            "transition_sequence": transition.sequence,
+            "from_state": transition.from_state,
+            "to_state": transition.to_state,
+            "timestamp_ms": transition.timestamp_ms
+        });
+        if event_store
+            .append_if_context_changed_for_job_code(event)?
+        {
+            appended += 1;
+        }
+    }
+    Ok(appended)
 }
 
 /// Persist a fresh metadata-only observation when the latest durable
