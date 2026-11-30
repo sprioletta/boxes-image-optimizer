@@ -350,8 +350,14 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
     let properties = gtk::Label::builder()
         .label(&format!(
             "{} · {} · {} · {}",
-            bus, format, attachment.source_type, 
-            if attachment.read_only { "Read-only" } else { "Writable" }
+            bus,
+            format,
+            attachment.source_type,
+            if attachment.read_only {
+                "Read-only"
+            } else {
+                "Writable"
+            }
         ))
         .xalign(0.0)
         .wrap(true)
