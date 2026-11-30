@@ -413,11 +413,6 @@ fn persist_recovery_disposition_observations(
             "reasons": entry.reasons,
             "artifact_inspection": entry.artifact_inspection
         });
-        let previous = event_store.latest_context_for_job_code(&entry.job_id, EVENT_CODE)?;
-        if previous.as_ref() == Some(&context) {
-            continue;
-        }
-
         let mut event = NewAuditEvent::new(
             "WARN",
             "recovery",
@@ -428,7 +423,7 @@ fn persist_recovery_disposition_observations(
         event.machine_id = Some(entry.machine_id.clone());
         event.disk_id = Some(entry.disk_id.clone());
         event.context = context;
-        event_store.append(event)?;
+        event_store.append_if_context_changed_for_job_code(event)?;
     }
     Ok(())
 }
