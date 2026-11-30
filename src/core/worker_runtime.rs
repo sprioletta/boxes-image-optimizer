@@ -32,6 +32,7 @@ const WORKER_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 pub struct WorkerSnapshot {
     pub api_version: u32,
     pub status: &'static str,
+    pub heartbeat_status: &'static str,
     pub last_refresh_unix_seconds: Option<u64>,
     pub inventory: Option<MachineInventory>,
     pub last_error: Option<String>,
@@ -42,6 +43,7 @@ impl Default for WorkerSnapshot {
         Self {
             api_version: WORKER_API_VERSION,
             status: "starting",
+            heartbeat_status: "starting",
             last_refresh_unix_seconds: None,
             inventory: None,
             last_error: None,
@@ -131,6 +133,8 @@ impl WorkerRuntime {
             .map_err(|error| format!("cannot persist worker startup event: {error}"))?;
 
         let (heartbeat_sender, heartbeat_receiver) = mpsc::channel();
+        let snapshot = Arc::new(RwLock::new(WorkerSnapshot::default()));
+        let heartbeat_snapshot = Arc::clone(&snapshot);
         let heartbeat_store = Arc::clone(&job_store);
         let heartbeat_events = Arc::clone(&event_store);
         let heartbeat_instance = worker_lease.instance_id().to_owned();
@@ -146,14 +150,16 @@ impl WorkerRuntime {
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         match heartbeat_store.update_worker_heartbeat(&heartbeat_instance) {
-                            Ok(true) => {}
+                            Ok(true) => update_heartbeat_status(&heartbeat_snapshot, "healthy"),
                             Ok(false) => {
+                                update_heartbeat_status(&heartbeat_snapshot, "ownership_lost");
                                 append_event(&heartbeat_events, NewAuditEvent::new(
                                     "ERROR", "worker", "worker.heartbeat.ownership_lost",
                                     "Worker heartbeat record no longer belongs to this instance",
                                 ));
                             }
                             Err(error) => {
+                                update_heartbeat_status(&heartbeat_snapshot, "error");
                                 let mut event = NewAuditEvent::new(
                                     "ERROR", "worker", "worker.heartbeat.failed",
                                     "Worker heartbeat could not be persisted",
@@ -167,7 +173,6 @@ impl WorkerRuntime {
             })
             .map_err(|error| format!("cannot start worker heartbeat thread: {error}"))?;
 
-        let snapshot = Arc::new(RwLock::new(WorkerSnapshot::default()));
         let (refresh_sender, refresh_receiver) = mpsc::sync_channel(1);
         let worker_snapshot = Arc::clone(&snapshot);
         let worker_event_store = Arc::clone(&event_store);
@@ -374,6 +379,14 @@ impl WorkerRuntime {
                 Err("worker inventory thread is unavailable".to_owned())
             }
         }
+    }
+}
+
+
+/// Update the externally visible heartbeat health independently of inventory status.
+fn update_heartbeat_status(snapshot: &RwLock<WorkerSnapshot>, status: &'static str) {
+    if let Ok(mut current) = snapshot.write() {
+        current.heartbeat_status = status;
     }
 }
 
@@ -826,6 +839,7 @@ mod tests {
 
         assert_eq!(json["api_version"], WORKER_API_VERSION);
         assert_eq!(json["status"], "starting");
+        assert_eq!(json["heartbeat_status"], "starting");
         assert!(json["inventory"].is_null());
         assert!(json["last_error"].is_null());
     }
