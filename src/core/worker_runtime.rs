@@ -13,6 +13,7 @@ use serde_json::json;
 
 use super::event_store::{EventStore, NewAuditEvent};
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
+use super::job_store::{JobStore, JobTransition};
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
 
 pub const WORKER_API_VERSION: u32 = 1;
@@ -45,6 +46,7 @@ pub struct WorkerRuntime {
     snapshot: Arc<RwLock<WorkerSnapshot>>,
     refresh_sender: mpsc::SyncSender<()>,
     event_store: Arc<EventStore>,
+    job_store: Arc<JobStore>,
 }
 
 impl WorkerRuntime {
@@ -52,6 +54,7 @@ impl WorkerRuntime {
     /// per-user libvirt session and a durable per-user event database.
     pub fn start() -> Result<Arc<Self>, String> {
         let event_store = Arc::new(EventStore::open_default()?);
+        let job_store = Arc::new(JobStore::open_default()?);
         event_store
             .append(NewAuditEvent::new(
                 "INFO",
@@ -87,6 +90,7 @@ impl WorkerRuntime {
             snapshot,
             refresh_sender,
             event_store,
+            job_store,
         }))
     }
 
@@ -104,6 +108,25 @@ impl WorkerRuntime {
     /// responses and SQLite work on the GTK main thread.
     pub fn recent_events_json(&self, limit: usize) -> Result<String, String> {
         self.event_store.recent_json(limit.min(EVENT_HISTORY_LIMIT))
+    }
+
+    /// Return a bounded list of durable jobs without performing disk I/O.
+    pub fn list_jobs_json(&self, limit: usize) -> Result<String, String> {
+        let jobs = self.job_store.list(limit.min(200))?;
+        serde_json::to_string(&jobs).map_err(|error| format!("cannot serialize jobs: {error}"))
+    }
+
+    /// Return one durable job record as JSON.
+    pub fn get_job_json(&self, id: &str) -> Result<String, String> {
+        let job = self.job_store.get(id)?;
+        serde_json::to_string(&job).map_err(|error| format!("cannot serialize job: {error}"))
+    }
+
+    /// Return the append-only transition history for one job.
+    pub fn job_transitions_json(&self, id: &str) -> Result<String, String> {
+        let transitions: Vec<JobTransition> = self.job_store.transitions(id)?;
+        serde_json::to_string(&transitions)
+            .map_err(|error| format!("cannot serialize job history: {error}"))
     }
 
     /// Queue an asynchronous inventory refresh.
