@@ -72,10 +72,9 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
 
     if inventory.machines.is_empty() {
         list.append(&list_row(
-            "No verified GNOME Boxes machines found",
+            "No GNOME Boxes machines found",
             "The worker is connected, but its current inventory contains no visible machines.",
         ));
-        return;
     }
 
     for machine in &inventory.machines {
@@ -106,6 +105,7 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
                 .target_device
                 .as_deref()
                 .unwrap_or(disk.id.as_str());
+            let bus = attachment.target_bus.as_deref().unwrap_or("bus unknown");
             let format = attachment.driver_format.as_deref().unwrap_or("format unknown");
             let source = attachment.source.as_deref().unwrap_or("source unavailable");
             let eligibility = if disk.declared_candidate {
@@ -120,12 +120,20 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
                 "Not currently eligible"
             };
             details.push(format!(
-                "{target} · {format} · {}\n{source}\n{eligibility}",
+                "{target} · {bus} · {format} · {}\n{source}\n{eligibility}",
                 attachment.source_type
             ));
         }
 
         list.append(&list_row(&machine.name, &details.join("\n")));
+    }
+
+    for issue in &inventory.issues {
+        let domain = issue.domain_name.as_deref().unwrap_or("Unknown domain");
+        list.append(&list_row(
+            &format!("Discovery issue — {domain}"),
+            &issue.message,
+        ));
     }
 }
 
@@ -220,8 +228,8 @@ fn list_row(title: &str, description: &str) -> gtk::ListBoxRow {
         .label(title)
         .xalign(0.0)
         .wrap(true)
-        .css_classes(["heading"])
         .build();
+    heading.add_css_class("heading");
     let detail = gtk::Label::builder()
         .label(description)
         .xalign(0.0)
