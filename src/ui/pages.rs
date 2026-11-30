@@ -101,8 +101,14 @@ pub fn jobs() -> (
     page.append(&list_scroller);
     page.append(&detail_heading);
     page.append(&detail);
-    page.append(&history_heading);
-    page.append(&history_scroller);
+
+    let history_content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    history_content.append(&history_heading);
+    history_content.append(&history_scroller);
+    let history_section = gtk::Expander::new(Some("Transition history"));
+    history_section.set_expanded(false);
+    history_section.set_child(Some(&history_content));
+    page.append(&history_section);
 
     let recovery_status = body_label("Loading recovery assessment…");
     let recovery_list = gtk::ListBox::builder()
