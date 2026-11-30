@@ -240,6 +240,25 @@ mod tests {
     }
 
     #[test]
+    fn wal_remains_anchored_when_the_database_directory_is_renamed() {
+        let directory = private_test_dir();
+        let renamed = directory.with_extension("renamed");
+        let path = directory.join("audit.sqlite3");
+        let (connection, pinned_directory) = open_database(&path).unwrap();
+        connection.pragma_update(None, "journal_mode", "WAL").unwrap();
+        connection.execute_batch("CREATE TABLE sample(value TEXT);").unwrap();
+
+        std::fs::rename(&directory, &renamed).unwrap();
+        connection.execute("INSERT INTO sample VALUES('after-rename')", []).unwrap();
+        assert!(renamed.join("audit.sqlite3-wal").exists());
+        assert!(renamed.join("audit.sqlite3-shm").exists());
+
+        drop(connection);
+        drop(pinned_directory);
+        std::fs::remove_dir_all(renamed).unwrap();
+    }
+
+    #[test]
     fn rejects_symlink_in_database_parent_path() {
         let directory = private_test_dir();
         let real = directory.join("real");
