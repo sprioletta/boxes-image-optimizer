@@ -26,6 +26,38 @@ pub struct SourceFileIdentity {
     pub changed_nanoseconds: i64,
 }
 
+/// Versioned envelope for durable source-file fingerprints.
+/// Unknown versions are rejected rather than interpreted as current metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceFileFingerprint {
+    pub version: u32,
+    pub identity: SourceFileIdentity,
+}
+
+impl SourceFileFingerprint {
+    pub const CURRENT_VERSION: u32 = 1;
+
+    pub fn encode(identity: SourceFileIdentity) -> Result<String, String> {
+        serde_json::to_string(&Self {
+            version: Self::CURRENT_VERSION,
+            identity,
+        })
+        .map_err(|error| format!("cannot serialize versioned source fingerprint: {error}"))
+    }
+
+    pub fn decode(value: &str) -> Result<Self, String> {
+        let fingerprint: Self = serde_json::from_str(value)
+            .map_err(|error| format!("stored source fingerprint is invalid: {error}"))?;
+        if fingerprint.version != Self::CURRENT_VERSION {
+            return Err(format!(
+                "unsupported source fingerprint version: {}",
+                fingerprint.version
+            ));
+        }
+        Ok(fingerprint)
+    }
+}
+
 impl SourceFileIdentity {
     /// Inspect metadata only. symlink_metadata does not follow a final symlink;
     /// no file contents are read and no filesystem state is changed.
@@ -60,16 +92,14 @@ impl SourceFileIdentity {
 
     /// Encode the identity for durable storage in a job record.
     pub fn to_fingerprint(&self) -> Result<String, String> {
-        serde_json::to_string(self)
-            .map_err(|error| format!("cannot serialize source file identity: {error}"))
+        SourceFileFingerprint::encode(self.clone())
     }
 
     /// Compare current metadata with a previously stored identity.
     /// Invalid or legacy fingerprints are errors and must fail closed.
     pub fn matches_fingerprint(path: &Path, fingerprint: &str) -> Result<bool, String> {
-        let expected: Self = serde_json::from_str(fingerprint)
-            .map_err(|error| format!("stored source fingerprint is invalid: {error}"))?;
-        Ok(Self::inspect(path)? == expected)
+        let expected = SourceFileFingerprint::decode(fingerprint)?;
+        Ok(Self::inspect(path)? == expected.identity)
     }
 }
 
@@ -320,6 +350,28 @@ mod tests {
 
         std::fs::remove_file(alias).unwrap();
         std::fs::remove_file(original).unwrap();
+    }
+
+    #[test]
+    fn source_fingerprint_is_versioned_and_rejects_unknown_versions() {
+        let identity = SourceFileIdentity {
+            device: 1,
+            inode: 2,
+            link_count: 1,
+            size: 3,
+            modified_seconds: 4,
+            modified_nanoseconds: 5,
+            changed_seconds: 6,
+            changed_nanoseconds: 7,
+        };
+        let encoded = SourceFileFingerprint::encode(identity.clone()).unwrap();
+        let decoded = SourceFileFingerprint::decode(&encoded).unwrap();
+        assert_eq!(decoded.version, SourceFileFingerprint::CURRENT_VERSION);
+        assert_eq!(decoded.identity, identity);
+
+        let unsupported = encoded.replace("\"version\":1", "\"version\":999");
+        assert!(SourceFileFingerprint::decode(&unsupported).is_err());
+        assert!(SourceFileFingerprint::decode("legacy-fingerprint").is_err());
     }
 
     #[test]
