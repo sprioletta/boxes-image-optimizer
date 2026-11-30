@@ -607,11 +607,7 @@ fn refresh_inventory(
     }
 }
 
-fn run_refresh_loop(
-    mut refresh: impl FnMut(),
-    receiver: mpsc::Receiver<()>,
-    interval: Duration,
-) {
+fn run_refresh_loop(mut refresh: impl FnMut(), receiver: mpsc::Receiver<()>, interval: Duration) {
     loop {
         refresh();
         match receiver.recv_timeout(interval) {
