@@ -13,10 +13,12 @@ use serde::Serialize;
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
 
+pub const WORKER_API_VERSION: u32 = 1;
 pub const INVENTORY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkerSnapshot {
+    pub api_version: u32,
     pub status: &'static str,
     pub last_refresh_unix_seconds: Option<u64>,
     pub inventory: Option<MachineInventory>,
@@ -26,6 +28,7 @@ pub struct WorkerSnapshot {
 impl Default for WorkerSnapshot {
     fn default() -> Self {
         Self {
+            api_version: WORKER_API_VERSION,
             status: "starting",
             last_refresh_unix_seconds: None,
             inventory: None,
@@ -116,5 +119,22 @@ fn refresh_inventory(
                 // Preserve the last known good inventory on transient failures.
             }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initial_snapshot_exposes_versioned_starting_state() {
+        let snapshot = WorkerSnapshot::default();
+        let json = serde_json::to_value(snapshot).unwrap();
+
+        assert_eq!(json["api_version"], WORKER_API_VERSION);
+        assert_eq!(json["status"], "starting");
+        assert!(json["inventory"].is_null());
+        assert!(json["last_error"].is_null());
     }
 }
