@@ -344,7 +344,6 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                             }
                         }
                     }
-                }
                     if let Ok(json) = proxy.call::<_, _, String>("GetRecoveryPlan", &()) {
                         match serde_json::from_str::<RecoveryPlan>(&json) {
                             Ok(plan) if plan.api_version == 1 => { let _ = events.send(ClientEvent::RecoveryPlan(plan)); }
