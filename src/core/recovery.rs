@@ -90,6 +90,11 @@ impl SourceFileLock {
         &self.identity
     }
 
+    /// Return the exact descriptor held by this guard for procfs self-exclusion.
+    pub fn raw_fd(&self) -> i32 {
+        self.file.as_raw_fd()
+    }
+
     /// Recheck both the held descriptor and pathname before a future operation.
     pub fn revalidate(&self, path: &Path) -> Result<(), String> {
         let metadata = self
@@ -139,10 +144,23 @@ pub fn inspect_linux_open_handles(source: &SourceFileIdentity) -> OpenHandleInsp
     inspect_linux_open_handles_at(source, Path::new("/proc"), None)
 }
 
+/// Inspect handles while excluding only the exact descriptor owned by the lock.
+/// Other descriptors in the worker process remain visible and are reported.
+pub fn inspect_linux_open_handles_with_lock(
+    source: &SourceFileIdentity,
+    lock: &SourceFileLock,
+) -> OpenHandleInspection {
+    inspect_linux_open_handles_at(
+        source,
+        Path::new("/proc"),
+        Some((std::process::id(), lock.raw_fd() as u32)),
+    )
+}
+
 fn inspect_linux_open_handles_at(
     source: &SourceFileIdentity,
     proc_root: &Path,
-    ignored_pid: Option<u32>,
+    ignored_descriptor: Option<(u32, u32)>,
 ) -> OpenHandleInspection {
     use std::os::unix::fs::MetadataExt;
 
@@ -175,9 +193,6 @@ fn inspect_linux_open_handles_at(
         else {
             continue;
         };
-        if Some(pid) == ignored_pid {
-            continue;
-        }
         let fd_dir = entry.path().join("fd");
         let descriptors = match std::fs::read_dir(&fd_dir) {
             Ok(descriptors) => descriptors,
@@ -201,6 +216,13 @@ fn inspect_linux_open_handles_at(
                     continue;
                 }
             };
+            let descriptor_number = descriptor
+                .file_name()
+                .to_str()
+                .and_then(|name| name.parse::<u32>().ok());
+            if ignored_descriptor == descriptor_number.map(|fd| (pid, fd)) {
+                continue;
+            }
             match std::fs::metadata(descriptor.path()) {
                 Ok(metadata)
                     if metadata.dev() == source.device && metadata.ino() == source.inode =>
@@ -750,6 +772,30 @@ mod tests {
             assess_recovery(&complete_evidence()),
             RecoveryAssessment::EvidenceConsistentAwaitingCoordinator
         );
+    }
+
+    #[test]
+    fn open_handle_scan_ignores_only_the_exact_worker_lock_descriptor() {
+        let path = temporary_path("ignored-lock-fd");
+        std::fs::write(&path, b"descriptor inspection").unwrap();
+        let identity = SourceFileIdentity::inspect(&path).unwrap();
+        let lock = SourceFileLock::acquire(&path, &identity).unwrap();
+
+        assert_eq!(
+            inspect_linux_open_handles_with_lock(&identity, &lock),
+            OpenHandleInspection::NoMatchingHandlesObserved
+        );
+
+        let second_handle = File::open(&path).unwrap();
+        assert!(matches!(
+            inspect_linux_open_handles_with_lock(&identity, &lock),
+            OpenHandleInspection::MatchingProcessHandles { ref process_ids }
+                if process_ids.contains(&std::process::id())
+        ));
+
+        drop(second_handle);
+        drop(lock);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
