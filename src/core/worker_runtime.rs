@@ -37,15 +37,15 @@ impl Default for WorkerSnapshot {
 /// Shared read-only view of the worker's latest discovery state.
 pub struct WorkerRuntime {
     snapshot: Arc<RwLock<WorkerSnapshot>>,
-    refresh_sender: mpsc::Sender<()>,
+    refresh_sender: mpsc::SyncSender<()>,
 }
 
 impl WorkerRuntime {
     /// Start the background discovery loop using the native GNOME Boxes
     /// per-user libvirt session. The first refresh is requested immediately.
-    pub fn start() -> Arc<Self> {
+    pub fn start() -> Result<Arc<Self>, String> {
         let snapshot = Arc::new(RwLock::new(WorkerSnapshot::default()));
-        let (refresh_sender, refresh_receiver) = mpsc::channel();
+        let (refresh_sender, refresh_receiver) = mpsc::sync_channel(1);
         let worker_snapshot = Arc::clone(&snapshot);
 
         thread::Builder::new()
@@ -63,7 +63,7 @@ impl WorkerRuntime {
                     }
                 }
             })
-            .expect("worker inventory thread must be spawnable");
+            .map_err(|error| format!("cannot start worker inventory thread: {error}"))?;
 
         Arc::new(Self {
             snapshot,
