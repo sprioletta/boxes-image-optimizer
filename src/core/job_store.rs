@@ -132,6 +132,57 @@ impl JobStore {
         tx.commit().map_err(|e| e.to_string())?;
         Ok(record)
     }
+    /// Conservatively mark work that was active when the worker stopped.
+    ///
+    /// Queued jobs are left untouched because no execution had begun. Active
+    /// jobs become Interrupted and require explicit reconciliation before any
+    /// future action. The state update and history entry are one transaction.
+    pub fn interrupt_active_jobs_after_restart(&self) -> Result<usize, String> {
+        const ACTIVE_STATES: &[&str] = &[
+            "validating",
+            "preparing",
+            "backing_up",
+            "compressing",
+            "verifying",
+            "installing",
+        ];
+        let now = now_ms()?;
+        let mut c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let tx = c.transaction().map_err(|e| e.to_string())?;
+        let placeholders = std::iter::repeat_n("?", ACTIVE_STATES.len())
+            .collect::<Vec<_>>()
+            .join(",");
+        let sql = format!(
+            "SELECT id,state FROM jobs WHERE state IN ({placeholders}) ORDER BY created_at_ms"
+        );
+        let active = {
+            let mut statement = tx.prepare(&sql).map_err(|e| e.to_string())?;
+            let rows = statement
+                .query_map(rusqlite::params_from_iter(ACTIVE_STATES.iter()), |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        };
+
+        for (id, state_text) in &active {
+            let previous = parse(state_text)?;
+            tx.execute(
+                "UPDATE jobs SET state='interrupted',updated_at_ms=?2,error=NULL WHERE id=?1 AND state=?3",
+                params![id, now, state_text],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,?2,'interrupted',?3,'Worker restarted while this job was active; reconciliation is required before resuming')",
+                params![id, state_name(previous), now],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(active.len())
+    }
+
     pub fn get(&self, id: &str) -> Result<JobRecord, String> {
         let c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
         read_job(&c, id)
@@ -320,6 +371,30 @@ mod tests {
         drop(s);
         cleanup(&p);
     }
+    #[test]
+    fn restart_marks_active_jobs_interrupted_but_preserves_queued_jobs() {
+        let p = p();
+        let s = JobStore::open(&p).unwrap();
+        s.create_queued("queued", "m", "d", "/queued", "fp").unwrap();
+        s.create_queued("active", "m", "d", "/active", "fp").unwrap();
+        s.transition("active", JobState::Validating, None).unwrap();
+        s.transition("active", JobState::Preparing, None).unwrap();
+
+        assert_eq!(s.interrupt_active_jobs_after_restart().unwrap(), 1);
+        assert_eq!(s.get("queued").unwrap().state, JobState::Queued);
+        assert_eq!(s.get("active").unwrap().state, JobState::Interrupted);
+
+        let history = s.transitions("active").unwrap();
+        assert_eq!(history.len(), 4);
+        assert_eq!(history.last().unwrap().from_state, Some(JobState::Preparing));
+        assert_eq!(history.last().unwrap().to_state, JobState::Interrupted);
+        assert!(history.last().unwrap().detail.as_deref().unwrap().contains("reconciliation"));
+
+        assert_eq!(s.interrupt_active_jobs_after_restart().unwrap(), 0);
+        drop(s);
+        cleanup(&p);
+    }
+
     #[test]
     fn rejects_duplicate_id() {
         let p = p();
