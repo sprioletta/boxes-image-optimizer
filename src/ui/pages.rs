@@ -1,3 +1,5 @@
+use gtk::prelude::*;
+
 use super::worker_client::{MachineInventory, WorkerSnapshot};
 
 pub fn overview() -> (gtk::Box, gtk::Label) {
