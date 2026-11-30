@@ -1286,6 +1286,11 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
     }
 }
 
+pub fn reset_overview_job_metrics(metrics: &OverviewMetrics) {
+    metrics.active_jobs.set_text("—");
+    metrics.attention_jobs.set_text("—");
+}
+
 pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]) {
     let active = jobs
         .iter()
