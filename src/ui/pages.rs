@@ -349,7 +349,7 @@ pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
         .child(&list)
         .build();
 
-    let copy_button = gtk::Button::with_label("Copy event log");
+    let copy_button = gtk::Button::with_label("Copy loaded events");
     copy_button.set_sensitive(false);
     let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     status_row.append(&status);
@@ -613,7 +613,7 @@ pub fn events_as_text(events: &[AuditEvent]) -> String {
 pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEvent]) {
     clear_list(list);
     status.set_text(&format!(
-        "{} persisted event(s) · newest first · history retained by the worker",
+        "Showing latest {} event(s) · newest first · full history retained by the worker",
         events.len()
     ));
 
