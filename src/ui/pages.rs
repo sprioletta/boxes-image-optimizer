@@ -62,14 +62,9 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         .column_homogeneous(true)
         .hexpand(true)
         .build();
-    for (column, card) in [
-        running_card,
-        verified_card,
-        candidates_card,
-        issues_card,
-    ]
-    .into_iter()
-    .enumerate()
+    for (column, card) in [running_card, verified_card, candidates_card, issues_card]
+        .into_iter()
+        .enumerate()
     {
         inventory_grid.attach(&card, (column % 2) as i32, (column / 2) as i32, 1, 1);
     }
@@ -1241,11 +1236,7 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
     append_status_detail(&service, "State", &format_job_state(&snapshot.status));
 
     let heartbeat_section = append_status_section(details, "Heartbeat");
-    append_status_detail(
-        &heartbeat_section,
-        "Health",
-        &format_job_state(heartbeat),
-    );
+    append_status_detail(&heartbeat_section, "Health", &format_job_state(heartbeat));
 
     let inventory_section = append_status_section(details, "Inventory");
     if let Some(inventory) = snapshot.inventory.as_ref() {
@@ -1261,8 +1252,16 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
             .flat_map(|machine| machine.disks.iter())
             .filter(|disk| disk.declared_candidate)
             .count();
-        append_status_detail(&inventory_section, "Machines discovered", &discovered.to_string());
-        append_status_detail(&inventory_section, "Verified GNOME Boxes", &verified.to_string());
+        append_status_detail(
+            &inventory_section,
+            "Machines discovered",
+            &discovered.to_string(),
+        );
+        append_status_detail(
+            &inventory_section,
+            "Verified GNOME Boxes",
+            &verified.to_string(),
+        );
         append_status_detail(
             &inventory_section,
             "Declared QCOW2 candidates",
@@ -1273,9 +1272,17 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
             "Discovery issues",
             &inventory.issues.len().to_string(),
         );
-        append_status_detail(&inventory_section, "Libvirt connection", &inventory.connection_uri);
+        append_status_detail(
+            &inventory_section,
+            "Libvirt connection",
+            &inventory.connection_uri,
+        );
     } else {
-        append_status_detail(&inventory_section, "Availability", "Inventory is not available yet");
+        append_status_detail(
+            &inventory_section,
+            "Availability",
+            "Inventory is not available yet",
+        );
     }
 
     let activity = append_status_section(details, "Worker activity");
@@ -1384,10 +1391,7 @@ fn append_status_section(container: &gtk::Box, title: &str) -> gtk::Box {
     section.set_margin_top(2);
     section.set_margin_bottom(2);
 
-    let heading = gtk::Label::builder()
-        .label(title)
-        .xalign(0.0)
-        .build();
+    let heading = gtk::Label::builder().label(title).xalign(0.0).build();
     heading.add_css_class("heading");
     heading.set_margin_top(12);
     heading.set_margin_start(14);
