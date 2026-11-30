@@ -466,7 +466,12 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
         } else {
             job_state_css_class(&job.state)
         };
-        list.append(&list_row_with_tag(&state, &description, &state, tone));
+        list.append(&list_row_with_tag(
+            &format!("{} · {}", job.machine_id, job.disk_id),
+            &description,
+            &state,
+            tone,
+        ));
     }
 }
 
