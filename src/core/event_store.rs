@@ -1,6 +1,5 @@
 //! Worker-owned SQLite storage for durable, structured audit events.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -497,9 +496,9 @@ mod tests {
             assert_eq!(events[0].message, "worker started");
             assert_eq!(events[0].context["source"], "unit-test");
         }
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
-        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
     #[test]
@@ -539,9 +538,9 @@ mod tests {
         );
 
         drop(store);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
-        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
     #[test]
@@ -592,9 +591,9 @@ mod tests {
         );
 
         drop(store);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
-        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
     #[test]
@@ -665,9 +664,9 @@ mod tests {
             assert_eq!(events[1].context["token"], "[REDACTED]");
         }
 
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
-        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
     #[test]
@@ -682,9 +681,9 @@ mod tests {
         assert!(events[0].sequence > events[1].sequence);
 
         drop(store);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
-        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
     #[test]
@@ -703,9 +702,9 @@ mod tests {
         assert_eq!(events[0].context["api_token"], "[REDACTED]");
         assert_eq!(events[0].context["nested"]["password"], "[REDACTED]");
         drop(store);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
-        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
     #[cfg(unix)]
@@ -721,7 +720,7 @@ mod tests {
 
         symlink(&target, &link).unwrap();
         assert!(super::secure_sqlite::open_database(&link).is_err());
-        std::fs::remove_file(&link).unwrap();
+        std::std::fs::remove_file(&link).unwrap();
 
         std::fs::hard_link(&target, &hardlink).unwrap();
         assert!(super::secure_sqlite::open_database(&hardlink).is_err());
@@ -731,8 +730,8 @@ mod tests {
         );
         assert_eq!(std::fs::read(&target).unwrap(), b"preserve-me");
 
-        std::fs::remove_file(&hardlink).unwrap();
-        std::fs::remove_file(&target).unwrap();
+        std::std::fs::remove_file(&hardlink).unwrap();
+        std::std::fs::remove_file(&target).unwrap();
     }
 
     #[test]
@@ -749,8 +748,8 @@ mod tests {
         assert!(store.append(oversized).is_err());
 
         drop(store);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
-        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 }
