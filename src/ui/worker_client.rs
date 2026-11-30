@@ -18,6 +18,7 @@ pub(super) enum ClientCommand {
     LoadEvents,
     LoadJobs,
     LoadJob(String),
+    LoadRecoveryPlan,
 }
 
 #[derive(Debug)]
@@ -29,6 +30,8 @@ pub(super) enum ClientEvent {
     JobsUnavailable(String),
     JobDetail(JobRecord, Vec<JobTransition>),
     JobDetailUnavailable(String),
+    RecoveryPlan(RecoveryPlan),
+    RecoveryPlanUnavailable(String),
     Unavailable(String),
 }
 
@@ -69,6 +72,32 @@ pub(super) struct JobTransition {
     pub to_state: String,
     pub timestamp_ms: i64,
     pub detail: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct RecoveryPlan {
+    pub api_version: u32,
+    pub entries: Vec<RecoveryPlanEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct RecoveryPlanEntry {
+    pub job_id: String,
+    pub machine_id: String,
+    pub disk_id: String,
+    pub state: String,
+    pub disposition: String,
+    pub reasons: Vec<String>,
+    pub artifact_inspection: ArtifactInspectionSummary,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ArtifactInspectionSummary {
+    pub state: String,
+    pub manifest_artifact_count: usize,
+    pub inspected_artifact_count: usize,
+    pub inspected_at_ms: Option<i64>,
+    pub reasons: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -252,6 +281,32 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                         }
                     }
                 }
+                Ok(ClientCommand::LoadRecoveryPlan) => {
+                    let json: String = match proxy.call("GetRecoveryPlan", &()) {
+                        Ok(json) => json,
+                        Err(error) => {
+                            let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!(
+                                "Could not load the read-only recovery plan: {error}"
+                            )));
+                            continue;
+                        }
+                    };
+                    match serde_json::from_str::<RecoveryPlan>(&json) {
+                        Ok(plan) if plan.api_version == 1 => {
+                            if events.send(ClientEvent::RecoveryPlan(plan)).is_err() { return; }
+                        }
+                        Ok(plan) => {
+                            let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!(
+                                "Unsupported recovery plan API version: {}", plan.api_version
+                            )));
+                        }
+                        Err(error) => {
+                            let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!(
+                                "Worker returned invalid recovery plan data: {error}"
+                            )));
+                        }
+                    }
+                }
                 Ok(ClientCommand::LoadEvents) => {
                     let json: String = match proxy.call("ListEvents", &(200u16,)) {
                         Ok(json) => json,
@@ -287,6 +342,14 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                                     "Worker returned invalid job data: {error}"
                                 )));
                             }
+                        }
+                    }
+                }
+                    if let Ok(json) = proxy.call::<_, _, String>("GetRecoveryPlan", &()) {
+                        match serde_json::from_str::<RecoveryPlan>(&json) {
+                            Ok(plan) if plan.api_version == 1 => { let _ = events.send(ClientEvent::RecoveryPlan(plan)); }
+                            Ok(plan) => { let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!("Unsupported recovery plan API version: {}", plan.api_version))); }
+                            Err(error) => { let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!("Worker returned invalid recovery plan data: {error}"))); }
                         }
                     }
                 }
@@ -326,6 +389,7 @@ fn wait_or_refresh(commands: &Receiver<ClientCommand>, duration: Duration) -> bo
         | Ok(ClientCommand::LoadEvents)
         | Ok(ClientCommand::LoadJobs)
         | Ok(ClientCommand::LoadJob(_))
+        | Ok(ClientCommand::LoadRecoveryPlan)
         | Err(mpsc::RecvTimeoutError::Timeout) => true,
         Err(mpsc::RecvTimeoutError::Disconnected) => false,
     }
