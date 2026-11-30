@@ -48,8 +48,11 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let inventory_health = overview_caption("Discovery status unavailable");
     machines_card.append(&inventory_freshness);
     machines_card.append(&inventory_health);
-    let (job_activity_card, active_jobs) =
-        metric_card("view-list-bullet-symbolic", "Job activity", "Job activity unavailable");
+    let (job_activity_card, active_jobs) = metric_card(
+        "view-list-bullet-symbolic",
+        "Job activity",
+        "Job activity unavailable",
+    );
     let attention_jobs = gtk::Label::builder()
         .label("Job attention status unavailable")
         .xalign(0.0)
