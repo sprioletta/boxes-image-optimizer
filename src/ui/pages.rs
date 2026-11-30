@@ -9,6 +9,7 @@ pub struct OverviewMetrics {
     running: gtk::Label,
     verified: gtk::Label,
     candidates: gtk::Label,
+    discovery_issues: gtk::Label,
     active_jobs: gtk::Label,
     attention_jobs: gtk::Label,
 }
@@ -38,6 +39,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let (running_card, running) = metric_card("Running", "—");
     let (verified_card, verified) = metric_card("Verified GNOME Boxes", "—");
     let (candidates_card, candidates) = metric_card("QCOW2 candidates", "—");
+    let (issues_card, discovery_issues) = metric_card("Discovery issues", "—");
     let (active_jobs_card, active_jobs) = metric_card("Active jobs", "—");
     let (attention_jobs_card, attention_jobs) = metric_card("Jobs needing attention", "—");
 
@@ -53,6 +55,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         running_card,
         verified_card,
         candidates_card,
+        issues_card,
         active_jobs_card,
         attention_jobs_card,
     ]
@@ -79,6 +82,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         running,
         verified,
         candidates,
+        discovery_issues,
         active_jobs,
         attention_jobs,
     };
@@ -1265,6 +1269,13 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
     metrics.running.set_text(&running.to_string());
     metrics.verified.set_text(&verified.to_string());
     metrics.candidates.set_text(&candidates.to_string());
+    metrics.discovery_issues.set_text(&inventory.issues.len().to_string());
+}
+
+pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
+    for label in [&metrics.machines, &metrics.running, &metrics.verified, &metrics.candidates, &metrics.discovery_issues] {
+        label.set_text("—");
+    }
 }
 
 pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]) {
