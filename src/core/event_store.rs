@@ -633,9 +633,7 @@ mod tests {
                 "disposition": "manual_intervention_required",
                 "token": "first-secret"
             });
-            assert!(store
-                .append_if_context_changed_for_job_code(first)
-                .unwrap());
+            assert!(store.append_if_context_changed_for_job_code(first).unwrap());
 
             let mut redacted_equivalent = NewAuditEvent::new(
                 "WARN",
@@ -648,9 +646,11 @@ mod tests {
                 "disposition": "manual_intervention_required",
                 "token": "second-secret"
             });
-            assert!(!store
-                .append_if_context_changed_for_job_code(redacted_equivalent)
-                .unwrap());
+            assert!(
+                !store
+                    .append_if_context_changed_for_job_code(redacted_equivalent)
+                    .unwrap()
+            );
         }
 
         {
@@ -665,16 +665,23 @@ mod tests {
             changed.context = serde_json::json!({
                 "disposition": "artifact_inspection_required"
             });
-            assert!(store
-                .append_if_context_changed_for_job_code(changed.clone())
-                .unwrap());
-            assert!(!store
-                .append_if_context_changed_for_job_code(changed)
-                .unwrap());
+            assert!(
+                store
+                    .append_if_context_changed_for_job_code(changed.clone())
+                    .unwrap()
+            );
+            assert!(
+                !store
+                    .append_if_context_changed_for_job_code(changed)
+                    .unwrap()
+            );
 
             let events = store.list_recent(10).unwrap();
             assert_eq!(events.len(), 2);
-            assert_eq!(events[0].context["disposition"], "artifact_inspection_required");
+            assert_eq!(
+                events[0].context["disposition"],
+                "artifact_inspection_required"
+            );
             assert_eq!(events[1].context["token"], "[REDACTED]");
         }
 
