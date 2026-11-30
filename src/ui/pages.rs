@@ -1240,7 +1240,7 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
         detail.add_css_class("dim-label");
 
         let timestamp_label = gtk::Label::builder()
-            .label(&format!("Recorded · {timestamp}"))
+            .label(format!("Recorded · {timestamp}"))
             .xalign(0.0)
             .build();
         timestamp_label.add_css_class("caption");
