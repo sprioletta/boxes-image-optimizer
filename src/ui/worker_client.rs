@@ -15,12 +15,32 @@ const EXPECTED_API_VERSION: u32 = 1;
 #[derive(Debug)]
 pub(super) enum ClientCommand {
     Refresh,
+    LoadEvents,
 }
 
 #[derive(Debug)]
 pub(super) enum ClientEvent {
     Snapshot(WorkerSnapshot),
+    Events(Vec<AuditEvent>),
     Unavailable(String),
+}
+
+
+#[derive(Debug, Deserialize)]
+pub(super) struct AuditEvent {
+    pub sequence: i64,
+    pub timestamp_unix_millis: i64,
+    pub severity: String,
+    pub component: String,
+    pub code: String,
+    pub message: String,
+    pub job_id: Option<String>,
+    pub machine_id: Option<String>,
+    pub disk_id: Option<String>,
+    pub stage: Option<String>,
+    pub duration_ms: Option<u64>,
+    pub context: serde_json::Value,
+    pub redaction_version: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,6 +157,29 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                         break;
                     }
                     thread::sleep(Duration::from_secs(1));
+                }
+                Ok(ClientCommand::LoadEvents) => {
+                    let json: String = match proxy.call("ListEvents", &(200u16,)) {
+                        Ok(json) => json,
+                        Err(error) => {
+                            let _ = events.send(ClientEvent::Unavailable(format!(
+                                "Could not load persistent event history: {error}"
+                            )));
+                            continue;
+                        }
+                    };
+                    match serde_json::from_str::<Vec<AuditEvent>>(&json) {
+                        Ok(audit_events) => {
+                            if events.send(ClientEvent::Events(audit_events)).is_err() {
+                                return;
+                            }
+                        }
+                        Err(error) => {
+                            let _ = events.send(ClientEvent::Unavailable(format!(
+                                "Worker returned invalid event history: {error}"
+                            )));
+                        }
+                    }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
