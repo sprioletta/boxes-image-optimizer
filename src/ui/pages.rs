@@ -526,12 +526,27 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         list.append(&row);
     }
 
-    for issue in &inventory.issues {
-        let domain = issue.domain_name.as_deref().unwrap_or("Unknown domain");
-        list.append(&list_row(
-            &format!("Discovery issue — {domain}"),
-            &issue.message,
-        ));
+    if !inventory.issues.is_empty() {
+        let issues = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .build();
+        issues.add_css_class("boxed-list");
+
+        for issue in &inventory.issues {
+            let domain = issue.domain_name.as_deref().unwrap_or("Unknown domain");
+            issues.append(&list_row(
+                &format!("Discovery issue — {domain}"),
+                &issue.message,
+            ));
+        }
+
+        let issues_section =
+            gtk::Expander::new(Some(&format!("Discovery issues · {}", inventory.issues.len())));
+        issues_section.set_expanded(false);
+        issues_section.set_child(Some(&issues));
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&issues_section));
+        list.append(&row);
     }
 }
 
