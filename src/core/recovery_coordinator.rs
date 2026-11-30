@@ -4,7 +4,7 @@
 //! inspection. Metadata inspection is never treated as content integrity or
 //! authorization. This module does not mutate jobs or filesystem artifacts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -194,21 +194,38 @@ fn assess_artifact_inspection(
         .iter()
         .map(|artifact| (artifact.id.as_str(), artifact))
         .collect();
-    if manifest_by_id.len() != manifest.len() || report.entries.len() != manifest.len() {
+    if manifest_by_id.len() != manifest.len()
+        || manifest.iter().any(|artifact| artifact.job_id != job_id)
+        || report.entries.len() != manifest.len()
+    {
         return ArtifactInspectionSummary {
             state: ArtifactInspectionState::IncompleteOrStale,
             manifest_artifact_count: manifest.len(),
             inspected_artifact_count: report.entries.len(),
             inspected_at_ms: Some(record.inspected_at_ms),
             reasons: vec![
-                "latest inspection does not contain exactly one entry for every current manifest artifact"
+                "latest inspection does not contain exactly one entry for every current, job-scoped manifest artifact"
                     .to_owned(),
             ],
         };
     }
 
+    let mut inspected_ids = HashSet::with_capacity(report.entries.len());
     let mut unsafe_reasons = Vec::new();
     for entry in &report.entries {
+        if !inspected_ids.insert(entry.artifact_id.as_str()) {
+            return ArtifactInspectionSummary {
+                state: ArtifactInspectionState::IncompleteOrStale,
+                manifest_artifact_count: manifest.len(),
+                inspected_artifact_count: report.entries.len(),
+                inspected_at_ms: Some(record.inspected_at_ms),
+                reasons: vec![format!(
+                    "latest inspection contains duplicate entries for artifact ID {}",
+                    entry.artifact_id
+                )],
+            };
+        }
+
         let Some(artifact) = manifest_by_id.get(entry.artifact_id.as_str()) else {
             return ArtifactInspectionSummary {
                 state: ArtifactInspectionState::IncompleteOrStale,
@@ -221,6 +238,19 @@ fn assess_artifact_inspection(
                 )],
             };
         };
+
+        if record.inspected_at_ms < artifact.recorded_at_ms {
+            return ArtifactInspectionSummary {
+                state: ArtifactInspectionState::IncompleteOrStale,
+                manifest_artifact_count: manifest.len(),
+                inspected_artifact_count: report.entries.len(),
+                inspected_at_ms: Some(record.inspected_at_ms),
+                reasons: vec![format!(
+                    "inspection for artifact {} predates its manifest registration",
+                    entry.artifact_id
+                )],
+            };
+        }
 
         if entry.inspection.path != std::path::Path::new(&artifact.path)
             || entry.inspection.kind != artifact.kind
@@ -476,6 +506,170 @@ mod tests {
         assert_ne!(
             plan.entries[0].disposition,
             RecoveryDisposition::EvidenceConsistentAwaitingCoordinator
+        );
+    }
+
+    #[test]
+    fn duplicate_report_entries_cannot_cover_a_manifest() {
+        let jobs = vec![job("interrupted", JobState::Interrupted)];
+        let artifacts = vec![
+            ArtifactRecord {
+                id: "artifact-one".to_owned(),
+                job_id: "interrupted".to_owned(),
+                kind: ArtifactKind::Backup,
+                path: "/tmp/one.qcow2".to_owned(),
+                recorded_at_ms: 1,
+            },
+            ArtifactRecord {
+                id: "artifact-two".to_owned(),
+                job_id: "interrupted".to_owned(),
+                kind: ArtifactKind::Backup,
+                path: "/tmp/two.qcow2".to_owned(),
+                recorded_at_ms: 1,
+            },
+        ];
+        let inspection = serde_json::json!({
+            "api_version": ARTIFACT_INSPECTION_API_VERSION,
+            "path": "/tmp/one.qcow2",
+            "kind": "backup",
+            "status": "verified_regular_file_metadata",
+            "device": 1,
+            "inode": 2,
+            "link_count": 1,
+            "size_bytes": 42,
+            "modified_seconds": 1,
+            "modified_nanoseconds": 0,
+            "changed_seconds": 1,
+            "changed_nanoseconds": 0,
+            "reason": null
+        });
+        let report = ArtifactInspectionReportRecord {
+            id: "report-duplicate".to_owned(),
+            job_id: "interrupted".to_owned(),
+            inspected_at_ms: 456,
+            report: serde_json::json!({
+                "api_version": ARTIFACT_INSPECTION_API_VERSION,
+                "job_id": "interrupted",
+                "entries": [
+                    {"artifact_id": "artifact-one", "inspection": inspection.clone()},
+                    {"artifact_id": "artifact-one", "inspection": inspection}
+                ]
+            }),
+        };
+        let mut manifests = HashMap::new();
+        manifests.insert("interrupted".to_owned(), artifacts);
+        let mut reports = HashMap::new();
+        reports.insert("interrupted".to_owned(), report);
+
+        let plan = RecoveryCoordinator::build(&jobs, None, &manifests, &reports);
+
+        assert_eq!(
+            plan.entries[0].artifact_inspection.state,
+            ArtifactInspectionState::IncompleteOrStale
+        );
+        assert!(plan.entries[0].artifact_inspection.reasons[0].contains("duplicate"));
+    }
+
+    #[test]
+    fn report_created_before_manifest_registration_is_stale() {
+        let jobs = vec![job("interrupted", JobState::Interrupted)];
+        let artifact = ArtifactRecord {
+            id: "artifact-late".to_owned(),
+            job_id: "interrupted".to_owned(),
+            kind: ArtifactKind::Backup,
+            path: "/tmp/late-backup.qcow2".to_owned(),
+            recorded_at_ms: 500,
+        };
+        let inspection = serde_json::json!({
+            "api_version": ARTIFACT_INSPECTION_API_VERSION,
+            "path": "/tmp/late-backup.qcow2",
+            "kind": "backup",
+            "status": "verified_regular_file_metadata",
+            "device": 1,
+            "inode": 2,
+            "link_count": 1,
+            "size_bytes": 42,
+            "modified_seconds": 1,
+            "modified_nanoseconds": 0,
+            "changed_seconds": 1,
+            "changed_nanoseconds": 0,
+            "reason": null
+        });
+        let report = ArtifactInspectionReportRecord {
+            id: "report-before-registration".to_owned(),
+            job_id: "interrupted".to_owned(),
+            inspected_at_ms: 456,
+            report: serde_json::json!({
+                "api_version": ARTIFACT_INSPECTION_API_VERSION,
+                "job_id": "interrupted",
+                "entries": [{
+                    "artifact_id": "artifact-late",
+                    "inspection": inspection
+                }]
+            }),
+        };
+        let mut manifests = HashMap::new();
+        manifests.insert("interrupted".to_owned(), vec![artifact]);
+        let mut reports = HashMap::new();
+        reports.insert("interrupted".to_owned(), report);
+
+        let plan = RecoveryCoordinator::build(&jobs, None, &manifests, &reports);
+
+        assert_eq!(
+            plan.entries[0].artifact_inspection.state,
+            ArtifactInspectionState::IncompleteOrStale
+        );
+        assert!(plan.entries[0].artifact_inspection.reasons[0].contains("predates"));
+    }
+
+    #[test]
+    fn foreign_job_manifest_entry_is_rejected_as_stale() {
+        let jobs = vec![job("interrupted", JobState::Interrupted)];
+        let artifact = ArtifactRecord {
+            id: "foreign-artifact".to_owned(),
+            job_id: "another-job".to_owned(),
+            kind: ArtifactKind::Backup,
+            path: "/tmp/foreign-backup.qcow2".to_owned(),
+            recorded_at_ms: 1,
+        };
+        let inspection = serde_json::json!({
+            "api_version": ARTIFACT_INSPECTION_API_VERSION,
+            "path": "/tmp/foreign-backup.qcow2",
+            "kind": "backup",
+            "status": "verified_regular_file_metadata",
+            "device": 1,
+            "inode": 2,
+            "link_count": 1,
+            "size_bytes": 42,
+            "modified_seconds": 1,
+            "modified_nanoseconds": 0,
+            "changed_seconds": 1,
+            "changed_nanoseconds": 0,
+            "reason": null
+        });
+        let report = ArtifactInspectionReportRecord {
+            id: "report-foreign".to_owned(),
+            job_id: "interrupted".to_owned(),
+            inspected_at_ms: 456,
+            report: serde_json::json!({
+                "api_version": ARTIFACT_INSPECTION_API_VERSION,
+                "job_id": "interrupted",
+                "entries": [{
+                    "artifact_id": "foreign-artifact",
+                    "inspection": inspection
+                }]
+            }),
+        };
+        let mut manifests = HashMap::new();
+        manifests.insert("interrupted".to_owned(), vec![artifact]);
+        let mut reports = HashMap::new();
+        reports.insert("interrupted".to_owned(), report);
+
+        let plan = RecoveryCoordinator::build(&jobs, None, &manifests, &reports);
+
+        assert_eq!(
+            plan.entries[0].artifact_inspection.state,
+            ArtifactInspectionState::IncompleteOrStale
         );
     }
 
