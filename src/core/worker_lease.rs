@@ -55,20 +55,17 @@ impl WorkerLease {
                 Component::RootDir => continue,
                 Component::Normal(name) => name,
                 Component::CurDir | Component::ParentDir | Component::Prefix(_) => {
-                    return Err("worker lock directory contains an unsafe path component".to_owned());
+                    return Err(
+                        "worker lock directory contains an unsafe path component".to_owned()
+                    );
                 }
             };
             traversed_component = true;
             let name = CString::new(name.as_bytes())
                 .map_err(|_| "worker lock directory contains a NUL byte")?;
-            let flags = libc::O_RDONLY
-                | libc::O_DIRECTORY
-                | libc::O_CLOEXEC
-                | libc::O_NOFOLLOW;
+            let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW;
             let mut next_fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags) };
-            if next_fd < 0
-                && std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT)
-            {
+            if next_fd < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT) {
                 let mkdir_result =
                     unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o700) };
                 if mkdir_result != 0
