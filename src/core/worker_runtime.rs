@@ -53,23 +53,33 @@ impl Default for WorkerSnapshot {
 /// Shared read-only view of the worker's latest discovery state.
 pub struct WorkerRuntime {
     snapshot: Arc<RwLock<WorkerSnapshot>>,
-    refresh_sender: mpsc::SyncSender<()>,
+    refresh_sender: Option<mpsc::SyncSender<()>>,
     event_store: Arc<EventStore>,
     job_store: Arc<JobStore>,
     _worker_lease: WorkerLease,
     heartbeat_sender: mpsc::Sender<()>,
     heartbeat_thread: std::sync::Mutex<Option<thread::JoinHandle<()>>>,
+    inventory_thread: std::sync::Mutex<Option<thread::JoinHandle<()>>>,
 }
 
 impl Drop for WorkerRuntime {
     fn drop(&mut self) {
+        // Disconnect the refresh channel before joining so the inventory loop
+        // can exit immediately instead of remaining detached after shutdown.
+        self.refresh_sender.take();
+        if let Ok(mut handle) = self.inventory_thread.lock() {
+            if let Some(handle) = handle.take() {
+                let _ = handle.join();
+            }
+        }
+
         let _ = self.heartbeat_sender.send(());
         if let Ok(mut handle) = self.heartbeat_thread.lock() {
             if let Some(handle) = handle.take() {
                 let _ = handle.join();
             }
         }
-        // The singleton lock is released only after heartbeat cleanup completes.
+        // The singleton lock is released only after background threads stop.
     }
 }
 
@@ -152,31 +162,28 @@ impl WorkerRuntime {
         let worker_snapshot = Arc::clone(&snapshot);
         let worker_event_store = Arc::clone(&event_store);
 
-        thread::Builder::new()
+        let inventory_thread = thread::Builder::new()
             .name("boxes-inventory-refresh".to_owned())
             .spawn(move || {
                 let service =
                     MachineInventoryService::new(ReadOnlyLibvirtProvider::gnome_boxes_session());
-
-                loop {
-                    refresh_inventory(&service, &worker_snapshot, &worker_event_store);
-
-                    match refresh_receiver.recv_timeout(INVENTORY_REFRESH_INTERVAL) {
-                        Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
-                }
+                run_refresh_loop(
+                    || refresh_inventory(&service, &worker_snapshot, &worker_event_store),
+                    refresh_receiver,
+                    INVENTORY_REFRESH_INTERVAL,
+                );
             })
             .map_err(|error| format!("cannot start worker inventory thread: {error}"))?;
 
         Ok(Arc::new(Self {
             snapshot,
-            refresh_sender,
+            refresh_sender: Some(refresh_sender),
             event_store,
             job_store,
             _worker_lease: worker_lease,
             heartbeat_sender,
             heartbeat_thread: std::sync::Mutex::new(Some(heartbeat_thread)),
+            inventory_thread: std::sync::Mutex::new(Some(inventory_thread)),
         }))
     }
 
@@ -348,7 +355,11 @@ impl WorkerRuntime {
 
     /// Queue an asynchronous inventory refresh.
     pub fn request_refresh(&self) -> Result<(), String> {
-        match self.refresh_sender.try_send(()) {
+        let sender = self
+            .refresh_sender
+            .as_ref()
+            .ok_or_else(|| "worker inventory thread is shutting down".to_owned())?;
+        match sender.try_send(()) {
             Ok(()) | Err(mpsc::TrySendError::Full(())) => Ok(()),
             Err(mpsc::TrySendError::Disconnected(())) => {
                 Err("worker inventory thread is unavailable".to_owned())
@@ -596,6 +607,20 @@ fn refresh_inventory(
     }
 }
 
+fn run_refresh_loop(
+    mut refresh: impl FnMut(),
+    receiver: mpsc::Receiver<()>,
+    interval: Duration,
+) {
+    loop {
+        refresh();
+        match receiver.recv_timeout(interval) {
+            Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+}
+
 fn append_event(event_store: &EventStore, event: NewAuditEvent) {
     if let Err(error) = event_store.append(event) {
         eprintln!("Boxes Image Optimizer could not persist an audit event: {error}");
@@ -616,6 +641,53 @@ fn truncate(value: &str, max_bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_loop_stops_when_sender_is_dropped() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (sender, receiver) = mpsc::channel();
+        let refresh_count = Arc::new(AtomicUsize::new(0));
+        let count_for_thread = Arc::clone(&refresh_count);
+        drop(sender);
+
+        let handle = thread::spawn(move || {
+            run_refresh_loop(
+                || {
+                    count_for_thread.fetch_add(1, Ordering::Relaxed);
+                },
+                receiver,
+                Duration::from_secs(30),
+            );
+        });
+
+        handle.join().unwrap();
+        assert_eq!(refresh_count.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn refresh_loop_processes_queued_refresh_before_stopping() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (sender, receiver) = mpsc::channel();
+        let refresh_count = Arc::new(AtomicUsize::new(0));
+        let count_for_thread = Arc::clone(&refresh_count);
+        sender.send(()).unwrap();
+        drop(sender);
+
+        let handle = thread::spawn(move || {
+            run_refresh_loop(
+                || {
+                    count_for_thread.fetch_add(1, Ordering::Relaxed);
+                },
+                receiver,
+                Duration::from_secs(30),
+            );
+        });
+
+        handle.join().unwrap();
+        assert_eq!(refresh_count.load(Ordering::Relaxed), 2);
+    }
 
     #[test]
     fn initial_snapshot_exposes_versioned_starting_state() {
