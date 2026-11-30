@@ -18,26 +18,118 @@ impl WorkerLease {
     }
 
     fn acquire_at(path: &std::path::Path) -> Result<Self, String> {
-        let directory = path.parent().ok_or("worker lock path has no parent")?;
-        std::fs::create_dir_all(directory)
-            .map_err(|error| format!("cannot create worker runtime directory: {error}"))?;
-        let directory_metadata = std::fs::symlink_metadata(directory)
+        use std::ffi::CString;
+        use std::os::fd::{FromRawFd, OwnedFd};
+        use std::os::unix::ffi::OsStrExt;
+
+        let file_name = path
+            .file_name()
+            .filter(|name| !name.is_empty())
+            .ok_or("worker lock path has no file name")?;
+        let directory_path = path.parent().ok_or("worker lock path has no parent")?;
+        if !directory_path.is_absolute() {
+            return Err("worker lock directory must be an absolute path".to_owned());
+        }
+
+        // Walk from / using directory descriptors. Every component is opened
+        // with O_NOFOLLOW, so a symlink in any ancestor cannot redirect us.
+        let root_name = CString::new("/").expect("static path has no NUL");
+        let root_fd = unsafe {
+            libc::open(
+                root_name.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+            )
+        };
+        if root_fd < 0 {
+            return Err(format!(
+                "cannot open filesystem root: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let mut directory = unsafe { OwnedFd::from_raw_fd(root_fd) };
+        let mut traversed_component = false;
+
+        for component in directory_path.components() {
+            use std::path::Component;
+            let name = match component {
+                Component::RootDir => continue,
+                Component::Normal(name) => name,
+                Component::CurDir | Component::ParentDir | Component::Prefix(_) => {
+                    return Err("worker lock directory contains an unsafe path component".to_owned());
+                }
+            };
+            traversed_component = true;
+            let name = CString::new(name.as_bytes())
+                .map_err(|_| "worker lock directory contains a NUL byte")?;
+            let flags = libc::O_RDONLY
+                | libc::O_DIRECTORY
+                | libc::O_CLOEXEC
+                | libc::O_NOFOLLOW;
+            let mut next_fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags) };
+            if next_fd < 0
+                && std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT)
+            {
+                let mkdir_result =
+                    unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o700) };
+                if mkdir_result != 0
+                    && std::io::Error::last_os_error().raw_os_error() != Some(libc::EEXIST)
+                {
+                    return Err(format!(
+                        "cannot create worker runtime directory component: {}",
+                        std::io::Error::last_os_error()
+                    ));
+                }
+                next_fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags) };
+            }
+            if next_fd < 0 {
+                return Err(format!(
+                    "cannot securely open worker runtime directory component: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+            directory = unsafe { OwnedFd::from_raw_fd(next_fd) };
+        }
+
+        if !traversed_component {
+            return Err("worker lock directory cannot be the filesystem root".to_owned());
+        }
+        let directory = File::from(directory);
+        let directory_metadata = directory
+            .metadata()
             .map_err(|error| format!("cannot inspect worker runtime directory: {error}"))?;
         if !directory_metadata.file_type().is_dir()
             || directory_metadata.uid() != unsafe { libc::geteuid() }
         {
             return Err("worker runtime directory has an unsafe type or ownership".to_owned());
         }
-        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))
-            .map_err(|error| format!("cannot secure worker runtime directory: {error}"))?;
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .mode(0o600)
-            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-            .map_err(|error| format!("cannot open worker lock file: {error}"))?;
+        if unsafe { libc::fchmod(directory.as_raw_fd(), 0o700) } != 0 {
+            return Err(format!(
+                "cannot secure worker runtime directory: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+
+        let file_name = CString::new(file_name.as_bytes())
+            .map_err(|_| "worker lock file name contains a NUL byte")?;
+        let lock_fd = unsafe {
+            libc::openat(
+                directory.as_raw_fd(),
+                file_name.as_ptr(),
+                libc::O_RDWR
+                    | libc::O_CREAT
+                    | libc::O_CLOEXEC
+                    | libc::O_NOFOLLOW
+                    | libc::O_NONBLOCK,
+                0o600,
+            )
+        };
+        if lock_fd < 0 {
+            return Err(format!(
+                "cannot securely open worker lock file: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let file = unsafe { File::from_raw_fd(lock_fd) };
         let metadata = file.metadata().map_err(|error| error.to_string())?;
         if !metadata.file_type().is_file()
             || metadata.nlink() != 1
@@ -45,8 +137,12 @@ impl WorkerLease {
         {
             return Err("worker lock file has unsafe type, ownership, or link count".to_owned());
         }
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))
-            .map_err(|error| format!("cannot secure worker lock file: {error}"))?;
+        if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
+            return Err(format!(
+                "cannot secure worker lock file: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err(format!(
                 "another worker instance already holds the singleton lease: {}",
