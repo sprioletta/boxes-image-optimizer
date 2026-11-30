@@ -2,7 +2,6 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
 use adw::prelude::*;
-use gtk::prelude::*;
 
 use super::pages;
 use super::worker_client::{self, ClientCommand, ClientEvent};
@@ -26,7 +25,6 @@ pub fn present(application: &adw::Application) {
     let refresh_button = gtk::Button::builder()
         .icon_name("view-refresh-symbolic")
         .tooltip_text("Refresh GNOME Boxes inventory")
-        .accessible_role(gtk::AccessibleRole::Button)
         .build();
 
     let content_toolbar = adw::ToolbarView::new();
