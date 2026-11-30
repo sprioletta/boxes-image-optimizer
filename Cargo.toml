@@ -9,12 +9,18 @@ repository = "https://github.com/sprioletta/boxes-image-optimizer"
 
 [dependencies]
 libc = "0.2"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+zbus = "5"
 roxmltree = "0.20"
 virt = "0.5"
 xattr = "1.6"
 gtk = { package = "gtk4", version = "0.10" }
 adw = { package = "libadwaita", version = "0.8", features = ["v1_5"] }
+
+[[bin]]
+name = "boxes-image-optimizer-worker"
+path = "src/bin/worker.rs"
 
 [profile.release]
 opt-level = 3
@@ -28,6 +34,8 @@ debug = true
 [package.metadata.generate-rpm]
 assets = [
     { source = "target/release/boxes-image-optimizer", dest = "/usr/bin/boxes-image-optimizer", mode = "755" },
+    { source = "target/release/boxes-image-optimizer-worker", dest = "/usr/libexec/boxes-image-optimizer-worker", mode = "755" },
+    { source = "data/dbus-1/services/io.github.sprioletta.BoxesImageOptimizer.Worker.service", dest = "/usr/share/dbus-1/services/io.github.sprioletta.BoxesImageOptimizer.Worker.service", mode = "644" },
     { source = "data/desktop/io.github.sprioletta.BoxesImageOptimizer.desktop", dest = "/usr/share/applications/io.github.sprioletta.BoxesImageOptimizer.desktop", mode = "644" },
     { source = "data/icons/io.github.sprioletta.BoxesImageOptimizer.svg", dest = "/usr/share/icons/hicolor/scalable/apps/io.github.sprioletta.BoxesImageOptimizer.svg", mode = "644" },
     { source = "data/metainfo/io.github.sprioletta.BoxesImageOptimizer.metainfo.xml", dest = "/usr/share/metainfo/io.github.sprioletta.BoxesImageOptimizer.metainfo.xml", mode = "644" },
