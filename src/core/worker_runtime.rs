@@ -12,13 +12,15 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::event_store::{EventStore, NewAuditEvent};
-use super::job_store::{JobStore, JobTransition};
+use super::job_store::{JobStore, JobTransition, WorkerHeartbeat};
+use super::worker_lease::WorkerLease;
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
 
 pub const WORKER_API_VERSION: u32 = 1;
 pub const INVENTORY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 const EVENT_HISTORY_LIMIT: usize = 200;
+const WORKER_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkerSnapshot {
@@ -47,14 +49,20 @@ pub struct WorkerRuntime {
     refresh_sender: mpsc::SyncSender<()>,
     event_store: Arc<EventStore>,
     job_store: Arc<JobStore>,
+    _worker_lease: WorkerLease,
+    _heartbeat_sender: mpsc::Sender<()>,
 }
 
 impl WorkerRuntime {
     /// Start the background discovery loop using the native GNOME Boxes
     /// per-user libvirt session and a durable per-user event database.
     pub fn start() -> Result<Arc<Self>, String> {
+        // Acquire the OS singleton lock before touching persistent job state.
+        // A second worker must fail rather than interrupting the first worker's jobs.
+        let worker_lease = WorkerLease::acquire()?;
         let event_store = Arc::new(EventStore::open_default()?);
         let job_store = Arc::new(JobStore::open_default()?);
+        job_store.register_worker_heartbeat(worker_lease.instance_id(), worker_lease.pid())?;
 
         // Never resume work merely because it was active before a worker exit.
         // Persist an Interrupted transition and require a separate recovery
@@ -81,6 +89,43 @@ impl WorkerRuntime {
                 "Worker started and persistent event storage is available",
             ))
             .map_err(|error| format!("cannot persist worker startup event: {error}"))?;
+
+        let (heartbeat_sender, heartbeat_receiver) = mpsc::channel();
+        let heartbeat_store = Arc::clone(&job_store);
+        let heartbeat_events = Arc::clone(&event_store);
+        let heartbeat_instance = worker_lease.instance_id().to_owned();
+        thread::Builder::new()
+            .name("boxes-worker-heartbeat".to_owned())
+            .spawn(move || loop {
+                match heartbeat_receiver.recv_timeout(WORKER_HEARTBEAT_INTERVAL) {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        if let Err(error) = heartbeat_store.clear_worker_heartbeat(&heartbeat_instance) {
+                            eprintln!("Boxes Image Optimizer could not clear worker heartbeat: {error}");
+                        }
+                        break;
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        match heartbeat_store.update_worker_heartbeat(&heartbeat_instance) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                append_event(&heartbeat_events, NewAuditEvent::new(
+                                    "ERROR", "worker", "worker.heartbeat.ownership_lost",
+                                    "Worker heartbeat record no longer belongs to this instance",
+                                ));
+                            }
+                            Err(error) => {
+                                let mut event = NewAuditEvent::new(
+                                    "ERROR", "worker", "worker.heartbeat.failed",
+                                    "Worker heartbeat could not be persisted",
+                                );
+                                event.context = json!({ "error": truncate(&error, 1024) });
+                                append_event(&heartbeat_events, event);
+                            }
+                        }
+                    }
+                }
+            })
+            .map_err(|error| format!("cannot start worker heartbeat thread: {error}"))?;
 
         let snapshot = Arc::new(RwLock::new(WorkerSnapshot::default()));
         let (refresh_sender, refresh_receiver) = mpsc::sync_channel(1);
@@ -109,6 +154,8 @@ impl WorkerRuntime {
             refresh_sender,
             event_store,
             job_store,
+            _worker_lease: worker_lease,
+            _heartbeat_sender: heartbeat_sender,
         }))
     }
 
@@ -145,6 +192,13 @@ impl WorkerRuntime {
         let transitions: Vec<JobTransition> = self.job_store.transitions(id)?;
         serde_json::to_string(&transitions)
             .map_err(|error| format!("cannot serialize job history: {error}"))
+    }
+
+    /// Return the last durable worker heartbeat.
+    pub fn worker_heartbeat_json(&self) -> Result<String, String> {
+        let heartbeat: Option<WorkerHeartbeat> = self.job_store.worker_heartbeat()?;
+        serde_json::to_string(&heartbeat)
+            .map_err(|error| format!("cannot serialize worker heartbeat: {error}"))
     }
 
     /// Queue an asynchronous inventory refresh.
