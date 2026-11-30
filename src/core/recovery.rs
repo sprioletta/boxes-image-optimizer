@@ -31,18 +31,21 @@ pub struct SourceFileIdentity {
 /// during this scan; it is not an exclusive lock and cannot prevent a new open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenHandleInspection {
-    MatchingProcessHandles { process_ids: Vec<u32> },
+    MatchingProcessHandles {
+        process_ids: Vec<u32>,
+    },
     NoMatchingHandlesObserved,
-    Inconclusive { inaccessible_processes: Vec<u32>, errors: Vec<String> },
+    Inconclusive {
+        inaccessible_processes: Vec<u32>,
+        errors: Vec<String>,
+    },
 }
 
 /// Inspect process file descriptors for references to the same device/inode.
 /// The scan is read-only and does not open the QCOW2 image itself. Vanished
 /// processes/descriptors are normal races; permission and I/O failures make
 /// the result inconclusive. This must never be used as a mutation lock.
-pub fn inspect_linux_open_handles(
-    source: &SourceFileIdentity,
-) -> OpenHandleInspection {
+pub fn inspect_linux_open_handles(source: &SourceFileIdentity) -> OpenHandleInspection {
     inspect_linux_open_handles_at(source, Path::new("/proc"))
 }
 
@@ -74,7 +77,11 @@ fn inspect_linux_open_handles_at(
                 continue;
             }
         };
-        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
             continue;
         };
         let fd_dir = entry.path().join("fd");
@@ -114,7 +121,9 @@ fn inspect_linux_open_handles_at(
                     break;
                 }
                 Err(error) => {
-                    errors.push(format!("cannot inspect a descriptor for pid {pid}: {error}"));
+                    errors.push(format!(
+                        "cannot inspect a descriptor for pid {pid}: {error}"
+                    ));
                 }
             }
         }
