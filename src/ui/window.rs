@@ -1,6 +1,12 @@
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
+
 use adw::prelude::*;
+use gtk::prelude::*;
 
 use super::pages;
+use super::worker_client::{self, ClientCommand, ClientEvent};
+
 pub fn present(application: &adw::Application) {
     let stack = gtk::Stack::builder()
         .hexpand(true)
@@ -8,14 +14,25 @@ pub fn present(application: &adw::Application) {
         .transition_type(gtk::StackTransitionType::Crossfade)
         .build();
 
-    stack.add_titled(&pages::overview(), Some("overview"), "Overview");
-    stack.add_titled(&pages::machines(), Some("machines"), "Machines");
+    let (overview_page, overview_status) = pages::overview();
+    let (machines_page, machines_status, machines_list) = pages::machines();
+
+    stack.add_titled(&overview_page, Some("overview"), "Overview");
+    stack.add_titled(&machines_page, Some("machines"), "Machines");
     stack.add_titled(&pages::jobs(), Some("jobs"), "Jobs");
     stack.add_titled(&pages::logs(), Some("logs"), "Logs");
     stack.add_titled(&pages::preferences(), Some("preferences"), "Preferences");
 
+    let refresh_button = gtk::Button::builder()
+        .icon_name("view-refresh-symbolic")
+        .tooltip_text("Refresh GNOME Boxes inventory")
+        .accessible_role(gtk::AccessibleRole::Button)
+        .build();
+
     let content_toolbar = adw::ToolbarView::new();
-    content_toolbar.add_top_bar(&adw::HeaderBar::new());
+    let content_header = adw::HeaderBar::new();
+    content_header.pack_end(&refresh_button);
+    content_toolbar.add_top_bar(&content_header);
     content_toolbar.set_content(Some(&stack));
 
     let content_page = adw::NavigationPage::builder()
@@ -119,5 +136,67 @@ pub fn present(application: &adw::Application) {
     narrow_layout.add_setter(&split_view, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(narrow_layout);
 
+    let (events, commands) = worker_client::spawn_client();
+    connect_worker_updates(
+        events,
+        overview_status,
+        machines_status,
+        machines_list,
+    );
+    connect_refresh_button(&refresh_button, commands);
+
     window.present();
+}
+
+fn connect_refresh_button(button: &gtk::Button, commands: Sender<ClientCommand>) {
+    button.connect_clicked(move |_| {
+        let _ = commands.send(ClientCommand::Refresh);
+    });
+}
+
+fn connect_worker_updates(
+    events: Receiver<ClientEvent>,
+    overview_status: gtk::Label,
+    machines_status: gtk::Label,
+    machines_list: gtk::ListBox,
+) {
+    gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
+        loop {
+            match events.try_recv() {
+                Ok(ClientEvent::Snapshot(snapshot)) => {
+                    pages::update_worker_status(&overview_status, &snapshot);
+                    pages::update_inventory_status(&machines_status, &snapshot);
+                    if let Some(inventory) = snapshot.inventory.as_ref() {
+                        pages::render_inventory(&machines_list, inventory);
+                    } else {
+                        pages::show_unavailable(
+                            &overview_status,
+                            &machines_status,
+                            &machines_list,
+                            "The worker has not completed its first inventory refresh.",
+                        );
+                    }
+                }
+                Ok(ClientEvent::Unavailable(message)) => {
+                    pages::show_unavailable(
+                        &overview_status,
+                        &machines_status,
+                        &machines_list,
+                        &message,
+                    );
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    pages::show_unavailable(
+                        &overview_status,
+                        &machines_status,
+                        &machines_list,
+                        "The D-Bus client thread stopped unexpectedly.",
+                    );
+                    return gtk::glib::ControlFlow::Break;
+                }
+            }
+        }
+        gtk::glib::ControlFlow::Continue
+    });
 }
