@@ -115,7 +115,6 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
             }
         };
 
-        let mut reconnect = false;
         loop {
             match read_snapshot(&proxy) {
                 Ok(snapshot) => {
@@ -125,7 +124,6 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                 }
                 Err(error) => {
                     let _ = events.send(ClientEvent::Unavailable(error));
-                    reconnect = true;
                     break;
                 }
             }
@@ -136,7 +134,6 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                         let _ = events.send(ClientEvent::Unavailable(format!(
                             "Could not request an inventory refresh: {error}"
                         )));
-                        reconnect = true;
                         break;
                     }
                     thread::sleep(Duration::from_secs(1));
@@ -146,12 +143,10 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
             }
         }
 
-        if reconnect && wait_or_refresh(&commands, Duration::from_secs(2)) {
+        if wait_or_refresh(&commands, Duration::from_secs(2)) {
             continue;
         }
-        if !reconnect {
-            return;
-        }
+        return;
     }
 }
 
