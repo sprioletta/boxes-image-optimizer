@@ -784,9 +784,7 @@ mod tests {
         let identity = SourceFileIdentity::inspect(&path).unwrap();
         let lock = SourceFileLock::acquire(&path, &identity).unwrap();
 
-        let fd_dir = proc_root
-            .join(std::process::id().to_string())
-            .join("fd");
+        let fd_dir = proc_root.join(std::process::id().to_string()).join("fd");
         std::fs::create_dir_all(&fd_dir).unwrap();
         let lock_fd_path = fd_dir.join(lock.raw_fd().to_string());
         symlink(&path, &lock_fd_path).unwrap();
