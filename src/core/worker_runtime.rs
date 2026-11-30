@@ -4,6 +4,7 @@
 //! methods only read cached state or enqueue work; they never perform libvirt
 //! I/O or block on inventory refreshes.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock, mpsc};
 use std::thread;
@@ -15,6 +16,7 @@ use serde_json::json;
 use super::artifact_inspection::inspect_manifest;
 use super::event_store::{EventStore, NewAuditEvent};
 use super::job_store::{JobStore, JobTransition, WorkerHeartbeat};
+use super::jobs::JobState;
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
 use super::recovery_coordinator::RecoveryCoordinator;
@@ -275,7 +277,38 @@ impl WorkerRuntime {
             .inventory
             .clone();
         let jobs = self.job_store.list(200)?;
-        let plan = RecoveryCoordinator::build(&jobs, inventory.as_ref());
+        let mut manifests = HashMap::new();
+        let mut reports = HashMap::new();
+
+        for job in jobs.iter().filter(|job| {
+            matches!(
+                job.state,
+                JobState::Interrupted | JobState::RecoveryRequired
+            )
+        }) {
+            let artifacts = self
+                .job_store
+                .list_artifacts(&job.id)
+                .map_err(|error| format!("cannot load artifact manifest for job {}: {error}", job.id))?;
+            manifests.insert(job.id.clone(), artifacts);
+
+            let latest_report = self
+                .job_store
+                .list_artifact_inspection_reports(&job.id, 1)
+                .map_err(|error| format!("cannot load artifact inspection history for job {}: {error}", job.id))?
+                .into_iter()
+                .next();
+            if let Some(report) = latest_report {
+                reports.insert(job.id.clone(), report);
+            }
+        }
+
+        let plan = RecoveryCoordinator::build(
+            &jobs,
+            inventory.as_ref(),
+            &manifests,
+            &reports,
+        );
         serde_json::to_string(&plan)
             .map_err(|error| format!("cannot serialize recovery plan: {error}"))
     }
