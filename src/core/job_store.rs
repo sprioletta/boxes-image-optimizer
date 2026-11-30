@@ -1,4 +1,5 @@
 //! Durable worker-owned job records and append-only transition history.
+use super::artifact_inspection::ArtifactKind;
 use super::jobs::JobState;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,14 @@ pub struct JobTransition {
     pub to_state: JobState,
     pub timestamp_ms: i64,
     pub detail: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactRecord {
+    pub id: String,
+    pub job_id: String,
+    pub kind: ArtifactKind,
+    pub path: String,
+    pub recorded_at_ms: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkerHeartbeat {
@@ -59,7 +68,7 @@ impl JobStore {
             .map_err(|e| e.to_string())?;
         c.pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| e.to_string())?;
-        c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC); CREATE TRIGGER IF NOT EXISTS job_transitions_no_update BEFORE UPDATE ON job_transitions BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TRIGGER IF NOT EXISTS job_transitions_no_delete BEFORE DELETE ON job_transitions WHEN OLD.job_id NOT LIKE 'diagnostic-%' BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TABLE IF NOT EXISTS worker_lease(singleton INTEGER PRIMARY KEY CHECK(singleton=1),instance_id TEXT NOT NULL,process_id INTEGER NOT NULL,started_at_ms INTEGER NOT NULL,heartbeat_at_ms INTEGER NOT NULL);").map_err(|e|e.to_string())?;
+        c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC); CREATE TRIGGER IF NOT EXISTS job_transitions_no_update BEFORE UPDATE ON job_transitions BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TRIGGER IF NOT EXISTS job_transitions_no_delete BEFORE DELETE ON job_transitions WHEN OLD.job_id NOT LIKE 'diagnostic-%' BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TABLE IF NOT EXISTS worker_lease(singleton INTEGER PRIMARY KEY CHECK(singleton=1),instance_id TEXT NOT NULL,process_id INTEGER NOT NULL,started_at_ms INTEGER NOT NULL,heartbeat_at_ms INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS job_artifacts(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id),kind TEXT NOT NULL CHECK(kind IN ('backup','staging_image','rollback_image','temporary_directory')),path TEXT NOT NULL,recorded_at_ms INTEGER NOT NULL,UNIQUE(job_id,kind,path)); CREATE INDEX IF NOT EXISTS idx_job_artifacts_job ON job_artifacts(job_id,recorded_at_ms);").map_err(|e|e.to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -252,6 +261,67 @@ impl JobStore {
         Ok(deleted == 1)
     }
 
+
+    /// Register an exact artifact path in the durable job manifest.
+    /// No filesystem access is performed; inspection is a separate read-only step.
+    pub fn register_artifact(
+        &self,
+        id: &str,
+        job_id: &str,
+        kind: ArtifactKind,
+        path: &str,
+    ) -> Result<ArtifactRecord, String> {
+        if id.trim().is_empty() || id.len() > 128 {
+            return Err("invalid artifact identifier".to_owned());
+        }
+        if path.trim().is_empty() || path.len() > 4096 || !Path::new(path).is_absolute() {
+            return Err("artifact path must be a non-empty absolute path of at most 4096 bytes".to_owned());
+        }
+        if path.as_bytes().contains(&0) {
+            return Err("artifact path contains a NUL byte".to_owned());
+        }
+        let kind_name = artifact_kind_name(kind);
+        let recorded_at_ms = now_ms()?;
+        let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        connection.execute(
+            "INSERT INTO job_artifacts(id,job_id,kind,path,recorded_at_ms) VALUES(?1,?2,?3,?4,?5)",
+            params![id, job_id, kind_name, path, recorded_at_ms],
+        ).map_err(|error| error.to_string())?;
+        Ok(ArtifactRecord {
+            id: id.to_owned(),
+            job_id: job_id.to_owned(),
+            kind,
+            path: path.to_owned(),
+            recorded_at_ms,
+        })
+    }
+
+    /// Return manifest entries in deterministic order.
+    pub fn list_artifacts(&self, job_id: &str) -> Result<Vec<ArtifactRecord>, String> {
+        let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let mut statement = connection.prepare(
+            "SELECT id,job_id,kind,path,recorded_at_ms FROM job_artifacts WHERE job_id=?1 ORDER BY recorded_at_ms,id"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map([job_id], |row| {
+            let kind_text: String = row.get(2)?;
+            let kind = parse_artifact_kind(&kind_text).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    2,
+                    rusqlite::types::Type::Text,
+                    Box::new(std::io::Error::other(error)),
+                )
+            })?;
+            Ok(ArtifactRecord {
+                id: row.get(0)?,
+                job_id: row.get(1)?,
+                kind,
+                path: row.get(3)?,
+                recorded_at_ms: row.get(4)?,
+            })
+        }).map_err(|error| error.to_string())?;
+        rows.map(|row| row.map_err(|error| error.to_string())).collect()
+    }
+
     pub fn get(&self, id: &str) -> Result<JobRecord, String> {
         let c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
         read_job(&c, id)
@@ -335,6 +405,24 @@ fn row_job(r: &rusqlite::Row<'_>) -> rusqlite::Result<JobRecord> {
         error: r.get(8)?,
     })
 }
+
+fn artifact_kind_name(kind: ArtifactKind) -> &'static str {
+    match kind {
+        ArtifactKind::Backup => "backup",
+        ArtifactKind::StagingImage => "staging_image",
+        ArtifactKind::RollbackImage => "rollback_image",
+        ArtifactKind::TemporaryDirectory => "temporary_directory",
+    }
+}
+fn parse_artifact_kind(value: &str) -> Result<ArtifactKind, String> {
+    match value {
+        "backup" => Ok(ArtifactKind::Backup),
+        "staging_image" => Ok(ArtifactKind::StagingImage),
+        "rollback_image" => Ok(ArtifactKind::RollbackImage),
+        "temporary_directory" => Ok(ArtifactKind::TemporaryDirectory),
+        _ => Err(format!("unknown artifact kind: {value}")),
+    }
+}
 fn parse(s: &str) -> Result<JobState, String> {
     match s {
         "queued" => Ok(JobState::Queued),
@@ -411,6 +499,48 @@ mod tests {
         let _ = std::fs::remove_file(p.with_extension("db-wal"));
         let _ = std::fs::remove_file(p.with_extension("db-shm"));
     }
+
+    #[test]
+    fn artifact_manifest_is_durable_and_scoped_to_its_job() {
+        let path = p();
+        let artifact_path = "/tmp/boxes-worker-test/backup.qcow2";
+        {
+            let store = JobStore::open(&path).unwrap();
+            store.create_queued("job-artifacts", "m", "d", "/source.qcow2", "fp").unwrap();
+            let record = store.register_artifact(
+                "artifact-backup-1", "job-artifacts", ArtifactKind::Backup, artifact_path
+            ).unwrap();
+            assert_eq!(record.kind, ArtifactKind::Backup);
+            assert_eq!(record.path, artifact_path);
+            assert_eq!(store.list_artifacts("job-artifacts").unwrap(), vec![record]);
+            assert!(store.list_artifacts("other-job").unwrap().is_empty());
+        }
+        {
+            let store = JobStore::open(&path).unwrap();
+            let records = store.list_artifacts("job-artifacts").unwrap();
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].id, "artifact-backup-1");
+            assert_eq!(records[0].kind, ArtifactKind::Backup);
+            assert_eq!(records[0].path, artifact_path);
+        }
+        cleanup(&path);
+    }
+
+    #[test]
+    fn artifact_manifest_rejects_relative_paths_and_unknown_jobs() {
+        let path = p();
+        let store = JobStore::open(&path).unwrap();
+        store.create_queued("job-artifacts", "m", "d", "/source.qcow2", "fp").unwrap();
+        assert!(store.register_artifact(
+            "relative", "job-artifacts", ArtifactKind::Backup, "backup.qcow2"
+        ).is_err());
+        assert!(store.register_artifact(
+            "unknown-job", "missing-job", ArtifactKind::Backup, "/backup.qcow2"
+        ).is_err());
+        drop(store);
+        cleanup(&path);
+    }
+
     #[test]
     fn reopen_preserves_record_and_history() {
         let p = p();
