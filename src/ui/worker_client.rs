@@ -413,6 +413,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn deserializes_versioned_read_only_recovery_plan() {
+        let json = r#"{
+            "api_version": 1,
+            "entries": [{
+                "job_id": "job-interrupted",
+                "machine_id": "machine-1",
+                "disk_id": "disk-1",
+                "state": "interrupted",
+                "disposition": "artifact_inspection_required",
+                "reasons": ["artifact inspection is required"],
+                "artifact_inspection": {
+                    "state": "not_inspected",
+                    "manifest_artifact_count": 1,
+                    "inspected_artifact_count": 0,
+                    "inspected_at_ms": null,
+                    "reasons": ["no durable artifact inspection report exists"]
+                }
+            }]
+        }"#;
+
+        let plan: RecoveryPlan = serde_json::from_str(json).unwrap();
+        assert_eq!(plan.api_version, 1);
+        assert_eq!(plan.entries.len(), 1);
+        assert_eq!(plan.entries[0].job_id, "job-interrupted");
+        assert_eq!(plan.entries[0].disposition, "artifact_inspection_required");
+        assert_eq!(plan.entries[0].artifact_inspection.state, "not_inspected");
+        assert_eq!(plan.entries[0].artifact_inspection.manifest_artifact_count, 1);
+    }
+
+    #[test]
     fn deserializes_persistent_job_and_transition_history() {
         let job = r#"{"id":"diagnostic-1","machine_id":"machine","disk_id":"disk","source_path":"diagnostic://no-image-access","fingerprint":"diagnostic-only","state":"preparing","created_at_ms":1000,"updated_at_ms":2000,"error":null}"#;
         let parsed: JobRecord = serde_json::from_str(job).unwrap();
