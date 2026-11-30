@@ -45,6 +45,49 @@ impl JobState {
         matches!(self, Self::Interrupted | Self::RecoveryRequired)
     }
 
+    /// Canonical persisted representation shared by SQLite and audit history.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Validating => "validating",
+            Self::Preparing => "preparing",
+            Self::BackingUp => "backing_up",
+            Self::Compressing => "compressing",
+            Self::Verifying => "verifying",
+            Self::Installing => "installing",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Interrupted => "interrupted",
+            Self::RecoveryRequired => "recovery_required",
+            Self::Recovered => "recovered",
+            Self::RolledBack => "rolled_back",
+            Self::ManualInterventionRequired => "manual_intervention_required",
+        }
+    }
+
+    /// Parse the canonical persisted representation of a job state.
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "queued" => Ok(Self::Queued),
+            "validating" => Ok(Self::Validating),
+            "preparing" => Ok(Self::Preparing),
+            "backing_up" => Ok(Self::BackingUp),
+            "compressing" => Ok(Self::Compressing),
+            "verifying" => Ok(Self::Verifying),
+            "installing" => Ok(Self::Installing),
+            "completed" => Ok(Self::Completed),
+            "failed" => Ok(Self::Failed),
+            "cancelled" => Ok(Self::Cancelled),
+            "interrupted" => Ok(Self::Interrupted),
+            "recovery_required" => Ok(Self::RecoveryRequired),
+            "recovered" => Ok(Self::Recovered),
+            "rolled_back" => Ok(Self::RolledBack),
+            "manual_intervention_required" => Ok(Self::ManualInterventionRequired),
+            _ => Err(format!("unknown job state: {value}")),
+        }
+    }
+
     /// Stable SQLite values for states considered active across worker restarts.
     pub fn active_state_names() -> &'static [&'static str] {
         &[
@@ -170,6 +213,36 @@ mod tests {
             assert_eq!(state.is_terminal(), terminal.contains(&state));
         }
         assert_eq!(super::JobState::active_state_names().len(), active.len());
+    }
+
+    #[test]
+    fn persisted_state_names_round_trip_for_every_state() {
+        let states = [
+            Queued,
+            Validating,
+            Preparing,
+            BackingUp,
+            Compressing,
+            Verifying,
+            Installing,
+            Completed,
+            Failed,
+            Cancelled,
+            Interrupted,
+            RecoveryRequired,
+            Recovered,
+            RolledBack,
+            ManualInterventionRequired,
+        ];
+
+        for state in states {
+            assert_eq!(JobState::parse(state.as_str()), Ok(state));
+            assert_eq!(
+                serde_json::to_value(state).unwrap().as_str(),
+                Some(state.as_str())
+            );
+        }
+        assert!(JobState::parse("unknown").is_err());
     }
 
     #[test]
