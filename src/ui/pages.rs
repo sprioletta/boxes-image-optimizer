@@ -1,6 +1,6 @@
 use gtk::prelude::*;
 
-use super::worker_client::{AuditEvent, MachineInventory, WorkerSnapshot};
+use super::worker_client::{AuditEvent, JobRecord, JobTransition, MachineInventory, WorkerSnapshot};
 
 pub fn overview() -> (gtk::Box, gtk::Label) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -45,12 +45,76 @@ pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox) {
     (page, status, list)
 }
 
-pub fn jobs() -> adw::StatusPage {
-    placeholder(
-        "view-list-bullet-symbolic",
-        "Job history is not connected",
-        "Operations and their authoritative state will appear here once persistent job tracking is implemented.",
-    )
+pub fn jobs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Label, gtk::ListBox) {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    page.set_margin_top(18);
+    page.set_margin_bottom(18);
+    page.set_margin_start(18);
+    page.set_margin_end(18);
+
+    let status = body_label("Connecting to persistent job history…");
+    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
+    list.add_css_class("boxed-list");
+    let list_scroller = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).min_content_height(180).child(&list).build();
+
+    let detail_heading = gtk::Label::builder().label("Select a job").xalign(0.0).build();
+    detail_heading.add_css_class("title-3");
+    let detail = body_label("The selected job's authoritative state and metadata will appear here.");
+    let history_heading = gtk::Label::builder().label("Transition history").xalign(0.0).build();
+    history_heading.add_css_class("heading");
+    let history = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+    history.add_css_class("boxed-list");
+    let history_scroller = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).min_content_height(140).child(&history).build();
+
+    page.append(&status);
+    page.append(&list_scroller);
+    page.append(&detail_heading);
+    page.append(&detail);
+    page.append(&history_heading);
+    page.append(&history_scroller);
+    (page, status, list, detail, history)
+}
+
+pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord]) {
+    clear_list(list);
+    status.set_text(&format!("{} persistent job(s) · refreshed automatically by the worker", jobs.len()));
+    if jobs.is_empty() {
+        list.append(&list_row("No jobs recorded", "Persistent operations will appear here when queued by the worker."));
+        return;
+    }
+    for job in jobs {
+        let state = job.state.replace('_', " ");
+        let description = format!("{} · {} · Updated {} ms since Unix epoch", job.machine_id, job.disk_id, job.updated_at_ms);
+        list.append(&list_row(&format!("{} · {}", state.to_uppercase(), job.id), &description));
+    }
+}
+
+pub fn render_job_detail(detail: &gtk::Label, history: &gtk::ListBox, job: &JobRecord, transitions: &[JobTransition]) {
+    detail.set_text(&format!(
+        "ID: {}\nState: {}\nMachine: {}\nDisk: {}\nSource: {}\nFingerprint: {}\nCreated: {} ms · Updated: {} ms{}",
+        job.id, job.state, job.machine_id, job.disk_id, job.source_path, job.fingerprint,
+        job.created_at_ms, job.updated_at_ms,
+        job.error.as_deref().map(|error| format!("\nError: {error}")).unwrap_or_default()
+    ));
+    clear_list(history);
+    if transitions.is_empty() {
+        history.append(&list_row("No transitions", "No state changes have been recorded."));
+        return;
+    }
+    for transition in transitions {
+        let from = transition.from_state.as_deref().unwrap_or("—");
+        let detail_text = transition.detail.as_deref().unwrap_or("No additional details");
+        history.append(&list_row(
+            &format!("#{} · {} → {}", transition.sequence, from, transition.to_state),
+            &format!("{} · {}", transition.timestamp_ms, detail_text),
+        ));
+    }
+}
+
+pub fn show_jobs_unavailable(status: &gtk::Label, list: &gtk::ListBox, message: &str) {
+    status.set_text("Persistent job history is temporarily unavailable.");
+    clear_list(list);
+    list.append(&list_row("Could not load jobs", message));
 }
 
 pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox) {
