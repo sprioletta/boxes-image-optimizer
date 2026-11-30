@@ -1498,8 +1498,12 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
         ] {
             label.set_text("—");
         }
-        metrics.inventory_freshness.set_text("Last scan: unavailable");
-        metrics.inventory_health.set_text("Discovery status unavailable");
+        metrics
+            .inventory_freshness
+            .set_text("Last scan: unavailable");
+        metrics
+            .inventory_health
+            .set_text("Discovery status unavailable");
         set_status_tone(&metrics.inventory_health, "warning");
         return;
     };
@@ -1543,13 +1547,21 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
     metrics.inventory_health.set_text(&health_text);
     set_status_tone(
         &metrics.inventory_health,
-        if issue_count == 0 { "success" } else { "warning" },
+        if issue_count == 0 {
+            "success"
+        } else {
+            "warning"
+        },
     );
 }
 
 pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
-    metrics.inventory_freshness.set_text("Last scan: unavailable");
-    metrics.inventory_health.set_text("Discovery status unavailable");
+    metrics
+        .inventory_freshness
+        .set_text("Last scan: unavailable");
+    metrics
+        .inventory_health
+        .set_text("Discovery status unavailable");
     set_status_tone(&metrics.inventory_health, "warning");
     for label in [
         &metrics.machines,
@@ -1564,7 +1576,9 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
 
 pub fn reset_overview_job_metrics(metrics: &OverviewMetrics) {
     metrics.active_jobs.set_text("Job activity unavailable");
-    metrics.attention_jobs.set_text("Job attention status unavailable");
+    metrics
+        .attention_jobs
+        .set_text("Job attention status unavailable");
     for label in [
         &metrics.queued_jobs,
         &metrics.completed_jobs,
