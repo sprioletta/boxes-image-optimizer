@@ -161,18 +161,11 @@ impl JobStore {
     /// jobs become Interrupted and require explicit reconciliation before any
     /// future action. The state update and history entry are one transaction.
     pub fn interrupt_active_jobs_after_restart(&self) -> Result<usize, String> {
-        const ACTIVE_STATES: &[&str] = &[
-            "validating",
-            "preparing",
-            "backing_up",
-            "compressing",
-            "verifying",
-            "installing",
-        ];
+        let active_states = JobState::active_state_names();
         let now = now_ms()?;
         let mut c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
         let tx = c.transaction().map_err(|e| e.to_string())?;
-        let placeholders = std::iter::repeat_n("?", ACTIVE_STATES.len())
+        let placeholders = std::iter::repeat_n("?", active_states.len())
             .collect::<Vec<_>>()
             .join(",");
         let sql = format!(
@@ -181,7 +174,7 @@ impl JobStore {
         let active = {
             let mut statement = tx.prepare(&sql).map_err(|e| e.to_string())?;
             let rows = statement
-                .query_map(rusqlite::params_from_iter(ACTIVE_STATES.iter()), |row| {
+                .query_map(rusqlite::params_from_iter(active_states.iter()), |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
                 })
                 .map_err(|e| e.to_string())?;
