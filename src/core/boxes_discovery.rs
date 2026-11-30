@@ -316,10 +316,8 @@ mod tests {
 
     #[test]
     fn recognizes_legacy_namespace() {
-        let xml = DOMAIN_PREFIXED.replace(
-            BOXES_METADATA_NAMESPACE,
-            BOXES_LEGACY_METADATA_NAMESPACE,
-        );
+        let xml =
+            DOMAIN_PREFIXED.replace(BOXES_METADATA_NAMESPACE, BOXES_LEGACY_METADATA_NAMESPACE);
         let domain = parse_domain_xml(&xml, false).unwrap();
         assert_eq!(domain.provenance, BoxesProvenance::LegacyNamespace);
     }
