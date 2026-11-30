@@ -1,5 +1,3 @@
-use adw::prelude::*;
-
 pub fn overview() -> adw::StatusPage {
     status_page(
         "system-run-symbolic",
