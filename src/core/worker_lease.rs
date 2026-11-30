@@ -29,7 +29,7 @@ impl WorkerLease {
             .create(true)
             .mode(0o600)
             .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&path)
+            .open(path)
             .map_err(|error| format!("cannot open worker lock file: {error}"))?;
         file.set_permissions(std::fs::Permissions::from_mode(0o600))
             .map_err(|error| format!("cannot secure worker lock file: {error}"))?;
