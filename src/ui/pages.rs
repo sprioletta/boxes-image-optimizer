@@ -614,11 +614,10 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             .build();
         name.add_css_class("title-4");
         let state_label = metadata_label(state);
-        if machine.active {
-            state_label.add_css_class("success");
-        } else {
-            state_label.add_css_class("dim-label");
-        }
+        set_status_tone(
+            &state_label,
+            if machine.active { "success" } else { "dim-label" },
+        );
         heading.append(&name);
         heading.append(&state_label);
         card.append(&heading);
@@ -632,11 +631,14 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             .filter(|disk| disk.declared_candidate)
             .count();
         let provenance_label = metadata_label(provenance);
-        if machine.trust == "BoxesCreated" {
-            provenance_label.add_css_class("success");
-        } else {
-            provenance_label.add_css_class("warning");
-        }
+        set_status_tone(
+            &provenance_label,
+            if machine.trust == "BoxesCreated" {
+                "success"
+            } else {
+                "warning"
+            },
+        );
         metadata.append(&provenance_label);
         let persistence_label = metadata_label(persistence);
         set_status_tone(&persistence_label, persistence_tone);
@@ -754,23 +756,25 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
     content.append(&heading);
 
     let properties = gtk::Label::builder()
-        .label(format!(
-            "{} · {} · {} · {}",
-            bus,
-            format,
-            attachment.source_type,
-            if attachment.read_only {
-                "Read-only"
-            } else {
-                "Writable"
-            }
-        ))
+        .label(format!("{} · {} · {}", bus, format, attachment.source_type))
         .xalign(0.0)
         .wrap(true)
+        .selectable(true)
         .build();
     properties.add_css_class("caption");
     properties.add_css_class("dim-label");
     content.append(&properties);
+
+    let access_label = metadata_label(if attachment.read_only {
+        "Read-only attachment"
+    } else {
+        "Writable attachment"
+    });
+    set_status_tone(
+        &access_label,
+        if attachment.read_only { "dim-label" } else { "warning" },
+    );
+    content.append(&access_label);
 
     let source_label = gtk::Label::builder()
         .label(source)
@@ -786,11 +790,15 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
         .wrap(true)
         .build();
     eligibility_label.add_css_class("caption");
-    if disk.declared_candidate {
-        eligibility_label.add_css_class("warning");
+    let eligibility_tone = if disk.declared_candidate
+        || machine_active
+        || attachment.source.is_none()
+    {
+        "warning"
     } else {
-        eligibility_label.add_css_class("dim-label");
-    }
+        "dim-label"
+    };
+    set_status_tone(&eligibility_label, eligibility_tone);
     content.append(&eligibility_label);
 
     let frame = gtk::Frame::new(None);
