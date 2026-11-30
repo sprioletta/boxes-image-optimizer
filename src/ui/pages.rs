@@ -1,6 +1,6 @@
 use gtk::prelude::*;
 
-use super::worker_client::{MachineInventory, WorkerSnapshot};
+use super::worker_client::{AuditEvent, MachineInventory, WorkerSnapshot};
 
 pub fn overview() -> (gtk::Box, gtk::Label) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -53,12 +53,28 @@ pub fn jobs() -> adw::StatusPage {
     )
 }
 
-pub fn logs() -> adw::StatusPage {
-    placeholder(
-        "utilities-terminal-symbolic",
-        "Persistent logs are not connected",
-        "Structured worker events, filters and diagnostic export will be added with the logging service.",
-    )
+pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox) {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    page.set_margin_top(18);
+    page.set_margin_bottom(18);
+    page.set_margin_start(18);
+    page.set_margin_end(18);
+
+    let status = body_label("Loading persistent worker events…");
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .build();
+    list.add_css_class("boxed-list");
+
+    let scroller = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&list)
+        .build();
+
+    page.append(&status);
+    page.append(&scroller);
+    (page, status, list)
 }
 
 pub fn preferences() -> adw::StatusPage {
@@ -136,6 +152,62 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             &format!("Discovery issue — {domain}"),
             &issue.message,
         ));
+    }
+}
+
+pub fn render_events(
+    status: &gtk::Label,
+    list: &gtk::ListBox,
+    events: &[AuditEvent],
+) {
+    clear_list(list);
+    status.set_text(&format!(
+        "{} persisted event(s) · newest first · history retained by the worker",
+        events.len()
+    ));
+
+    if events.is_empty() {
+        list.append(&list_row(
+            "No events recorded yet",
+            "Worker lifecycle and discovery events will appear here.",
+        ));
+        return;
+    }
+
+    for event in events {
+        let timestamp = gtk::glib::DateTime::from_unix_utc(event.timestamp_unix_millis / 1000)
+            .ok()
+            .and_then(|date_time| date_time.format("%Y-%m-%d %H:%M:%S UTC").ok())
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| format!("Unix ms: {}", event.timestamp_unix_millis));
+        let title = format!(
+            "#{} · {} · {} · {}",
+            event.sequence, event.severity, event.component, event.code
+        );
+        let mut details = vec![timestamp, event.message.clone()];
+        if let Some(job_id) = event.job_id.as_deref() {
+            details.push(format!("Job: {job_id}"));
+        }
+        if let Some(machine_id) = event.machine_id.as_deref() {
+            details.push(format!("Machine: {machine_id}"));
+        }
+        if let Some(disk_id) = event.disk_id.as_deref() {
+            details.push(format!("Disk: {disk_id}"));
+        }
+        if let Some(stage) = event.stage.as_deref() {
+            details.push(format!("Stage: {stage}"));
+        }
+        if let Some(duration_ms) = event.duration_ms {
+            details.push(format!("Duration: {duration_ms} ms"));
+        }
+        if event.context != serde_json::Value::Null {
+            details.push(
+                serde_json::to_string_pretty(&event.context)
+                    .unwrap_or_else(|_| "Event context unavailable".to_owned()),
+            );
+        }
+        details.push(format!("Redaction policy version: {}", event.redaction_version));
+        list.append(&list_row(&title, &details.join("\n")));
     }
 }
 
