@@ -12,6 +12,12 @@ pub struct OverviewMetrics {
     discovery_issues: gtk::Label,
     active_jobs: gtk::Label,
     attention_jobs: gtk::Label,
+    queued_jobs: gtk::Label,
+    completed_jobs: gtk::Label,
+    cancelled_jobs: gtk::Label,
+    failed_jobs: gtk::Label,
+    interrupted_jobs: gtk::Label,
+    recovery_jobs: gtk::Label,
 }
 
 pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
@@ -35,8 +41,18 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let (worker_card, worker_status) =
         metric_card("system-run-symbolic", "Worker status", "Connecting…");
     let (machines_card, machines) = metric_card("computer-symbolic", "Machine inventory", "—");
-    let (attention_jobs_card, attention_jobs) =
-        metric_card("dialog-warning-symbolic", "Jobs needing attention", "—");
+    let (job_activity_card, active_jobs) =
+        metric_card("view-list-bullet-symbolic", "Job activity · active", "—");
+    let attention_jobs = gtk::Label::builder()
+        .label("— jobs needing attention")
+        .xalign(0.0)
+        .build();
+    attention_jobs.add_css_class("caption");
+    attention_jobs.add_css_class("dim-label");
+    attention_jobs.set_margin_start(16);
+    attention_jobs.set_margin_end(16);
+    attention_jobs.set_margin_bottom(14);
+    job_activity_card.append(&attention_jobs);
 
     let primary_grid = gtk::Grid::builder()
         .column_spacing(12)
@@ -49,7 +65,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     for (column, card) in [
         worker_card.clone(),
         machines_card.clone(),
-        attention_jobs_card,
+        job_activity_card.clone(),
     ]
     .into_iter()
     .enumerate()
@@ -64,8 +80,16 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         metric_card("drive-harddisk-symbolic", "QCOW2 candidates", "—");
     let (issues_card, discovery_issues) =
         metric_card("dialog-warning-symbolic", "Discovery issues", "—");
-    let (active_jobs_card, active_jobs) =
-        metric_card("view-list-bullet-symbolic", "Active jobs", "—");
+    let (queued_card, queued_jobs) = metric_card("view-list-bullet-symbolic", "Queued", "—");
+    let (completed_card, completed_jobs) =
+        metric_card("emblem-ok-symbolic", "Completed", "—");
+    let (cancelled_card, cancelled_jobs) =
+        metric_card("process-stop-symbolic", "Cancelled", "—");
+    let (failed_card, failed_jobs) = metric_card("dialog-error-symbolic", "Failed", "—");
+    let (interrupted_card, interrupted_jobs) =
+        metric_card("media-playback-pause-symbolic", "Interrupted", "—");
+    let (recovery_card, recovery_jobs) =
+        metric_card("dialog-warning-symbolic", "Recovery required", "—");
 
     // Keep the inventory summary compact in the primary row. Its supporting
     // metrics remain available from the information menu on the same card.
@@ -103,17 +127,31 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         .expect("worker metric card heading is a horizontal box");
     worker_heading.append(&diagnostics_button);
 
-    // Job activity is also a primary operational section and stays visible.
-    let jobs_section = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    jobs_section.set_margin_top(8);
-    let jobs_heading = gtk::Label::builder()
-        .label("Job activity")
-        .xalign(0.0)
-        .build();
-    jobs_heading.add_css_class("heading");
-    jobs_section.append(&jobs_heading);
-    jobs_section.append(&active_jobs_card);
-    page.append(&jobs_section);
+    // Job activity remains visible in the primary row. Detailed state counts
+    // are available from its information menu without duplicating sections.
+    let job_details = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    for card in [
+        queued_card,
+        completed_card,
+        cancelled_card,
+        failed_card,
+        interrupted_card,
+        recovery_card,
+    ] {
+        job_details.append(&card);
+    }
+    let job_popover = gtk::Popover::new();
+    job_popover.set_child(Some(&job_details));
+    let job_button = gtk::MenuButton::new();
+    job_button.set_icon_name("dialog-information-symbolic");
+    job_button.set_tooltip_text(Some("Job activity details"));
+    job_button.add_css_class("flat");
+    job_button.set_popover(Some(&job_popover));
+    let job_heading = job_activity_card
+        .first_child()
+        .and_downcast::<gtk::Box>()
+        .expect("job activity card heading is a horizontal box");
+    job_heading.append(&job_button);
 
     let metrics = OverviewMetrics {
         machines,
@@ -123,6 +161,12 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         discovery_issues,
         active_jobs,
         attention_jobs,
+        queued_jobs,
+        completed_jobs,
+        cancelled_jobs,
+        failed_jobs,
+        interrupted_jobs,
+        recovery_jobs,
     };
     (page, worker_status, details, metrics)
 }
@@ -1451,7 +1495,17 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
 
 pub fn reset_overview_job_metrics(metrics: &OverviewMetrics) {
     metrics.active_jobs.set_text("—");
-    metrics.attention_jobs.set_text("—");
+    metrics.attention_jobs.set_text("— jobs needing attention");
+    for label in [
+        &metrics.queued_jobs,
+        &metrics.completed_jobs,
+        &metrics.cancelled_jobs,
+        &metrics.failed_jobs,
+        &metrics.interrupted_jobs,
+        &metrics.recovery_jobs,
+    ] {
+        label.set_text("—");
+    }
 }
 
 pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]) {
@@ -1478,8 +1532,23 @@ pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]
             )
         })
         .count();
+    let count = |state: &str| jobs.iter().filter(|job| job.state == state).count();
+    let completed = jobs
+        .iter()
+        .filter(|job| matches!(job.state.as_str(), "completed" | "recovered" | "rolled_back"))
+        .count();
+    let recovery = jobs
+        .iter()
+        .filter(|job| matches!(job.state.as_str(), "recovery_required" | "manual_intervention_required"))
+        .count();
     metrics.active_jobs.set_text(&active.to_string());
-    metrics.attention_jobs.set_text(&attention.to_string());
+    metrics.attention_jobs.set_text(&format!("{attention} jobs needing attention"));
+    metrics.queued_jobs.set_text(&count("queued").to_string());
+    metrics.completed_jobs.set_text(&completed.to_string());
+    metrics.cancelled_jobs.set_text(&count("cancelled").to_string());
+    metrics.failed_jobs.set_text(&count("failed").to_string());
+    metrics.interrupted_jobs.set_text(&count("interrupted").to_string());
+    metrics.recovery_jobs.set_text(&recovery.to_string());
     set_status_tone(
         &metrics.attention_jobs,
         if attention > 0 { "warning" } else { "success" },
