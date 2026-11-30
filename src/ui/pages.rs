@@ -34,7 +34,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     // is the worker ready, how many machines are available, and is attention needed?
     let (worker_card, worker_status) =
         metric_card("system-run-symbolic", "Worker status", "Connecting…");
-    let (machines_card, machines) = metric_card("computer-symbolic", "Machines found", "—");
+    let (machines_card, machines) = metric_card("computer-symbolic", "Machine inventory", "—");
     let (attention_jobs_card, attention_jobs) =
         metric_card("dialog-warning-symbolic", "Jobs needing attention", "—");
 
@@ -46,7 +46,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         .build();
     // GTK widgets are reference-counted; retain our handle to worker_card
     // so the diagnostics menu can be added after the card enters the grid.
-    for (column, card) in [worker_card.clone(), machines_card, attention_jobs_card]
+    for (column, card) in [worker_card.clone(), machines_card.clone(), attention_jobs_card]
         .into_iter()
         .enumerate()
     {
@@ -63,20 +63,24 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let (active_jobs_card, active_jobs) =
         metric_card("view-list-bullet-symbolic", "Active jobs", "—");
 
-    // Keep all machine-inventory metrics together in one distinct,
-    // horizontal section, separate from the job-activity section below.
-    let inventory_grid = gtk::Grid::builder()
-        .column_spacing(12)
-        .row_spacing(12)
-        .column_homogeneous(true)
-        .hexpand(true)
-        .build();
-    for (column, card) in [running_card, verified_card, candidates_card, issues_card]
-        .into_iter()
-        .enumerate()
-    {
-        inventory_grid.attach(&card, column as i32, 0, 1, 1);
+    // Keep the inventory summary compact in the primary row. Its supporting
+    // metrics remain available from the information menu on the same card.
+    let inventory_details = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    for card in [running_card, verified_card, candidates_card, issues_card] {
+        inventory_details.append(&card);
     }
+    let inventory_popover = gtk::Popover::new();
+    inventory_popover.set_child(Some(&inventory_details));
+    let inventory_button = gtk::MenuButton::new();
+    inventory_button.set_icon_name("dialog-information-symbolic");
+    inventory_button.set_tooltip_text(Some("Machine inventory details"));
+    inventory_button.add_css_class("flat");
+    inventory_button.set_popover(Some(&inventory_popover));
+    let inventory_heading = machines_card
+        .first_child()
+        .and_downcast::<gtk::Box>()
+        .expect("machine inventory card heading is a horizontal box");
+    inventory_heading.append(&inventory_button);
 
     let details = gtk::Box::new(gtk::Orientation::Vertical, 10);
     let diagnostics_popover = gtk::Popover::new();
@@ -94,19 +98,6 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         .and_downcast::<gtk::Box>()
         .expect("worker metric card heading is a horizontal box");
     worker_heading.append(&diagnostics_button);
-
-    // Machine inventory is operationally important: keep it visible without
-    // requiring the user to expand "More details".
-    let inventory_section = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    inventory_section.set_margin_top(8);
-    let inventory_heading = gtk::Label::builder()
-        .label("Machine inventory")
-        .xalign(0.0)
-        .build();
-    inventory_heading.add_css_class("heading");
-    inventory_section.append(&inventory_heading);
-    inventory_section.append(&inventory_grid);
-    page.append(&inventory_section);
 
     // Job activity is also a primary operational section and stays visible.
     let jobs_section = gtk::Box::new(gtk::Orientation::Vertical, 10);
