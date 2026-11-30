@@ -1,6 +1,6 @@
 //! Durable worker-owned job records and append-only transition history.
 use super::jobs::JobState;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
