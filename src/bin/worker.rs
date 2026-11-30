@@ -77,6 +77,13 @@ impl WorkerApi {
             .map_err(zbus::fdo::Error::Failed)
     }
 
+    /// Return a read-only assessment of interrupted jobs; this never resumes work.
+    fn get_recovery_plan(&self) -> zbus::fdo::Result<String> {
+        self.runtime
+            .recovery_plan_json()
+            .map_err(zbus::fdo::Error::Failed)
+    }
+
     /// Return the durable worker instance and most recent heartbeat as JSON.
     fn get_worker_heartbeat(&self) -> zbus::fdo::Result<String> {
         self.runtime
