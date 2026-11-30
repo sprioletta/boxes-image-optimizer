@@ -6,9 +6,9 @@
 //! roll back an image.
 
 use serde::{Deserialize, Serialize};
-use std::os::unix::fs::MetadataExt;
 use std::fs::File;
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 /// Stable filesystem identity captured without opening or modifying the image.
@@ -27,7 +27,6 @@ pub struct SourceFileIdentity {
     pub changed_seconds: i64,
     pub changed_nanoseconds: i64,
 }
-
 
 /// RAII guard for the optimizer's advisory exclusive lock on a source inode.
 /// This coordinates cooperating optimizer workers only; it does not stop
@@ -51,10 +50,14 @@ impl SourceFileLock {
 
         let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if result != 0 {
-            return Err(format!("cannot acquire source exclusive lock: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "cannot acquire source exclusive lock: {}",
+                std::io::Error::last_os_error()
+            ));
         }
 
-        let metadata = file.metadata()
+        let metadata = file
+            .metadata()
             .map_err(|error| format!("cannot inspect locked source descriptor: {error}"))?;
         if !metadata.file_type().is_file() || metadata.nlink() != 1 {
             return Err("locked source is not a single-link regular file".to_owned());
@@ -77,7 +80,10 @@ impl SourceFileLock {
             return Err("source path changed while acquiring exclusive lock".to_owned());
         }
 
-        Ok(Self { file, identity: locked_identity })
+        Ok(Self {
+            file,
+            identity: locked_identity,
+        })
     }
 
     pub fn identity(&self) -> &SourceFileIdentity {
@@ -86,7 +92,9 @@ impl SourceFileLock {
 
     /// Recheck both the held descriptor and pathname before a future operation.
     pub fn revalidate(&self, path: &Path) -> Result<(), String> {
-        let metadata = self.file.metadata()
+        let metadata = self
+            .file
+            .metadata()
             .map_err(|error| format!("cannot revalidate locked source: {error}"))?;
         let current = SourceFileIdentity {
             device: metadata.dev(),
