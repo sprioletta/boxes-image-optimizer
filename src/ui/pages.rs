@@ -540,8 +540,10 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             ));
         }
 
-        let issues_section =
-            gtk::Expander::new(Some(&format!("Discovery issues · {}", inventory.issues.len())));
+        let issues_section = gtk::Expander::new(Some(&format!(
+            "Discovery issues · {}",
+            inventory.issues.len()
+        )));
         issues_section.set_expanded(false);
         issues_section.set_child(Some(&issues));
         let row = gtk::ListBoxRow::new();
