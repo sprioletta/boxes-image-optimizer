@@ -104,11 +104,6 @@ pub fn jobs() -> (
     page.append(&history_heading);
     page.append(&history_scroller);
 
-    let recovery_heading = gtk::Label::builder()
-        .label("Recovery plan · read-only")
-        .xalign(0.0)
-        .build();
-    recovery_heading.add_css_class("title-3");
     let recovery_status = body_label("Loading recovery assessment…");
     let recovery_list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -116,13 +111,16 @@ pub fn jobs() -> (
     recovery_list.add_css_class("boxed-list");
     let recovery_scroller = gtk::ScrolledWindow::builder()
         .hexpand(true)
-        .vexpand(true)
         .min_content_height(140)
         .child(&recovery_list)
         .build();
-    page.append(&recovery_heading);
-    page.append(&recovery_status);
-    page.append(&recovery_scroller);
+    let recovery_content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    recovery_content.append(&recovery_status);
+    recovery_content.append(&recovery_scroller);
+    let recovery_section = gtk::Expander::new(Some("Recovery plan · read-only"));
+    recovery_section.set_expanded(false);
+    recovery_section.set_child(Some(&recovery_content));
+    page.append(&recovery_section);
     (
         page,
         status,
