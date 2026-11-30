@@ -1168,7 +1168,10 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
     // Older installed workers may omit heartbeat_status from GetSnapshot.
     // A ready service with no reported error is still Ready; do not leave the
     // dashboard stuck on Connecting while remaining explicit about heartbeat data.
-    let heartbeat = snapshot.heartbeat_status.as_deref().unwrap_or("not reported");
+    let heartbeat = snapshot
+        .heartbeat_status
+        .as_deref()
+        .unwrap_or("not reported");
     let heartbeat_failed = matches!(heartbeat, "error" | "ownership_lost");
     let degraded = snapshot.status == "degraded" || snapshot.last_error.is_some();
     let ready = snapshot.status == "ready" && !degraded && !heartbeat_failed;
@@ -1187,7 +1190,11 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
     } else if degraded {
         "Degraded"
     } else if ready {
-        if heartbeat == "healthy" { "Healthy" } else { "Ready" }
+        if heartbeat == "healthy" {
+            "Healthy"
+        } else {
+            "Ready"
+        }
     } else {
         "Connecting…"
     };
