@@ -809,16 +809,23 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         card.append(&metadata);
 
         let uuid = gtk::Label::builder()
-            .label(format!("UUID: {}", machine.id))
+            .label(&machine.id)
             .xalign(0.0)
             .selectable(true)
             .wrap(true)
             .build();
         uuid.add_css_class("caption");
         uuid.add_css_class("dim-label");
-        card.append(&uuid);
+        let identity_section = gtk::Expander::new(Some("Machine identifier · UUID"));
+        identity_section.set_expanded(false);
+        identity_section.set_child(Some(&uuid));
+        card.append(&identity_section);
 
         let disks_content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        disks_content.set_margin_top(6);
+        disks_content.set_margin_bottom(4);
+        disks_content.set_margin_start(4);
+        disks_content.set_margin_end(4);
         if machine.disks.is_empty() {
             disks_content.append(&metadata_label("No disk attachments reported"));
         } else {
@@ -1140,7 +1147,7 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
     for event in events {
         let timestamp = format_unix_millis(event.timestamp_unix_millis);
         let title = format!("#{} · {} · {}", event.sequence, event.component, event.code);
-        let mut details = vec![timestamp, event.message.clone()];
+        let mut details = vec![event.message.clone()];
         if let Some(job_id) = event.job_id.as_deref() {
             details.push(format!("Job: {job_id}"));
         }
@@ -1166,6 +1173,7 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
         content.set_margin_bottom(12);
         content.set_margin_start(14);
         content.set_margin_end(14);
+        content.add_css_class("card");
 
         let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let title_label = gtk::Label::builder()
@@ -1200,7 +1208,15 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             .selectable(true)
             .build();
 
+        let timestamp_label = gtk::Label::builder()
+            .label(&timestamp)
+            .xalign(0.0)
+            .build();
+        timestamp_label.add_css_class("caption");
+        timestamp_label.add_css_class("dim-label");
+
         content.append(&heading);
+        content.append(&timestamp_label);
         content.append(&detail);
 
         if event.context != serde_json::Value::Null {
@@ -1213,6 +1229,10 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
                 .selectable(true)
                 .build();
             context_label.add_css_class("monospace");
+            context_label.set_margin_top(6);
+            context_label.set_margin_bottom(6);
+            context_label.set_margin_start(8);
+            context_label.set_margin_end(8);
             let context_expander = gtk::Expander::new(Some("Event context · JSON"));
             context_expander.set_expanded(false);
             context_expander.set_child(Some(&context_label));
