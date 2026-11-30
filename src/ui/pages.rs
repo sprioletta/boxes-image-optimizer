@@ -22,10 +22,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     page.set_margin_end(24);
 
     let heading = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    let title = gtk::Label::builder()
-        .label("Overview")
-        .xalign(0.0)
-        .build();
+    let title = gtk::Label::builder().label("Overview").xalign(0.0).build();
     title.add_css_class("title-1");
     let description = body_label("Essential system status at a glance.");
     description.add_css_class("dim-label");
