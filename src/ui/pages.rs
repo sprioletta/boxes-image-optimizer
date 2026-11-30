@@ -108,6 +108,22 @@ pub fn jobs() -> (
     page.set_margin_end(18);
 
     let status = body_label("Connecting to persistent job history…");
+    let status_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    status_card.add_css_class("card");
+    let status_heading = gtk::Label::builder()
+        .label("Job summary")
+        .xalign(0.0)
+        .build();
+    status_heading.add_css_class("heading");
+    status_heading.set_margin_top(14);
+    status_heading.set_margin_start(16);
+    status_heading.set_margin_end(16);
+    status.set_margin_start(16);
+    status.set_margin_end(16);
+    status.set_margin_bottom(14);
+    status_card.append(&status_heading);
+    status_card.append(&status);
+
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::Single)
         .build();
@@ -131,6 +147,17 @@ pub fn jobs() -> (
     detail_heading.append(&detail_title);
     detail_heading.append(&copy_job_button);
     let detail = body_label("Select a job to view its authoritative state and metadata.");
+    let detail_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    detail_card.add_css_class("card");
+    detail_heading.set_margin_top(14);
+    detail_heading.set_margin_start(16);
+    detail_heading.set_margin_end(16);
+    detail.set_margin_start(16);
+    detail.set_margin_end(16);
+    detail.set_margin_bottom(14);
+    detail_card.append(&detail_heading);
+    detail_card.append(&detail);
+
     let history_heading = gtk::Label::builder()
         .label("Transition history")
         .xalign(0.0)
@@ -147,10 +174,9 @@ pub fn jobs() -> (
         .child(&history)
         .build();
 
-    page.append(&status);
+    page.append(&status_card);
     page.append(&list_scroller);
-    page.append(&detail_heading);
-    page.append(&detail);
+    page.append(&detail_card);
 
     let history_content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     history_content.append(&history_heading);
@@ -455,12 +481,28 @@ pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
 
     let copy_button = gtk::Button::with_label("Copy loaded events");
     copy_button.set_sensitive(false);
-    let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    status_row.append(&status);
-    status.set_hexpand(true);
-    status_row.append(&copy_button);
+    let status_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    status_card.add_css_class("card");
+    let status_heading = gtk::Label::builder()
+        .label("Event history")
+        .xalign(0.0)
+        .build();
+    status_heading.add_css_class("heading");
+    status_heading.set_margin_top(14);
+    status_heading.set_margin_start(16);
+    status_heading.set_margin_end(16);
 
-    page.append(&status_row);
+    let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    status.set_hexpand(true);
+    status.set_margin_start(16);
+    status.set_margin_bottom(14);
+    status_row.set_margin_end(16);
+    status_row.append(&status);
+    status_row.append(&copy_button);
+    status_card.append(&status_heading);
+    status_card.append(&status_row);
+
+    page.append(&status_card);
     page.append(&scroller);
     (page, status, list, copy_button)
 }
