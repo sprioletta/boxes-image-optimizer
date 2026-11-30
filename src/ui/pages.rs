@@ -42,7 +42,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         metric_card("system-run-symbolic", "Worker status", "Connecting…");
     let (machines_card, machines) = metric_card("computer-symbolic", "Machine inventory", "—");
     let (job_activity_card, active_jobs) =
-        metric_card("view-list-bullet-symbolic", "Job activity · active", "—");
+        metric_card("view-list-bullet-symbolic", "Job activity", "— active");
     let attention_jobs = gtk::Label::builder()
         .label("— jobs needing attention")
         .xalign(0.0)
@@ -1494,7 +1494,7 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
 }
 
 pub fn reset_overview_job_metrics(metrics: &OverviewMetrics) {
-    metrics.active_jobs.set_text("—");
+    metrics.active_jobs.set_text("— active");
     metrics.attention_jobs.set_text("— jobs needing attention");
     for label in [
         &metrics.queued_jobs,
@@ -1541,7 +1541,7 @@ pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]
         .iter()
         .filter(|job| matches!(job.state.as_str(), "recovery_required" | "manual_intervention_required"))
         .count();
-    metrics.active_jobs.set_text(&active.to_string());
+    metrics.active_jobs.set_text(&format!("{active} active"));
     metrics.attention_jobs.set_text(&format!("{attention} jobs needing attention"));
     metrics.queued_jobs.set_text(&count("queued").to_string());
     metrics.completed_jobs.set_text(&completed.to_string());
