@@ -327,7 +327,7 @@ impl WorkerRuntime {
             &live_inspections,
             &reports,
         )?;
-        persist_recovery_disposition_observations(&self.event_store, &plan)?;
+        persist_recovery_disposition_observations(\n            &self.job_store,\n            &self.event_store,\n            &plan,\n            inventory.as_ref(),\n            &reports,\n        )?;
 
         serde_json::to_string(&plan)
             .map_err(|error| format!("cannot serialize recovery plan: {error}"))
@@ -402,16 +402,75 @@ fn persist_changed_artifact_observations(
 /// Repeated GetRecoveryPlan calls therefore remain idempotent while every
 /// distinct disposition/evidence summary remains traceable in durable history.
 fn persist_recovery_disposition_observations(
+    job_store: &JobStore,
     event_store: &EventStore,
     plan: &super::recovery_coordinator::RecoveryPlan,
+    inventory: Option<&MachineInventory>,
+    baseline_reports: &HashMap<String, super::job_store::ArtifactInspectionReportRecord>,
 ) -> Result<(), String> {
     const EVENT_CODE: &str = "recovery.disposition.changed";
 
     for entry in &plan.entries {
+        let job = job_store.get(&entry.job_id)?;
+        let transitions = job_store.transitions(&entry.job_id)?;
+        let latest_transition = transitions.iter().max_by_key(|transition| transition.sequence);
+        let latest_report = job_store
+            .list_artifact_inspection_reports(&entry.job_id, 1)?
+            .into_iter()
+            .next();
+        let baseline_report = baseline_reports.get(&entry.job_id);
+
+        let machine = inventory.and_then(|snapshot| {
+            snapshot
+                .machines
+                .iter()
+                .find(|machine| machine.id == entry.machine_id)
+        });
+        let disk = machine.and_then(|machine| {
+            machine
+                .disks
+                .iter()
+                .find(|disk| disk.id == entry.disk_id)
+        });
+        let source_path_matches = disk
+            .and_then(|disk| disk.attachment.source.as_deref())
+            .is_some_and(|source| source == job.source_path);
+
+        // Store identifiers and comparison outcomes, never raw source paths or
+        // source fingerprints. These references make the assessment auditable
+        // without copying sensitive machine or filesystem details into events.
         let context = json!({
             "disposition": entry.disposition,
             "reasons": entry.reasons,
-            "artifact_inspection": entry.artifact_inspection
+            "artifact_inspection": entry.artifact_inspection,
+            "job_evidence": {
+                "state": job.state,
+                "updated_at_ms": job.updated_at_ms,
+                "transition_count": transitions.len(),
+                "latest_transition": latest_transition.map(|transition| json!({
+                    "sequence": transition.sequence,
+                    "from_state": transition.from_state,
+                    "to_state": transition.to_state,
+                    "timestamp_ms": transition.timestamp_ms
+                }))
+            },
+            "artifact_report_evidence": {
+                "baseline_report_id": baseline_report.map(|report| report.id.as_str()),
+                "baseline_inspected_at_ms": baseline_report.map(|report| report.inspected_at_ms),
+                "latest_persisted_report_id": latest_report.as_ref().map(|report| report.id.as_str()),
+                "latest_persisted_inspected_at_ms": latest_report.as_ref().map(|report| report.inspected_at_ms),
+                "latest_persisted_api_version": latest_report.as_ref().and_then(|report| report.report.get("api_version").and_then(serde_json::Value::as_u64))
+            },
+            "inventory_evidence": {
+                "connection_uri": inventory.map(|snapshot| snapshot.connection_uri.as_str()),
+                "machine_found": machine.is_some(),
+                "machine_active": machine.map(|machine| machine.active),
+                "machine_persistent": machine.and_then(|machine| machine.persistent),
+                "machine_trust": machine.map(|machine| machine.trust),
+                "disk_found": disk.is_some(),
+                "disk_declared_candidate": disk.map(|disk| disk.declared_candidate),
+                "source_path_matches": source_path_matches
+            }
         });
         let mut event = NewAuditEvent::new(
             "WARN",
@@ -653,9 +712,9 @@ mod tests {
             &previous_reports,
         )
         .unwrap();
-        persist_recovery_disposition_observations(&event_store, &plan).unwrap();
+        persist_recovery_disposition_observations(\n            &job_store,\n            &event_store,\n            &plan,\n            None,\n            &previous_reports,\n        )\n        .unwrap();
         // Re-reading an unchanged assessment must not create duplicate audit entries.
-        persist_recovery_disposition_observations(&event_store, &plan).unwrap();
+        persist_recovery_disposition_observations(\n            &job_store,\n            &event_store,\n            &plan,\n            None,\n            &previous_reports,\n        )\n        .unwrap();
         let disposition_events = event_store
             .list_recent(20)
             .unwrap()
@@ -712,8 +771,8 @@ mod tests {
                 .iter()
                 .any(|event| { event.code == "recovery.artifacts.changed_since_inspection" })
         );
-        persist_recovery_disposition_observations(&reopened_events, &reopened_plan).unwrap();
-        persist_recovery_disposition_observations(&reopened_events, &reopened_plan).unwrap();
+        persist_recovery_disposition_observations(\n            &reopened_jobs,\n            &reopened_events,\n            &reopened_plan,\n            None,\n            &reopened_previous,\n        )\n        .unwrap();
+        persist_recovery_disposition_observations(\n            &reopened_jobs,\n            &reopened_events,\n            &reopened_plan,\n            None,\n            &reopened_previous,\n        )\n        .unwrap();
         let reopened_disposition_events = reopened_events
             .list_recent(20)
             .unwrap()
