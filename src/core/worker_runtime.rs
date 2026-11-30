@@ -461,9 +461,18 @@ fn persist_recovery_disposition_observations(
             "artifact_report_evidence": {
                 "baseline_report_id": baseline_report.map(|report| report.id.as_str()),
                 "baseline_inspected_at_ms": baseline_report.map(|report| report.inspected_at_ms),
-                "latest_persisted_report_id": latest_report.as_ref().map(|report| report.id.as_str()),
-                "latest_persisted_inspected_at_ms": latest_report.as_ref().map(|report| report.inspected_at_ms),
-                "latest_persisted_api_version": latest_report.as_ref().and_then(|report| report.report.get("api_version").and_then(serde_json::Value::as_u64))
+                "latest_persisted_report_id": latest_report
+                    .as_ref()
+                    .map(|report| report.id.as_str()),
+                "latest_persisted_inspected_at_ms": latest_report
+                    .as_ref()
+                    .map(|report| report.inspected_at_ms),
+                "latest_persisted_api_version": latest_report.as_ref().and_then(|report| {
+                    report
+                        .report
+                        .get("api_version")
+                        .and_then(serde_json::Value::as_u64)
+                })
             },
             "inventory_evidence": {
                 "connection_uri": inventory.map(|snapshot| snapshot.connection_uri.as_str()),
@@ -749,6 +758,45 @@ mod tests {
             .unwrap();
         assert_eq!(reports_after_change.len(), 2);
         assert_ne!(reports_after_change[0].id, reports_after_change[1].id);
+
+        let disposition_event = event_store
+            .list_recent(20)
+            .unwrap()
+            .into_iter()
+            .find(|event| {
+                event.code == "recovery.disposition.changed"
+                    && event.job_id.as_deref() == Some(job_id.as_str())
+            })
+            .unwrap();
+        assert_eq!(
+            disposition_event.context["job_evidence"]["state"],
+            "interrupted"
+        );
+        assert_eq!(
+            disposition_event.context["job_evidence"]["latest_transition"]["to_state"],
+            "interrupted"
+        );
+        assert_eq!(
+            disposition_event.context["job_evidence"]["latest_transition"]["sequence"],
+            4
+        );
+        assert_eq!(
+            disposition_event.context["artifact_report_evidence"]["baseline_report_id"],
+            "report-before-change"
+        );
+        assert_eq!(
+            disposition_event.context["artifact_report_evidence"]["latest_persisted_report_id"],
+            reports_after_change[0].id
+        );
+        assert_eq!(
+            disposition_event.context["inventory_evidence"]["machine_found"],
+            false
+        );
+        assert_eq!(
+            disposition_event.context["inventory_evidence"]["source_path_matches"],
+            false
+        );
+
         let events = event_store.list_recent(10).unwrap();
         assert!(events.iter().any(|event| {
             event.code == "recovery.artifacts.changed_since_inspection"
@@ -815,6 +863,24 @@ mod tests {
             })
             .count();
         assert_eq!(reopened_disposition_events, 2);
+
+        let reopened_disposition_event = reopened_events
+            .list_recent(20)
+            .unwrap()
+            .into_iter()
+            .find(|event| {
+                event.code == "recovery.disposition.changed"
+                    && event.job_id.as_deref() == Some(job_id.as_str())
+            })
+            .unwrap();
+        assert_eq!(
+            reopened_disposition_event.context["artifact_report_evidence"]["baseline_report_id"],
+            reopened_reports[0].id
+        );
+        assert_eq!(
+            reopened_disposition_event.context["artifact_report_evidence"]["latest_persisted_report_id"],
+            reopened_reports[0].id
+        );
 
         drop(reopened_jobs);
         drop(reopened_events);
