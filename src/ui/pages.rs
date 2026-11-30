@@ -94,7 +94,9 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     inventory_section.append(&inventory_grid);
     page.append(&inventory_section);
 
-    let jobs_section = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    // Job activity is also a primary operational section and stays visible.
+    let jobs_section = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    jobs_section.set_margin_top(8);
     let jobs_heading = gtk::Label::builder()
         .label("Job activity")
         .xalign(0.0)
@@ -102,12 +104,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     jobs_heading.add_css_class("heading");
     jobs_section.append(&jobs_heading);
     jobs_section.append(&active_jobs_card);
-
-    let secondary_expander = gtk::Expander::new(Some("More details"));
-    secondary_expander.set_expanded(false);
-    secondary_expander.set_child(Some(&jobs_section));
-    secondary_expander.set_margin_top(4);
-    page.append(&secondary_expander);
+    page.append(&jobs_section);
 
     // Technical diagnostics are a separate, optional level—not nested inside
     // the operational details section.
