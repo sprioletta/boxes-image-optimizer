@@ -31,7 +31,7 @@ impl WorkerApi {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let runtime = WorkerRuntime::start();
+    let runtime = WorkerRuntime::start()?;
     let api = WorkerApi { runtime };
 
     let _connection = zbus::blocking::connection::Builder::session()?
