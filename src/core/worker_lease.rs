@@ -14,13 +14,15 @@ pub struct WorkerLease {
 
 impl WorkerLease {
     pub fn acquire() -> Result<Self, String> {
-        let directory = runtime_directory()?;
-        std::fs::create_dir_all(&directory)
-            .map_err(|error| format!("cannot create worker runtime directory: {error}"))?;
-        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
-            .map_err(|error| format!("cannot secure worker runtime directory: {error}"))?;
+        Self::acquire_at(&runtime_directory()?.join("worker.lock"))
+    }
 
-        let path = directory.join("worker.lock");
+    fn acquire_at(path: &std::path::Path) -> Result<Self, String> {
+        let directory = path.parent().ok_or("worker lock path has no parent")?;
+        std::fs::create_dir_all(directory)
+            .map_err(|error| format!("cannot create worker runtime directory: {error}"))?;
+        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))
+            .map_err(|error| format!("cannot secure worker runtime directory: {error}"))?;
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -29,6 +31,8 @@ impl WorkerLease {
             .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(&path)
             .map_err(|error| format!("cannot open worker lock file: {error}"))?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(|error| format!("cannot secure worker lock file: {error}"))?;
         let metadata = file.metadata().map_err(|error| error.to_string())?;
         if !metadata.file_type().is_file()
             || metadata.nlink() != 1
@@ -82,11 +86,19 @@ mod tests {
 
     #[test]
     fn singleton_lease_rejects_second_instance_and_releases_on_drop() {
-        let first = WorkerLease::acquire().unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "boxes-worker-lease-{}-{}/worker.lock",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let first = WorkerLease::acquire_at(&path).unwrap();
         assert_eq!(first.pid(), std::process::id());
-        assert!(WorkerLease::acquire().is_err());
+        assert!(WorkerLease::acquire_at(&path).is_err());
         drop(first);
-        let second = WorkerLease::acquire().unwrap();
+        let second = WorkerLease::acquire_at(&path).unwrap();
         assert_eq!(second.pid(), std::process::id());
+        drop(second);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(path.parent().unwrap());
     }
 }
