@@ -104,6 +104,8 @@ pub(super) struct ArtifactInspectionSummary {
 pub(super) struct WorkerSnapshot {
     pub api_version: u32,
     pub status: String,
+    #[serde(default)]
+    pub heartbeat_status: Option<String>,
     pub last_refresh_unix_seconds: Option<u64>,
     pub inventory: Option<MachineInventory>,
     pub last_error: Option<String>,
