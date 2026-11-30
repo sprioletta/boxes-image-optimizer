@@ -70,8 +70,10 @@ pub struct WorkerRuntime {
     refresh_sender: Option<mpsc::SyncSender<()>>,
     event_store: Arc<EventStore>,
     job_store: Arc<JobStore>,
-    _worker_lease: WorkerLease,
+    // Fields are dropped in declaration order: clear this instance's
+    // heartbeat while the singleton lease is still held.
     _heartbeat_registration: WorkerHeartbeatRegistration,
+    _worker_lease: WorkerLease,
     heartbeat_sender: mpsc::Sender<()>,
     heartbeat_thread: std::sync::Mutex<Option<thread::JoinHandle<()>>>,
     inventory_thread: std::sync::Mutex<Option<thread::JoinHandle<()>>>,
@@ -188,8 +190,8 @@ impl WorkerRuntime {
             refresh_sender: Some(refresh_sender),
             event_store,
             job_store,
-            _worker_lease: worker_lease,
             _heartbeat_registration: heartbeat_registration,
+            _worker_lease: worker_lease,
             heartbeat_sender,
             heartbeat_thread: std::sync::Mutex::new(Some(heartbeat_thread)),
             inventory_thread: std::sync::Mutex::new(Some(inventory_thread)),
