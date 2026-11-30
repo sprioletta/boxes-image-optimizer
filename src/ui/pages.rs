@@ -591,10 +591,10 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         } else {
             "Unverified origin · read-only"
         };
-        let persistence = match machine.persistent {
-            Some(true) => "Persistent",
-            Some(false) => "Transient",
-            None => "Persistence unknown",
+        let (persistence, persistence_tone) = match machine.persistent {
+            Some(true) => ("Persistent", "success"),
+            Some(false) => ("Transient", "dim-label"),
+            None => ("Persistence unknown", "warning"),
         };
 
         let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -610,6 +610,7 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             .xalign(0.0)
             .hexpand(true)
             .wrap(true)
+            .selectable(true)
             .build();
         name.add_css_class("title-4");
         let state_label = metadata_label(state);
@@ -622,7 +623,7 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         heading.append(&state_label);
         card.append(&heading);
 
-        let metadata = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let metadata = gtk::Box::new(gtk::Orientation::Vertical, 4);
         metadata.set_homogeneous(false);
         let disk_count = machine.disks.len();
         let candidate_count = machine
@@ -637,12 +638,13 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             provenance_label.add_css_class("warning");
         }
         metadata.append(&provenance_label);
-        metadata.append(&metadata_label("·"));
-        metadata.append(&metadata_label(persistence));
-        metadata.append(&metadata_label("·"));
-        metadata.append(&metadata_label(&format!(
+        let persistence_label = metadata_label(persistence);
+        set_status_tone(&persistence_label, persistence_tone);
+        metadata.append(&persistence_label);
+        let disk_summary = metadata_label(&format!(
             "{disk_count} disk(s) · {candidate_count} declared QCOW2 candidate(s)"
-        )));
+        ));
+        metadata.append(&disk_summary);
         card.append(&metadata);
 
         let uuid = gtk::Label::builder()
@@ -744,6 +746,7 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
         .label(target)
         .xalign(0.0)
         .hexpand(true)
+        .selectable(true)
         .build();
     target_label.add_css_class("heading");
     heading.append(&target_label);
