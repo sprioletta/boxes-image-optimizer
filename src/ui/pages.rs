@@ -156,22 +156,29 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
         .filter(|job| {
             matches!(
                 job.state.as_str(),
-                "failed"
-                    | "interrupted"
-                    | "recovery_required"
-                    | "manual_intervention_required"
+                "failed" | "interrupted" | "recovery_required" | "manual_intervention_required"
             )
         })
         .count();
     let completed = jobs
         .iter()
-        .filter(|job| matches!(job.state.as_str(), "completed" | "recovered" | "rolled_back"))
+        .filter(|job| {
+            matches!(
+                job.state.as_str(),
+                "completed" | "recovered" | "rolled_back"
+            )
+        })
         .count();
     let cancelled = jobs.iter().filter(|job| job.state == "cancelled").count();
 
     status.set_text(&format!(
         "{} job(s) · {} queued · {} active · {} completed · {} cancelled · {} require attention",
-        jobs.len(), queued, active, completed, cancelled, needs_attention
+        jobs.len(),
+        queued,
+        active,
+        completed,
+        cancelled,
+        needs_attention
     ));
     if jobs.is_empty() {
         list.append(&list_row(
