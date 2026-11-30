@@ -267,7 +267,14 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
         interrupted,
         recovery_required
     ));
-    set_status_tone(status, if needs_attention > 0 { "warning" } else { "success" });
+    set_status_tone(
+        status,
+        if needs_attention > 0 {
+            "warning"
+        } else {
+            "success"
+        },
+    );
     if jobs.is_empty() {
         list.append(&list_row(
             "No jobs recorded",
@@ -1070,7 +1077,14 @@ pub fn update_inventory_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         inventory.issues.len(),
         inventory.connection_uri
     ));
-    set_status_tone(label, if inventory.issues.is_empty() { "success" } else { "warning" });
+    set_status_tone(
+        label,
+        if inventory.issues.is_empty() {
+            "success"
+        } else {
+            "warning"
+        },
+    );
 }
 
 pub fn show_unavailable(
