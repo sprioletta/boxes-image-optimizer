@@ -52,7 +52,7 @@ impl JobStore {
             .map_err(|e| e.to_string())?;
         c.pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| e.to_string())?;
-        c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC);").map_err(|e|e.to_string())?;
+        c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC); CREATE TRIGGER IF NOT EXISTS job_transitions_no_update BEFORE UPDATE ON job_transitions BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TRIGGER IF NOT EXISTS job_transitions_no_delete BEFORE DELETE ON job_transitions WHEN OLD.job_id NOT LIKE 'diagnostic-%' BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END;").map_err(|e|e.to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -405,6 +405,42 @@ mod tests {
         );
 
         assert_eq!(s.interrupt_active_jobs_after_restart().unwrap(), 0);
+        drop(s);
+        cleanup(&p);
+    }
+
+
+    #[test]
+    fn transition_history_rejects_direct_update_and_non_diagnostic_delete() {
+        let p = p();
+        let s = JobStore::open(&p).unwrap();
+        s.create_queued("normal-job", "m", "d", "/d", "fp").unwrap();
+
+        let connection = s.connection.lock().unwrap();
+        let update = connection.execute(
+            "UPDATE job_transitions SET detail='tampered' WHERE job_id='normal-job'",
+            [],
+        );
+        assert!(update.is_err());
+        let delete = connection.execute(
+            "DELETE FROM job_transitions WHERE job_id='normal-job'",
+            [],
+        );
+        assert!(delete.is_err());
+        drop(connection);
+
+        assert_eq!(s.transitions("normal-job").unwrap().len(), 1);
+        drop(s);
+        cleanup(&p);
+    }
+
+    #[test]
+    fn diagnostic_fixture_history_can_only_be_deleted_through_scoped_cleanup() {
+        let p = p();
+        let s = JobStore::open(&p).unwrap();
+        s.create_queued("diagnostic-fixture", "m", "d", "/d", "fp").unwrap();
+        assert!(s.delete_diagnostic_fixture("diagnostic-fixture").is_ok());
+        assert!(s.get("diagnostic-fixture").is_err());
         drop(s);
         cleanup(&p);
     }
