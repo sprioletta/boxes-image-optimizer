@@ -327,7 +327,13 @@ impl WorkerRuntime {
             &live_inspections,
             &reports,
         )?;
-        persist_recovery_disposition_observations(\n            &self.job_store,\n            &self.event_store,\n            &plan,\n            inventory.as_ref(),\n            &reports,\n        )?;
+        persist_recovery_disposition_observations(
+            &self.job_store,
+            &self.event_store,
+            &plan,
+            inventory.as_ref(),
+            &reports,
+        )?;
 
         serde_json::to_string(&plan)
             .map_err(|error| format!("cannot serialize recovery plan: {error}"))
@@ -712,9 +718,23 @@ mod tests {
             &previous_reports,
         )
         .unwrap();
-        persist_recovery_disposition_observations(\n            &job_store,\n            &event_store,\n            &plan,\n            None,\n            &previous_reports,\n        )\n        .unwrap();
+        persist_recovery_disposition_observations(
+            &job_store,
+            &event_store,
+            &plan,
+            None,
+            &previous_reports,
+        )
+        .unwrap();
         // Re-reading an unchanged assessment must not create duplicate audit entries.
-        persist_recovery_disposition_observations(\n            &job_store,\n            &event_store,\n            &plan,\n            None,\n            &previous_reports,\n        )\n        .unwrap();
+        persist_recovery_disposition_observations(
+            &job_store,
+            &event_store,
+            &plan,
+            None,
+            &previous_reports,
+        )
+        .unwrap();
         let disposition_events = event_store
             .list_recent(20)
             .unwrap()
@@ -771,8 +791,22 @@ mod tests {
                 .iter()
                 .any(|event| { event.code == "recovery.artifacts.changed_since_inspection" })
         );
-        persist_recovery_disposition_observations(\n            &reopened_jobs,\n            &reopened_events,\n            &reopened_plan,\n            None,\n            &reopened_previous,\n        )\n        .unwrap();
-        persist_recovery_disposition_observations(\n            &reopened_jobs,\n            &reopened_events,\n            &reopened_plan,\n            None,\n            &reopened_previous,\n        )\n        .unwrap();
+        persist_recovery_disposition_observations(
+            &reopened_jobs,
+            &reopened_events,
+            &reopened_plan,
+            None,
+            &reopened_previous,
+        )
+        .unwrap();
+        persist_recovery_disposition_observations(
+            &reopened_jobs,
+            &reopened_events,
+            &reopened_plan,
+            None,
+            &reopened_previous,
+        )
+        .unwrap();
         let reopened_disposition_events = reopened_events
             .list_recent(20)
             .unwrap()
