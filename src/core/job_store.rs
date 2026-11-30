@@ -27,6 +27,13 @@ pub struct JobTransition {
     pub timestamp_ms: i64,
     pub detail: Option<String>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkerHeartbeat {
+    pub instance_id: String,
+    pub process_id: u32,
+    pub started_at_ms: i64,
+    pub heartbeat_at_ms: i64,
+}
 pub struct JobStore {
     connection: Mutex<Connection>,
 }
@@ -52,7 +59,7 @@ impl JobStore {
             .map_err(|e| e.to_string())?;
         c.pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| e.to_string())?;
-        c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC); CREATE TRIGGER IF NOT EXISTS job_transitions_no_update BEFORE UPDATE ON job_transitions BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TRIGGER IF NOT EXISTS job_transitions_no_delete BEFORE DELETE ON job_transitions WHEN OLD.job_id NOT LIKE 'diagnostic-%' BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END;").map_err(|e|e.to_string())?;
+        c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC); CREATE TRIGGER IF NOT EXISTS job_transitions_no_update BEFORE UPDATE ON job_transitions BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TRIGGER IF NOT EXISTS job_transitions_no_delete BEFORE DELETE ON job_transitions WHEN OLD.job_id NOT LIKE 'diagnostic-%' BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TABLE IF NOT EXISTS worker_lease(singleton INTEGER PRIMARY KEY CHECK(singleton=1),instance_id TEXT NOT NULL,process_id INTEGER NOT NULL,started_at_ms INTEGER NOT NULL,heartbeat_at_ms INTEGER NOT NULL);").map_err(|e|e.to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -182,6 +189,54 @@ impl JobStore {
 
         tx.commit().map_err(|e| e.to_string())?;
         Ok(active.len())
+    }
+
+    /// Persist the current OS-locked worker instance and its first heartbeat.
+    pub fn register_worker_heartbeat(&self, instance_id: &str, process_id: u32) -> Result<WorkerHeartbeat, String> {
+        if instance_id.trim().is_empty() || instance_id.len() > 128 {
+            return Err("invalid worker instance identifier".to_owned());
+        }
+        let now = now_ms()?;
+        let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        connection.execute(
+            "INSERT INTO worker_lease(singleton,instance_id,process_id,started_at_ms,heartbeat_at_ms) VALUES(1,?1,?2,?3,?3) ON CONFLICT(singleton) DO UPDATE SET instance_id=excluded.instance_id,process_id=excluded.process_id,started_at_ms=excluded.started_at_ms,heartbeat_at_ms=excluded.heartbeat_at_ms",
+            params![instance_id, i64::from(process_id), now],
+        ).map_err(|error| error.to_string())?;
+        Ok(WorkerHeartbeat { instance_id: instance_id.to_owned(), process_id, started_at_ms: now, heartbeat_at_ms: now })
+    }
+
+    /// Update heartbeat only while this exact worker instance still owns the row.
+    pub fn update_worker_heartbeat(&self, instance_id: &str) -> Result<bool, String> {
+        let now = now_ms()?;
+        let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let updated = connection.execute(
+            "UPDATE worker_lease SET heartbeat_at_ms=?2 WHERE singleton=1 AND instance_id=?1",
+            params![instance_id, now],
+        ).map_err(|error| error.to_string())?;
+        Ok(updated == 1)
+    }
+
+    pub fn worker_heartbeat(&self) -> Result<Option<WorkerHeartbeat>, String> {
+        let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        connection.query_row(
+            "SELECT instance_id,process_id,started_at_ms,heartbeat_at_ms FROM worker_lease WHERE singleton=1",
+            [],
+            |row| Ok(WorkerHeartbeat {
+                instance_id: row.get(0)?,
+                process_id: row.get::<_, i64>(1)? as u32,
+                started_at_ms: row.get(2)?,
+                heartbeat_at_ms: row.get(3)?,
+            }),
+        ).optional().map_err(|error| error.to_string())
+    }
+
+    pub fn clear_worker_heartbeat(&self, instance_id: &str) -> Result<bool, String> {
+        let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let deleted = connection.execute(
+            "DELETE FROM worker_lease WHERE singleton=1 AND instance_id=?1",
+            [instance_id],
+        ).map_err(|error| error.to_string())?;
+        Ok(deleted == 1)
     }
 
     pub fn get(&self, id: &str) -> Result<JobRecord, String> {
@@ -441,6 +496,22 @@ mod tests {
         assert!(s.get("diagnostic-fixture").is_err());
         drop(s);
         cleanup(&p);
+    }
+
+    #[test]
+    fn worker_heartbeat_is_durable_and_instance_scoped() {
+        let path = p();
+        let store = JobStore::open(&path).unwrap();
+        let registered = store.register_worker_heartbeat("worker-a", 1234).unwrap();
+        assert_eq!(registered.process_id, 1234);
+        assert_eq!(store.worker_heartbeat().unwrap().unwrap().instance_id, "worker-a");
+        assert!(store.update_worker_heartbeat("other-worker").is_ok());
+        assert!(store.clear_worker_heartbeat("other-worker").unwrap() == false);
+        assert!(store.update_worker_heartbeat("worker-a").unwrap());
+        assert!(store.clear_worker_heartbeat("worker-a").unwrap());
+        assert!(store.worker_heartbeat().unwrap().is_none());
+        drop(store);
+        cleanup(&path);
     }
 
     #[test]
