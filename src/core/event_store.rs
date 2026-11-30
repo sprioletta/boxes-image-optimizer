@@ -588,9 +588,7 @@ mod tests {
                         "reasons": ["source identity is unknown"]
                     });
                     barrier.wait();
-                    store
-                        .append_if_context_changed_for_job_code(event)
-                        .unwrap()
+                    store.append_if_context_changed_for_job_code(event).unwrap()
                 })
             })
             .collect::<Vec<_>>();
