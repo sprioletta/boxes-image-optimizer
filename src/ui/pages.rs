@@ -77,9 +77,21 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     }
 
     let details = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    let diagnostics_expander = gtk::Expander::new(Some("Technical worker details"));
-    diagnostics_expander.set_expanded(false);
-    diagnostics_expander.set_child(Some(&details));
+    let diagnostics_popover = gtk::Popover::new();
+    diagnostics_popover.set_child(Some(&details));
+
+    // Technical diagnostics are available from the Worker status card,
+    // without adding another section to the Overview page.
+    let diagnostics_button = gtk::MenuButton::new();
+    diagnostics_button.set_icon_name("dialog-information-symbolic");
+    diagnostics_button.set_tooltip_text(Some("Technical worker details"));
+    diagnostics_button.add_css_class("flat");
+    diagnostics_button.set_popover(Some(&diagnostics_popover));
+    let worker_heading = worker_card
+        .first_child()
+        .and_downcast::<gtk::Box>()
+        .expect("worker metric card heading is a horizontal box");
+    worker_heading.append(&diagnostics_button);
 
     // Machine inventory is operationally important: keep it visible without
     // requiring the user to expand "More details".
@@ -105,10 +117,6 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     jobs_section.append(&jobs_heading);
     jobs_section.append(&active_jobs_card);
     page.append(&jobs_section);
-
-    // Technical diagnostics are a separate, optional level—not nested inside
-    // the operational details section.
-    page.append(&diagnostics_expander);
 
     let metrics = OverviewMetrics {
         machines,
