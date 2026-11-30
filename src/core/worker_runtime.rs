@@ -320,46 +320,14 @@ impl WorkerRuntime {
             &live_inspections,
         );
 
-        // Preserve the first observation of a changed artifact as immutable
-        // report history. The plan returned for this call still reflects the
-        // comparison against the previous durable report.
-        for entry in plan.entries.iter().filter(|entry| {
-            entry.artifact_inspection.state == ArtifactInspectionState::ChangedSinceInspection
-        }) {
-            let Some(live_report) = live_inspections.get(&entry.job_id) else {
-                continue;
-            };
-            let timestamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|error| error.to_string())?
-                .as_millis();
-            let report_id = format!(
-                "artifact-inspection-{timestamp}-{}-{}",
-                std::process::id(),
-                INSPECTION_REPORT_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-            );
-            let stored = self.job_store.append_artifact_inspection_report(
-                &report_id,
-                &entry.job_id,
-                live_report,
-            )?;
+        persist_changed_artifact_observations(
+            &self.job_store,
+            &self.event_store,
+            &plan,
+            &live_inspections,
+            &reports,
+        )?;
 
-            let mut event = NewAuditEvent::new(
-                "WARN",
-                "recovery",
-                "recovery.artifacts.changed_since_inspection",
-                "Artifact metadata changed since the previous durable inspection; a fresh metadata observation was recorded",
-            );
-            event.job_id = Some(entry.job_id.clone());
-            event.context = json!({
-                "previous_report_id": reports.get(&entry.job_id).map(|report| report.id.as_str()),
-                "new_report_id": stored.id,
-                "manifest_artifact_count": entry.artifact_inspection.manifest_artifact_count,
-                "previously_inspected_artifact_count": entry.artifact_inspection.inspected_artifact_count,
-                "reason": entry.artifact_inspection.reasons
-            });
-            append_event(&self.event_store, event);
-        }
 
         serde_json::to_string(&plan)
             .map_err(|error| format!("cannot serialize recovery plan: {error}"))
@@ -381,6 +349,56 @@ impl WorkerRuntime {
             }
         }
     }
+}
+
+/// Persist a fresh metadata-only observation when the latest durable
+/// artifact report no longer matches the filesystem. This never mutates the
+/// artifact and never upgrades the recovery disposition.
+fn persist_changed_artifact_observations(
+    job_store: &JobStore,
+    event_store: &EventStore,
+    plan: &super::recovery_coordinator::RecoveryPlan,
+    live_inspections: &HashMap<String, ArtifactInspectionReport>,
+    previous_reports: &HashMap<String, super::job_store::ArtifactInspectionReportRecord>,
+) -> Result<(), String> {
+    for entry in plan.entries.iter().filter(|entry| {
+        entry.artifact_inspection.state == ArtifactInspectionState::ChangedSinceInspection
+    }) {
+        let Some(live_report) = live_inspections.get(&entry.job_id) else {
+            continue;
+        };
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_millis();
+        let report_id = format!(
+            "artifact-inspection-{timestamp}-{}-{}",
+            std::process::id(),
+            INSPECTION_REPORT_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        );
+        let stored = job_store.append_artifact_inspection_report(
+            &report_id,
+            &entry.job_id,
+            live_report,
+        )?;
+
+        let mut event = NewAuditEvent::new(
+            "WARN",
+            "recovery",
+            "recovery.artifacts.changed_since_inspection",
+            "Artifact metadata changed since the previous durable inspection; a fresh metadata observation was recorded",
+        );
+        event.job_id = Some(entry.job_id.clone());
+        event.context = json!({
+            "previous_report_id": previous_reports.get(&entry.job_id).map(|report| report.id.as_str()),
+            "new_report_id": stored.id,
+            "manifest_artifact_count": entry.artifact_inspection.manifest_artifact_count,
+            "previously_inspected_artifact_count": entry.artifact_inspection.inspected_artifact_count,
+            "reason": entry.artifact_inspection.reasons
+        });
+        append_event(event_store, event);
+    }
+    Ok(())
 }
 
 fn refresh_inventory(
@@ -509,6 +527,159 @@ mod tests {
         assert_eq!(json["status"], "starting");
         assert!(json["inventory"].is_null());
         assert!(json["last_error"].is_null());
+    }
+
+    #[test]
+    fn changed_artifact_is_audited_and_reinspection_survives_store_reopen() {
+        use super::super::artifact_inspection::{ArtifactKind, inspect_manifest};
+        use super::super::job_store::JobStore;
+        use super::super::recovery_coordinator::{ArtifactInspectionState, RecoveryCoordinator};
+        use std::collections::HashMap;
+        use std::fs;
+        use std::path::PathBuf;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "boxes-worker-recovery-integration-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let jobs_path = root.join("jobs.sqlite3");
+        let events_path = root.join("events.sqlite3");
+        let artifact_path = root.join("isolated-backup.qcow2");
+        fs::write(&artifact_path, b"fixture-before").unwrap();
+
+        let job_id = format!("diagnostic-integration-{}-{nonce}", std::process::id());
+        let job_store = JobStore::open(&jobs_path).unwrap();
+        let event_store = EventStore::open(&events_path).unwrap();
+        job_store
+            .create_queued(
+                &job_id,
+                "diagnostic-machine",
+                "diagnostic-disk",
+                "diagnostic://no-image-access",
+                "diagnostic-only",
+            )
+            .unwrap();
+        job_store
+            .transition(&job_id, JobState::Validating, Some("integration fixture"))
+            .unwrap();
+        job_store
+            .transition(&job_id, JobState::Preparing, Some("integration fixture"))
+            .unwrap();
+        assert_eq!(job_store.interrupt_active_jobs_after_restart().unwrap(), 1);
+
+        job_store
+            .register_artifact(
+                "isolated-backup",
+                &job_id,
+                ArtifactKind::Backup,
+                artifact_path.to_str().unwrap(),
+            )
+            .unwrap();
+        let manifest = job_store.list_artifacts(&job_id).unwrap();
+        let initial_report = inspect_manifest(&job_id, &manifest);
+        job_store
+            .append_artifact_inspection_report("report-before-change", &job_id, &initial_report)
+            .unwrap();
+
+        // Change only the isolated fixture's metadata/content length. No VM
+        // image or GNOME Boxes path is referenced by this test.
+        fs::write(&artifact_path, b"fixture-after-metadata-change").unwrap();
+        let live_report = inspect_manifest(&job_id, &manifest);
+        let jobs = job_store.list(20).unwrap();
+        let durable_reports = job_store
+            .list_artifact_inspection_reports(&job_id, 1)
+            .unwrap();
+        let mut manifests = HashMap::new();
+        manifests.insert(job_id.clone(), manifest.clone());
+        let mut previous_reports = HashMap::new();
+        previous_reports.insert(job_id.clone(), durable_reports[0].clone());
+        let mut live_inspections = HashMap::new();
+        live_inspections.insert(job_id.clone(), live_report.clone());
+
+        let plan = RecoveryCoordinator::build_with_live_inspections(
+            &jobs,
+            None,
+            &manifests,
+            &previous_reports,
+            &live_inspections,
+        );
+        assert_eq!(
+            plan.entries[0].artifact_inspection.state,
+            ArtifactInspectionState::ChangedSinceInspection
+        );
+        assert_eq!(
+            plan.entries[0].disposition,
+            super::super::recovery_coordinator::RecoveryDisposition::InventoryUnavailable
+        );
+
+        persist_changed_artifact_observations(
+            &job_store,
+            &event_store,
+            &plan,
+            &live_inspections,
+            &previous_reports,
+        )
+        .unwrap();
+
+        let reports_after_change = job_store
+            .list_artifact_inspection_reports(&job_id, 10)
+            .unwrap();
+        assert_eq!(reports_after_change.len(), 2);
+        assert_ne!(reports_after_change[0].id, reports_after_change[1].id);
+        let events = event_store.list_recent(10).unwrap();
+        assert!(events.iter().any(|event| {
+            event.code == "recovery.artifacts.changed_since_inspection"
+                && event.job_id.as_deref() == Some(job_id.as_str())
+        }));
+
+        drop(job_store);
+        drop(event_store);
+
+        // Reopen both durable stores as a worker restart would.
+        let reopened_jobs = JobStore::open(&jobs_path).unwrap();
+        let reopened_events = EventStore::open(&events_path).unwrap();
+        let reopened_reports = reopened_jobs
+            .list_artifact_inspection_reports(&job_id, 1)
+            .unwrap();
+        assert_eq!(reopened_reports.len(), 1);
+        let mut reopened_previous = HashMap::new();
+        reopened_previous.insert(job_id.clone(), reopened_reports[0].clone());
+        let reopened_live = inspect_manifest(
+            &job_id,
+            &reopened_jobs.list_artifacts(&job_id).unwrap(),
+        );
+        let mut reopened_live_map = HashMap::new();
+        reopened_live_map.insert(job_id.clone(), reopened_live);
+        let reopened_plan = RecoveryCoordinator::build_with_live_inspections(
+            &reopened_jobs.list(20).unwrap(),
+            None,
+            &manifests,
+            &reopened_previous,
+            &reopened_live_map,
+        );
+        assert_eq!(
+            reopened_plan.entries[0].artifact_inspection.state,
+            ArtifactInspectionState::MetadataOnly
+        );
+        assert!(reopened_events.list_recent(10).unwrap().iter().any(|event| {
+            event.code == "recovery.artifacts.changed_since_inspection"
+        }));
+
+        drop(reopened_jobs);
+        drop(reopened_events);
+        let _ = fs::remove_file(&artifact_path);
+        for database in [&jobs_path, &events_path] {
+            let _ = fs::remove_file(database);
+            let _ = fs::remove_file(PathBuf::from(format!("{}-wal", database.display())));
+            let _ = fs::remove_file(PathBuf::from(format!("{}-shm", database.display())));
+        }
+        let _ = fs::remove_dir(&root);
     }
 
     #[test]
