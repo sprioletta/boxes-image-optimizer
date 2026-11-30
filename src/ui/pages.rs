@@ -54,6 +54,27 @@ pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox) {
     page.set_margin_end(18);
 
     let status = body_label("Waiting for the worker inventory…");
+    let status_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    status_card.set_margin_start(4);
+    status_card.set_margin_end(4);
+    status_card.set_hexpand(true);
+    status_card.add_css_class("card");
+
+    let status_heading = gtk::Label::builder()
+        .label("Inventory summary")
+        .xalign(0.0)
+        .build();
+    status_heading.add_css_class("heading");
+    status_heading.set_margin_top(14);
+    status_heading.set_margin_start(16);
+    status_heading.set_margin_end(16);
+
+    status.set_margin_bottom(14);
+    status.set_margin_start(16);
+    status.set_margin_end(16);
+    status_card.append(&status_heading);
+    status_card.append(&status);
+
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .build();
@@ -65,7 +86,7 @@ pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox) {
         .child(&list)
         .build();
 
-    page.append(&status);
+    page.append(&status_card);
     page.append(&scroller);
     (page, status, list)
 }
