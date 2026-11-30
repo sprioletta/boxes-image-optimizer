@@ -1,5 +1,6 @@
 //! Domain logic independent from the GTK user interface.
 
+pub mod artifact_inspection;
 pub mod boxes_discovery;
 pub mod discovery;
 pub mod event_store;
