@@ -89,9 +89,7 @@ impl RecoveryCoordinator {
     ) -> RecoveryPlan {
         let entries = jobs
             .iter()
-            .filter(|job| {
-                job.state.requires_reconciliation()
-            })
+            .filter(|job| job.state.requires_reconciliation())
             .map(|job| {
                 let manifest = manifests.get(&job.id).map(Vec::as_slice).unwrap_or(&[]);
                 let artifact_inspection = assess_artifact_inspection(

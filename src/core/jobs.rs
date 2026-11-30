@@ -29,7 +29,15 @@ pub enum JobState {
 impl JobState {
     /// States whose work may have produced side effects when a worker stops.
     pub fn is_active(self) -> bool {
-        matches!(self, Self::Validating | Self::Preparing | Self::BackingUp | Self::Compressing | Self::Verifying | Self::Installing)
+        matches!(
+            self,
+            Self::Validating
+                | Self::Preparing
+                | Self::BackingUp
+                | Self::Compressing
+                | Self::Verifying
+                | Self::Installing
+        )
     }
 
     /// States that must be reconciled before any further job action.
@@ -39,7 +47,14 @@ impl JobState {
 
     /// Stable SQLite values for states considered active across worker restarts.
     pub fn active_state_names() -> &'static [&'static str] {
-        &["validating", "preparing", "backing_up", "compressing", "verifying", "installing"]
+        &[
+            "validating",
+            "preparing",
+            "backing_up",
+            "compressing",
+            "verifying",
+            "installing",
+        ]
     }
 
     pub fn is_terminal(self) -> bool {
@@ -112,13 +127,46 @@ mod tests {
 
     #[test]
     fn lifecycle_classification_covers_every_state() {
-        let active = [Validating, Preparing, BackingUp, Compressing, Verifying, Installing];
+        let active = [
+            Validating,
+            Preparing,
+            BackingUp,
+            Compressing,
+            Verifying,
+            Installing,
+        ];
         let reconciliation = [Interrupted, RecoveryRequired];
-        let terminal = [Completed, Failed, Cancelled, Recovered, RolledBack, ManualInterventionRequired];
+        let terminal = [
+            Completed,
+            Failed,
+            Cancelled,
+            Recovered,
+            RolledBack,
+            ManualInterventionRequired,
+        ];
 
-        for state in [Queued, Validating, Preparing, BackingUp, Compressing, Verifying, Installing, Completed, Failed, Cancelled, Interrupted, RecoveryRequired, Recovered, RolledBack, ManualInterventionRequired] {
+        for state in [
+            Queued,
+            Validating,
+            Preparing,
+            BackingUp,
+            Compressing,
+            Verifying,
+            Installing,
+            Completed,
+            Failed,
+            Cancelled,
+            Interrupted,
+            RecoveryRequired,
+            Recovered,
+            RolledBack,
+            ManualInterventionRequired,
+        ] {
             assert_eq!(state.is_active(), active.contains(&state));
-            assert_eq!(state.requires_reconciliation(), reconciliation.contains(&state));
+            assert_eq!(
+                state.requires_reconciliation(),
+                reconciliation.contains(&state)
+            );
             assert_eq!(state.is_terminal(), terminal.contains(&state));
         }
         assert_eq!(super::JobState::active_state_names().len(), active.len());
