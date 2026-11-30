@@ -328,7 +328,6 @@ impl WorkerRuntime {
             &reports,
         )?;
 
-
         serde_json::to_string(&plan)
             .map_err(|error| format!("cannot serialize recovery plan: {error}"))
     }
@@ -376,11 +375,8 @@ fn persist_changed_artifact_observations(
             std::process::id(),
             INSPECTION_REPORT_SEQUENCE.fetch_add(1, Ordering::Relaxed)
         );
-        let stored = job_store.append_artifact_inspection_report(
-            &report_id,
-            &entry.job_id,
-            live_report,
-        )?;
+        let stored =
+            job_store.append_artifact_inspection_report(&report_id, &entry.job_id, live_report)?;
 
         let mut event = NewAuditEvent::new(
             "WARN",
@@ -650,10 +646,8 @@ mod tests {
         assert_eq!(reopened_reports.len(), 1);
         let mut reopened_previous = HashMap::new();
         reopened_previous.insert(job_id.clone(), reopened_reports[0].clone());
-        let reopened_live = inspect_manifest(
-            &job_id,
-            &reopened_jobs.list_artifacts(&job_id).unwrap(),
-        );
+        let reopened_live =
+            inspect_manifest(&job_id, &reopened_jobs.list_artifacts(&job_id).unwrap());
         let mut reopened_live_map = HashMap::new();
         reopened_live_map.insert(job_id.clone(), reopened_live);
         let reopened_plan = RecoveryCoordinator::build_with_live_inspections(
@@ -667,9 +661,13 @@ mod tests {
             reopened_plan.entries[0].artifact_inspection.state,
             ArtifactInspectionState::MetadataOnly
         );
-        assert!(reopened_events.list_recent(10).unwrap().iter().any(|event| {
-            event.code == "recovery.artifacts.changed_since_inspection"
-        }));
+        assert!(
+            reopened_events
+                .list_recent(10)
+                .unwrap()
+                .iter()
+                .any(|event| { event.code == "recovery.artifacts.changed_since_inspection" })
+        );
 
         drop(reopened_jobs);
         drop(reopened_events);
