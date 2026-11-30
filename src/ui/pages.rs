@@ -715,21 +715,42 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
 }
 
 pub fn machine_inventory_as_text(inventory: &MachineInventory) -> String {
-    let verified = inventory.machines.iter()
-        .filter(|machine| machine.trust == "BoxesCreated").count();
-    let candidates = inventory.machines.iter()
+    let verified = inventory
+        .machines
+        .iter()
+        .filter(|machine| machine.trust == "BoxesCreated")
+        .count();
+    let candidates = inventory
+        .machines
+        .iter()
         .flat_map(|machine| machine.disks.iter())
-        .filter(|disk| disk.declared_candidate).count();
+        .filter(|disk| disk.declared_candidate)
+        .count();
     let mut output = format!(
         "GNOME Boxes inventory report\nConnection: {}\nMachines: {}\nVerified GNOME Boxes machines: {}\nDeclared QCOW2 candidates: {}\nDiscovery issues: {}\n",
-        inventory.connection_uri, inventory.machines.len(), verified, candidates, inventory.issues.len()
+        inventory.connection_uri,
+        inventory.machines.len(),
+        verified,
+        candidates,
+        inventory.issues.len()
     );
     for machine in &inventory.machines {
         output.push_str(&format!(
             "\nMachine: {}\nUUID: {}\nState: {}\nPersistence: {}\nProvenance: {}\nDisks: {}\n",
-            machine.name, machine.id, if machine.active { "Running" } else { "Shut down" },
-            match machine.persistent { Some(true) => "Persistent", Some(false) => "Transient", None => "Unknown" },
-            machine.trust, machine.disks.len()
+            machine.name,
+            machine.id,
+            if machine.active {
+                "Running"
+            } else {
+                "Shut down"
+            },
+            match machine.persistent {
+                Some(true) => "Persistent",
+                Some(false) => "Transient",
+                None => "Unknown",
+            },
+            machine.trust,
+            machine.disks.len()
         ));
         for disk in &machine.disks {
             let attachment = &disk.attachment;
@@ -748,8 +769,11 @@ pub fn machine_inventory_as_text(inventory: &MachineInventory) -> String {
     if !inventory.issues.is_empty() {
         output.push_str("\nDiscovery issues\n");
         for issue in &inventory.issues {
-            output.push_str(&format!("- {}: {}\n",
-                issue.domain_name.as_deref().unwrap_or("Unknown domain"), issue.message));
+            output.push_str(&format!(
+                "- {}: {}\n",
+                issue.domain_name.as_deref().unwrap_or("Unknown domain"),
+                issue.message
+            ));
         }
     }
     output

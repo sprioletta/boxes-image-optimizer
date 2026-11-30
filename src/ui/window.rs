@@ -288,7 +288,8 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     pages::update_inventory_status(&machines_status, &snapshot);
                     if let Some(inventory) = snapshot.inventory.as_ref() {
                         pages::render_inventory(&machines_list, inventory);
-                        *machines_copy_text.borrow_mut() = pages::machine_inventory_as_text(inventory);
+                        *machines_copy_text.borrow_mut() =
+                            pages::machine_inventory_as_text(inventory);
                         machines_copy_button.set_sensitive(
                             !inventory.machines.is_empty() || !inventory.issues.is_empty(),
                         );
