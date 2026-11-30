@@ -419,7 +419,9 @@ fn persist_recovery_disposition_observations(
     for entry in &plan.entries {
         let job = job_store.get(&entry.job_id)?;
         let transitions = job_store.transitions(&entry.job_id)?;
-        let latest_transition = transitions.iter().max_by_key(|transition| transition.sequence);
+        let latest_transition = transitions
+            .iter()
+            .max_by_key(|transition| transition.sequence);
         let latest_report = job_store
             .list_artifact_inspection_reports(&entry.job_id, 1)?
             .into_iter()
@@ -432,12 +434,8 @@ fn persist_recovery_disposition_observations(
                 .iter()
                 .find(|machine| machine.id == entry.machine_id)
         });
-        let disk = machine.and_then(|machine| {
-            machine
-                .disks
-                .iter()
-                .find(|disk| disk.id == entry.disk_id)
-        });
+        let disk =
+            machine.and_then(|machine| machine.disks.iter().find(|disk| disk.id == entry.disk_id));
         let source_path_matches = disk
             .and_then(|disk| disk.attachment.source.as_deref())
             .is_some_and(|source| source == job.source_path);
