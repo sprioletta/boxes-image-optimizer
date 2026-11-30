@@ -54,6 +54,46 @@ pub struct JobStore {
     connection: Mutex<Connection>,
 }
 
+
+/// Reject database paths that could redirect permission changes or writes.
+fn validate_database_file(path: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err("database path is not a regular non-symlink file".to_owned());
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if metadata.nlink() != 1 {
+                    return Err("database file has multiple hard links".to_owned());
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("cannot inspect database file: {error}")),
+    }
+    Ok(())
+}
+
+fn open_database_connection(path: &Path) -> Result<Connection, String> {
+    validate_database_file(path)?;
+    #[cfg(unix)]
+    {
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+            | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
+            | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW;
+        let connection = Connection::open_with_flags(path, flags)
+            .map_err(|error| format!("cannot open database without following symlinks: {error}"))?;
+        validate_database_file(path)?;
+        Ok(connection)
+    }
+    #[cfg(not(unix))]
+    {
+        Connection::open(path).map_err(|error| format!("cannot open database: {error}"))
+    }
+}
+
 impl JobStore {
     pub fn open_default() -> Result<Self, String> {
         let path = default_path()?;
@@ -70,7 +110,7 @@ impl JobStore {
     pub fn open(path: &Path) -> Result<Self, String> {
         let parent = path.parent().ok_or("missing parent")?;
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        let c = Connection::open(path).map_err(|e| e.to_string())?;
+        let c = open_database_connection(path)?;
         c.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|e| e.to_string())?;
         c.pragma_update(None, "foreign_keys", "ON")
@@ -79,6 +119,7 @@ impl JobStore {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            validate_database_file(path)?;
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
                 .map_err(|e| e.to_string())?;
         }
