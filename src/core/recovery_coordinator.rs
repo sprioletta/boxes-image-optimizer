@@ -127,20 +127,8 @@ impl RecoveryCoordinator {
                     &job.fingerprint,
                 );
 
-                let (disposition, reasons) = match assess_recovery(&evidence) {
-                    RecoveryAssessment::ManualInterventionRequired { reasons } => (
-                        RecoveryDisposition::ManualInterventionRequired,
-                        reasons.into_iter().map(str::to_owned).collect(),
-                    ),
-                    RecoveryAssessment::ArtifactInspectionRequired { reasons } => (
-                        RecoveryDisposition::ArtifactInspectionRequired,
-                        reasons.into_iter().map(str::to_owned).collect(),
-                    ),
-                    RecoveryAssessment::EvidenceConsistentAwaitingCoordinator => (
-                        RecoveryDisposition::EvidenceConsistentAwaitingCoordinator,
-                        Vec::new(),
-                    ),
-                };
+                let (disposition, reasons) =
+                    apply_artifact_inspection_gate(assess_recovery(&evidence), &artifact_inspection);
 
                 RecoveryPlanEntry {
                     job_id: job.id.clone(),
@@ -158,6 +146,58 @@ impl RecoveryCoordinator {
             api_version: RECOVERY_PLAN_API_VERSION,
             entries,
         }
+    }
+}
+
+
+/// Combine identity evidence with the independent artifact-inspection result.
+/// A durable metadata report is never sufficient by itself: only a complete,
+/// current metadata report can pass this gate, and content-integrity checks
+/// remain the responsibility of the recovery evidence policy.
+fn apply_artifact_inspection_gate(
+    assessment: RecoveryAssessment,
+    artifact_inspection: &ArtifactInspectionSummary,
+) -> (RecoveryDisposition, Vec<String>) {
+    let mut assessment_reasons = match assessment {
+        RecoveryAssessment::ManualInterventionRequired { reasons }
+        | RecoveryAssessment::ArtifactInspectionRequired { reasons } => {
+            reasons.into_iter().map(str::to_owned).collect()
+        }
+        RecoveryAssessment::EvidenceConsistentAwaitingCoordinator => Vec::new(),
+    };
+
+    if artifact_inspection.state == ArtifactInspectionState::ContainsUnsafeArtifacts {
+        assessment_reasons.extend(artifact_inspection.reasons.iter().cloned());
+        return (
+            RecoveryDisposition::ManualInterventionRequired,
+            assessment_reasons,
+        );
+    }
+
+    if artifact_inspection.state != ArtifactInspectionState::MetadataOnly {
+        assessment_reasons.extend(artifact_inspection.reasons.iter().cloned());
+        return (
+            RecoveryDisposition::ArtifactInspectionRequired,
+            assessment_reasons,
+        );
+    }
+
+    match assessment {
+        RecoveryAssessment::ManualInterventionRequired { .. } => (
+            RecoveryDisposition::ManualInterventionRequired,
+            assessment_reasons,
+        ),
+        RecoveryAssessment::ArtifactInspectionRequired { .. } => {
+            assessment_reasons.extend(artifact_inspection.reasons.iter().cloned());
+            (
+                RecoveryDisposition::ArtifactInspectionRequired,
+                assessment_reasons,
+            )
+        }
+        RecoveryAssessment::EvidenceConsistentAwaitingCoordinator => (
+            RecoveryDisposition::EvidenceConsistentAwaitingCoordinator,
+            Vec::new(),
+        ),
     }
 }
 
@@ -312,6 +352,19 @@ fn assess_artifact_inspection(
             };
         }
 
+        if entry.inspection.api_version != ARTIFACT_INSPECTION_API_VERSION {
+            return ArtifactInspectionSummary {
+                state: ArtifactInspectionState::IncompleteOrStale,
+                manifest_artifact_count: manifest.len(),
+                inspected_artifact_count: report.entries.len(),
+                inspected_at_ms: Some(record.inspected_at_ms),
+                reasons: vec![format!(
+                    "inspection for artifact {} uses an unsupported API version",
+                    entry.artifact_id
+                )],
+            };
+        }
+
         let expected_status = match artifact.kind {
             ArtifactKind::TemporaryDirectory => ArtifactStatus::VerifiedDirectoryMetadata,
             ArtifactKind::Backup | ArtifactKind::StagingImage | ArtifactKind::RollbackImage => {
@@ -390,6 +443,84 @@ mod tests {
                 "entries": []
             }),
         }
+    }
+
+    fn artifact_summary(state: ArtifactInspectionState) -> ArtifactInspectionSummary {
+        ArtifactInspectionSummary {
+            state,
+            manifest_artifact_count: 1,
+            inspected_artifact_count: 1,
+            inspected_at_ms: Some(123),
+            reasons: vec!["artifact inspection is not sufficient".to_owned()],
+        }
+    }
+
+    #[test]
+    fn missing_or_empty_artifact_inspection_blocks_consistent_identity_evidence() {
+        for state in [
+            ArtifactInspectionState::NotInspected,
+            ArtifactInspectionState::ManifestEmpty,
+            ArtifactInspectionState::ChangedSinceInspection,
+            ArtifactInspectionState::IncompleteOrStale,
+        ] {
+            let (disposition, reasons) = apply_artifact_inspection_gate(
+                RecoveryAssessment::EvidenceConsistentAwaitingCoordinator,
+                &artifact_summary(state),
+            );
+            assert_eq!(disposition, RecoveryDisposition::ArtifactInspectionRequired);
+            assert!(!reasons.is_empty());
+        }
+    }
+
+    #[test]
+    fn unsafe_artifacts_require_manual_intervention_even_with_consistent_identity() {
+        let (disposition, reasons) = apply_artifact_inspection_gate(
+            RecoveryAssessment::EvidenceConsistentAwaitingCoordinator,
+            &artifact_summary(ArtifactInspectionState::ContainsUnsafeArtifacts),
+        );
+
+        assert_eq!(disposition, RecoveryDisposition::ManualInterventionRequired);
+        assert!(!reasons.is_empty());
+    }
+
+    #[test]
+    fn metadata_only_artifact_inspection_does_not_override_identity_failures() {
+        let (disposition, reasons) = apply_artifact_inspection_gate(
+            RecoveryAssessment::ManualInterventionRequired {
+                reasons: vec!["source identity is not confirmed"],
+            },
+            &artifact_summary(ArtifactInspectionState::MetadataOnly),
+        );
+
+        assert_eq!(disposition, RecoveryDisposition::ManualInterventionRequired);
+        assert!(reasons.iter().any(|reason| reason.contains("source identity")));
+    }
+
+    #[test]
+    fn metadata_only_artifact_inspection_does_not_claim_content_integrity() {
+        let (disposition, reasons) = apply_artifact_inspection_gate(
+            RecoveryAssessment::ArtifactInspectionRequired {
+                reasons: vec!["backup content integrity is not verified"],
+            },
+            &artifact_summary(ArtifactInspectionState::MetadataOnly),
+        );
+
+        assert_eq!(disposition, RecoveryDisposition::ArtifactInspectionRequired);
+        assert!(reasons.iter().any(|reason| reason.contains("content integrity")));
+    }
+
+    #[test]
+    fn complete_metadata_and_identity_evidence_only_reaches_coordinator_gate() {
+        let (disposition, reasons) = apply_artifact_inspection_gate(
+            RecoveryAssessment::EvidenceConsistentAwaitingCoordinator,
+            &artifact_summary(ArtifactInspectionState::MetadataOnly),
+        );
+
+        assert_eq!(
+            disposition,
+            RecoveryDisposition::EvidenceConsistentAwaitingCoordinator
+        );
+        assert!(reasons.is_empty());
     }
 
     #[test]
