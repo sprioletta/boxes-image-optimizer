@@ -114,7 +114,7 @@ impl JobStore {
             params![id, machine_id, disk_id, path, fingerprint, JobState::Queued.as_str(), now],
         )
         .map_err(|e| e.to_string())?;
-        tx.execute("INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,NULL,'queued',?2,'Job accepted')",params![id,now]).map_err(|e|e.to_string())?;
+        tx.execute("INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,NULL,?2,?3,'Job accepted')",params![id,JobState::Queued.as_str(),now]).map_err(|e|e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(JobRecord {
             id: id.into(),
