@@ -230,6 +230,99 @@ impl EventStore {
         Ok(sequence)
     }
 
+    /// Atomically append a job-scoped event only when its redacted context differs
+    /// from the latest event with the same code. The mutex and SQLite transaction
+    /// cover both comparison and insertion, preventing concurrent duplicate entries.
+    pub fn append_if_context_changed_for_job_code(
+        &self,
+        event: NewAuditEvent,
+    ) -> Result<bool, String> {
+        validate_event(&event)?;
+        let job_id = event
+            .job_id
+            .as_deref()
+            .ok_or_else(|| "idempotent job event requires a job ID".to_owned())?;
+        let redacted_context = redact_context(&event.context);
+        let context_json = serde_json::to_string(&redacted_context)
+            .map_err(|error| format!("cannot serialize event context: {error}"))?;
+        if context_json.len() > MAX_EVENT_CONTEXT_BYTES {
+            return Err("event context exceeds the 16 KiB safety limit".to_owned());
+        }
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| format!("system clock is before Unix epoch: {error}"))?
+            .as_millis();
+        let timestamp = i64::try_from(timestamp)
+            .map_err(|_| "event timestamp is outside the supported range".to_owned())?;
+        let duration_ms = event
+            .duration_ms
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|_| "event duration is outside the supported range".to_owned())?;
+
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "event database lock is poisoned".to_owned())?;
+        let transaction = connection
+            .transaction()
+            .map_err(|error| format!("cannot start event transaction: {error}"))?;
+        let previous: Option<String> = transaction
+            .query_row(
+                "SELECT context_json FROM audit_events
+                 WHERE job_id = ?1 AND code = ?2
+                 ORDER BY sequence DESC LIMIT 1",
+                params![job_id, event.code],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| format!("cannot query latest job audit context: {error}"))?;
+        if previous.as_deref() == Some(context_json.as_str()) {
+            transaction
+                .commit()
+                .map_err(|error| format!("cannot finish idempotent audit check: {error}"))?;
+            return Ok(false);
+        }
+
+        transaction
+            .execute(
+                "INSERT INTO audit_events (
+                    timestamp_unix_millis, severity, component, code, message,
+                    job_id, machine_id, disk_id, stage, duration_ms,
+                    context_json, redaction_version
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    timestamp,
+                    event.severity,
+                    event.component,
+                    event.code,
+                    event.message,
+                    event.job_id,
+                    event.machine_id,
+                    event.disk_id,
+                    event.stage,
+                    duration_ms,
+                    context_json,
+                    REDACTION_VERSION
+                ],
+            )
+            .map_err(|error| format!("cannot persist audit event: {error}"))?;
+        transaction
+            .execute(
+                "DELETE FROM audit_events
+                 WHERE sequence NOT IN (
+                    SELECT sequence FROM audit_events
+                    ORDER BY sequence DESC LIMIT ?1
+                 )",
+                [MAX_RETAINED_EVENTS],
+            )
+            .map_err(|error| format!("cannot enforce event retention limit: {error}"))?;
+        transaction
+            .commit()
+            .map_err(|error| format!("cannot commit audit event: {error}"))?;
+        Ok(true)
+    }
+
     /// Return the most recent context for one job-scoped event code.
     /// This supports idempotent audit observations without scanning bounded history.
     pub fn latest_context_for_job_code(
