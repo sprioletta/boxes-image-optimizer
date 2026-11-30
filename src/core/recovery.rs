@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::os::unix::fs::MetadataExt;
+use std::fs::File;
+use std::os::fd::AsRawFd;
 use std::path::Path;
 
 /// Stable filesystem identity captured without opening or modifying the image.
@@ -24,6 +26,86 @@ pub struct SourceFileIdentity {
     pub modified_nanoseconds: i64,
     pub changed_seconds: i64,
     pub changed_nanoseconds: i64,
+}
+
+
+/// RAII guard for the optimizer's advisory exclusive lock on a source inode.
+/// This coordinates cooperating optimizer workers only; it does not stop
+/// non-cooperating QEMU or other processes from opening or writing the image.
+pub struct SourceFileLock {
+    file: File,
+    identity: SourceFileIdentity,
+}
+
+impl SourceFileLock {
+    /// Acquire a non-blocking exclusive advisory lock and verify the opened
+    /// descriptor still identifies the exact previously inspected file.
+    pub fn acquire(path: &Path, expected: &SourceFileIdentity) -> Result<Self, String> {
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .map_err(|error| format!("cannot open source for exclusive coordination: {error}"))?;
+
+        let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if result != 0 {
+            return Err(format!("cannot acquire source exclusive lock: {}", std::io::Error::last_os_error()));
+        }
+
+        let metadata = file.metadata()
+            .map_err(|error| format!("cannot inspect locked source descriptor: {error}"))?;
+        if !metadata.file_type().is_file() || metadata.nlink() != 1 {
+            return Err("locked source is not a single-link regular file".to_owned());
+        }
+
+        let locked_identity = SourceFileIdentity {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            link_count: metadata.nlink(),
+            size: metadata.len(),
+            modified_seconds: metadata.mtime(),
+            modified_nanoseconds: metadata.mtime_nsec(),
+            changed_seconds: metadata.ctime(),
+            changed_nanoseconds: metadata.ctime_nsec(),
+        };
+        if &locked_identity != expected {
+            return Err("source identity changed before exclusive lock was acquired".to_owned());
+        }
+        if SourceFileIdentity::inspect(path)? != locked_identity {
+            return Err("source path changed while acquiring exclusive lock".to_owned());
+        }
+
+        Ok(Self { file, identity: locked_identity })
+    }
+
+    pub fn identity(&self) -> &SourceFileIdentity {
+        &self.identity
+    }
+
+    /// Recheck both the held descriptor and pathname before a future operation.
+    pub fn revalidate(&self, path: &Path) -> Result<(), String> {
+        let metadata = self.file.metadata()
+            .map_err(|error| format!("cannot revalidate locked source: {error}"))?;
+        let current = SourceFileIdentity {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            link_count: metadata.nlink(),
+            size: metadata.len(),
+            modified_seconds: metadata.mtime(),
+            modified_nanoseconds: metadata.mtime_nsec(),
+            changed_seconds: metadata.ctime(),
+            changed_nanoseconds: metadata.ctime_nsec(),
+        };
+        if current != self.identity {
+            return Err("locked source metadata changed during coordination".to_owned());
+        }
+        if SourceFileIdentity::inspect(path)? != self.identity {
+            return Err("source pathname no longer identifies the locked file".to_owned());
+        }
+        Ok(())
+    }
 }
 
 /// Result of a best-effort Linux /proc descriptor scan.
@@ -46,12 +128,13 @@ pub enum OpenHandleInspection {
 /// processes/descriptors are normal races; permission and I/O failures make
 /// the result inconclusive. This must never be used as a mutation lock.
 pub fn inspect_linux_open_handles(source: &SourceFileIdentity) -> OpenHandleInspection {
-    inspect_linux_open_handles_at(source, Path::new("/proc"))
+    inspect_linux_open_handles_at(source, Path::new("/proc"), None)
 }
 
 fn inspect_linux_open_handles_at(
     source: &SourceFileIdentity,
     proc_root: &Path,
+    ignored_pid: Option<u32>,
 ) -> OpenHandleInspection {
     use std::os::unix::fs::MetadataExt;
 
@@ -84,6 +167,9 @@ fn inspect_linux_open_handles_at(
         else {
             continue;
         };
+        if Some(pid) == ignored_pid {
+            continue;
+        }
         let fd_dir = entry.path().join("fd");
         let descriptors = match std::fs::read_dir(&fd_dir) {
             Ok(descriptors) => descriptors,
