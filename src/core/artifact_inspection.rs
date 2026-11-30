@@ -8,7 +8,7 @@
 //! not authorization.
 
 use super::job_store::ArtifactRecord;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::ffi::CString;
 use std::fs::File;
 use std::io;
@@ -28,7 +28,7 @@ pub enum ArtifactKind {
     TemporaryDirectory,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtifactStatus {
     VerifiedRegularFileMetadata,
@@ -41,20 +41,20 @@ pub enum ArtifactStatus {
     InspectionFailed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactInspectionReport {
     pub api_version: u32,
     pub job_id: String,
     pub entries: Vec<ArtifactInspectionEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactInspectionEntry {
     pub artifact_id: String,
     pub inspection: ArtifactInspection,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactInspection {
     pub api_version: u32,
     pub path: PathBuf,
