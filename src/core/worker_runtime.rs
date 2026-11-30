@@ -722,7 +722,10 @@ mod tests {
             plan.entries[0].disposition,
             RecoveryDisposition::EvidenceConsistentAwaitingCoordinator
         );
-        assert_eq!(fs::read(&artifact_path).unwrap(), b"fixture-after-metadata-change");
+        assert_eq!(
+            fs::read(&artifact_path).unwrap(),
+            b"fixture-after-metadata-change"
+        );
 
         persist_changed_artifact_observations(
             &job_store,
@@ -840,7 +843,10 @@ mod tests {
             reopened_jobs.get(&job_id).unwrap().state,
             JobState::Interrupted
         );
-        assert_eq!(fs::read(&artifact_path).unwrap(), b"fixture-after-metadata-change");
+        assert_eq!(
+            fs::read(&artifact_path).unwrap(),
+            b"fixture-after-metadata-change"
+        );
         assert!(
             reopened_events
                 .list_recent(10)
