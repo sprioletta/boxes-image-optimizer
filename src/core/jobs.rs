@@ -72,10 +72,11 @@ impl JobState {
             ),
             Verifying => matches!(next, Installing | Failed | Interrupted | RecoveryRequired),
             Installing => matches!(next, Completed | Failed | Interrupted | RecoveryRequired),
-            Interrupted => matches!(
-                next,
-                RecoveryRequired | Recovered | RolledBack | ManualInterventionRequired
-            ),
+            // An interrupted operation has unknown on-disk side effects.
+            // It may only enter the reconciliation gate (or be quarantined
+            // for manual intervention); it must never be declared recovered
+            // or rolled back directly from the interrupted state.
+            Interrupted => matches!(next, RecoveryRequired | ManualInterventionRequired),
             RecoveryRequired => matches!(next, Recovered | RolledBack | ManualInterventionRequired),
             Failed
             | Cancelled
@@ -120,8 +121,8 @@ mod tests {
     #[test]
     fn interruption_requires_explicit_recovery_or_safe_terminal_resolution() {
         assert!(Interrupted.allows(RecoveryRequired));
-        assert!(Interrupted.allows(Recovered));
-        assert!(Interrupted.allows(RolledBack));
+        assert!(!Interrupted.allows(Recovered));
+        assert!(!Interrupted.allows(RolledBack));
         assert!(Interrupted.allows(ManualInterventionRequired));
         assert!(!Interrupted.allows(Completed));
         assert!(!Interrupted.allows(Validating));
