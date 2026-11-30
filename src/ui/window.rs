@@ -99,7 +99,8 @@ pub fn present(application: &adw::Application) {
         .build();
 
     let (events, commands) = worker_client::spawn_client();
-    let jobs_state = Rc::new(RefCell::new(Vec::new()));
+    let jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>> =
+        Rc::new(RefCell::new(Vec::new()));
     let _ = commands.send(ClientCommand::LoadEvents);
     let _ = commands.send(ClientCommand::LoadJobs);
 
