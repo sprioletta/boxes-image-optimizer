@@ -74,7 +74,7 @@ impl JobState {
             Installing => matches!(next, Completed | Failed | Interrupted | RecoveryRequired),
             Interrupted => matches!(
                 next,
-                Validating | RecoveryRequired | Recovered | RolledBack | ManualInterventionRequired
+                RecoveryRequired | Recovered | RolledBack | ManualInterventionRequired
             ),
             RecoveryRequired => matches!(next, Recovered | RolledBack | ManualInterventionRequired),
             Failed
@@ -124,6 +124,7 @@ mod tests {
         assert!(Interrupted.allows(RolledBack));
         assert!(Interrupted.allows(ManualInterventionRequired));
         assert!(!Interrupted.allows(Completed));
+        assert!(!Interrupted.allows(Validating));
         assert!(RecoveryRequired.allows(RolledBack));
         assert!(!RecoveryRequired.allows(Compressing));
     }
