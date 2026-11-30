@@ -1113,7 +1113,7 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
     set_status_tone(status, tone);
 
     append_status_section(details, "Worker service");
-    append_status_detail(details, "API version", &snapshot.api_version);
+    append_status_detail(details, "API version", &snapshot.api_version.to_string());
     append_status_detail(details, "Service state", &snapshot.status);
 
     append_status_section(details, "Heartbeat");
