@@ -257,6 +257,8 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
         jobs_list,
         job_detail,
         job_history,
+        jobs_copy_button,
+        jobs_copy_text,
         recovery_status,
         recovery_list,
         jobs_state,
