@@ -21,6 +21,15 @@ impl WorkerLease {
         let directory = path.parent().ok_or("worker lock path has no parent")?;
         std::fs::create_dir_all(directory)
             .map_err(|error| format!("cannot create worker runtime directory: {error}"))?;
+        let directory_metadata = std::fs::symlink_metadata(directory)
+            .map_err(|error| format!("cannot inspect worker runtime directory: {error}"))?;
+        if !directory_metadata.file_type().is_dir()
+            || directory_metadata.uid() != unsafe { libc::geteuid() }
+        {
+            return Err(
+                "worker runtime directory has an unsafe type or ownership".to_owned(),
+            );
+        }
         std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))
             .map_err(|error| format!("cannot secure worker runtime directory: {error}"))?;
         let file = OpenOptions::new()
@@ -83,6 +92,34 @@ fn runtime_directory() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_symlink_runtime_directory_without_changing_target_permissions() {
+        let root = std::env::temp_dir().join(format!(
+            "boxes-worker-symlink-dir-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let target = root.join("target");
+        let link = root.join("runtime");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        assert!(WorkerLease::acquire_at(&link.join("worker.lock")).is_err());
+        assert_eq!(
+            std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        assert!(!target.join("worker.lock").exists());
+
+        std::fs::remove_file(&link).unwrap();
+        std::fs::remove_dir(&target).unwrap();
+        std::fs::remove_dir(&root).unwrap();
+    }
 
     #[test]
     fn rejected_hard_link_does_not_change_target_permissions() {
