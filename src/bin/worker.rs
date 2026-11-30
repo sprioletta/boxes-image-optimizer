@@ -77,6 +77,25 @@ impl WorkerApi {
             .map_err(zbus::fdo::Error::Failed)
     }
 
+    /// Inspect the exact artifacts registered in one job manifest and persist
+    /// the metadata-only report. This does not alter artifacts or authorize recovery.
+    fn inspect_job_artifacts(&self, id: &str) -> zbus::fdo::Result<String> {
+        self.runtime
+            .inspect_job_artifacts_json(id)
+            .map_err(zbus::fdo::Error::Failed)
+    }
+
+    /// Return immutable artifact inspection report history for one job.
+    fn list_artifact_inspection_reports(
+        &self,
+        id: &str,
+        limit: u16,
+    ) -> zbus::fdo::Result<String> {
+        self.runtime
+            .artifact_inspection_reports_json(id, usize::from(limit))
+            .map_err(zbus::fdo::Error::Failed)
+    }
+
     /// Return a read-only assessment of interrupted jobs; this never resumes work.
     fn get_recovery_plan(&self) -> zbus::fdo::Result<String> {
         self.runtime
