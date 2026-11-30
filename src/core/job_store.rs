@@ -261,7 +261,6 @@ impl JobStore {
         Ok(deleted == 1)
     }
 
-
     /// Register an exact artifact path in the durable job manifest.
     /// No filesystem access is performed; inspection is a separate read-only step.
     pub fn register_artifact(
@@ -275,7 +274,9 @@ impl JobStore {
             return Err("invalid artifact identifier".to_owned());
         }
         if path.trim().is_empty() || path.len() > 4096 || !Path::new(path).is_absolute() {
-            return Err("artifact path must be a non-empty absolute path of at most 4096 bytes".to_owned());
+            return Err(
+                "artifact path must be a non-empty absolute path of at most 4096 bytes".to_owned(),
+            );
         }
         if path.as_bytes().contains(&0) {
             return Err("artifact path contains a NUL byte".to_owned());
@@ -302,24 +303,27 @@ impl JobStore {
         let mut statement = connection.prepare(
             "SELECT id,job_id,kind,path,recorded_at_ms FROM job_artifacts WHERE job_id=?1 ORDER BY recorded_at_ms,id"
         ).map_err(|error| error.to_string())?;
-        let rows = statement.query_map([job_id], |row| {
-            let kind_text: String = row.get(2)?;
-            let kind = parse_artifact_kind(&kind_text).map_err(|error| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    2,
-                    rusqlite::types::Type::Text,
-                    Box::new(std::io::Error::other(error)),
-                )
-            })?;
-            Ok(ArtifactRecord {
-                id: row.get(0)?,
-                job_id: row.get(1)?,
-                kind,
-                path: row.get(3)?,
-                recorded_at_ms: row.get(4)?,
+        let rows = statement
+            .query_map([job_id], |row| {
+                let kind_text: String = row.get(2)?;
+                let kind = parse_artifact_kind(&kind_text).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        2,
+                        rusqlite::types::Type::Text,
+                        Box::new(std::io::Error::other(error)),
+                    )
+                })?;
+                Ok(ArtifactRecord {
+                    id: row.get(0)?,
+                    job_id: row.get(1)?,
+                    kind,
+                    path: row.get(3)?,
+                    recorded_at_ms: row.get(4)?,
+                })
             })
-        }).map_err(|error| error.to_string())?;
-        rows.map(|row| row.map_err(|error| error.to_string())).collect()
+            .map_err(|error| error.to_string())?;
+        rows.map(|row| row.map_err(|error| error.to_string()))
+            .collect()
     }
 
     pub fn get(&self, id: &str) -> Result<JobRecord, String> {
@@ -506,10 +510,17 @@ mod tests {
         let artifact_path = "/tmp/boxes-worker-test/backup.qcow2";
         {
             let store = JobStore::open(&path).unwrap();
-            store.create_queued("job-artifacts", "m", "d", "/source.qcow2", "fp").unwrap();
-            let record = store.register_artifact(
-                "artifact-backup-1", "job-artifacts", ArtifactKind::Backup, artifact_path
-            ).unwrap();
+            store
+                .create_queued("job-artifacts", "m", "d", "/source.qcow2", "fp")
+                .unwrap();
+            let record = store
+                .register_artifact(
+                    "artifact-backup-1",
+                    "job-artifacts",
+                    ArtifactKind::Backup,
+                    artifact_path,
+                )
+                .unwrap();
             assert_eq!(record.kind, ArtifactKind::Backup);
             assert_eq!(record.path, artifact_path);
             assert_eq!(store.list_artifacts("job-artifacts").unwrap(), vec![record]);
@@ -530,13 +541,29 @@ mod tests {
     fn artifact_manifest_rejects_relative_paths_and_unknown_jobs() {
         let path = p();
         let store = JobStore::open(&path).unwrap();
-        store.create_queued("job-artifacts", "m", "d", "/source.qcow2", "fp").unwrap();
-        assert!(store.register_artifact(
-            "relative", "job-artifacts", ArtifactKind::Backup, "backup.qcow2"
-        ).is_err());
-        assert!(store.register_artifact(
-            "unknown-job", "missing-job", ArtifactKind::Backup, "/backup.qcow2"
-        ).is_err());
+        store
+            .create_queued("job-artifacts", "m", "d", "/source.qcow2", "fp")
+            .unwrap();
+        assert!(
+            store
+                .register_artifact(
+                    "relative",
+                    "job-artifacts",
+                    ArtifactKind::Backup,
+                    "backup.qcow2"
+                )
+                .is_err()
+        );
+        assert!(
+            store
+                .register_artifact(
+                    "unknown-job",
+                    "missing-job",
+                    ArtifactKind::Backup,
+                    "/backup.qcow2"
+                )
+                .is_err()
+        );
         drop(store);
         cleanup(&path);
     }
