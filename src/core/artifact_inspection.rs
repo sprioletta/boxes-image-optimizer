@@ -69,25 +69,16 @@ pub struct ArtifactInspection {
 /// performs metadata-only filesystem queries and never changes artifact files.
 /// Records with a mismatched job ID are represented as failed evidence without
 /// touching their paths.
-pub fn inspect_manifest(
-    job_id: &str,
-    artifacts: &[ArtifactRecord],
-) -> ArtifactInspectionReport {
+pub fn inspect_manifest(job_id: &str, artifacts: &[ArtifactRecord]) -> ArtifactInspectionReport {
     let entries = artifacts
         .iter()
         .map(|artifact| {
             let inspection = if artifact.job_id != job_id {
-                let mut rejected = empty_inspection(
-                    Path::new(&artifact.path),
-                    artifact.kind,
-                );
+                let mut rejected = empty_inspection(Path::new(&artifact.path), artifact.kind);
                 rejected.reason = Some("artifact record belongs to a different job".to_owned());
                 rejected
             } else if !Path::new(&artifact.path).is_absolute() {
-                let mut rejected = empty_inspection(
-                    Path::new(&artifact.path),
-                    artifact.kind,
-                );
+                let mut rejected = empty_inspection(Path::new(&artifact.path), artifact.kind);
                 rejected.reason = Some("manifest artifact path is not absolute".to_owned());
                 rejected
             } else {
@@ -206,7 +197,6 @@ mod tests {
             std::process::id()
         ))
     }
-
 
     #[test]
     fn inspects_only_artifacts_bound_to_the_requested_job() {
