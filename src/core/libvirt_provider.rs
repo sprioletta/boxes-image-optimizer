@@ -4,6 +4,7 @@
 //! domain state and XML. It never starts, stops, defines, modifies or deletes
 //! domains and never reads or changes disk contents.
 
+use serde::Serialize;
 use virt::{connect::Connect, sys};
 
 use super::boxes_discovery::{BoxesDomainRecord, parse_domain_xml};
@@ -20,7 +21,7 @@ pub struct LibvirtDomainSnapshot {
 }
 
 /// A non-fatal problem while inspecting one domain. Other domains remain visible.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DomainDiscoveryIssue {
     pub domain_name: Option<String>,
     pub message: String,
