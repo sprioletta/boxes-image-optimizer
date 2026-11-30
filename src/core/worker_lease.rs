@@ -26,9 +26,7 @@ impl WorkerLease {
         if !directory_metadata.file_type().is_dir()
             || directory_metadata.uid() != unsafe { libc::geteuid() }
         {
-            return Err(
-                "worker runtime directory has an unsafe type or ownership".to_owned(),
-            );
+            return Err("worker runtime directory has an unsafe type or ownership".to_owned());
         }
         std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))
             .map_err(|error| format!("cannot secure worker runtime directory: {error}"))?;
