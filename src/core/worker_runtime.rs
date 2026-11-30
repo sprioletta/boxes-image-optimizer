@@ -65,10 +65,10 @@ impl WorkerRuntime {
             })
             .map_err(|error| format!("cannot start worker inventory thread: {error}"))?;
 
-        Arc::new(Self {
+        Ok(Arc::new(Self {
             snapshot,
             refresh_sender,
-        })
+        }))
     }
 
     /// Return the latest cached snapshot as JSON. This does not perform I/O.
@@ -83,9 +83,12 @@ impl WorkerRuntime {
 
     /// Queue an asynchronous inventory refresh.
     pub fn request_refresh(&self) -> Result<(), String> {
-        self.refresh_sender
-            .send(())
-            .map_err(|_| "worker inventory thread is unavailable".to_owned())
+        match self.refresh_sender.try_send(()) {
+            Ok(()) | Err(mpsc::TrySendError::Full(())) => Ok(()),
+            Err(mpsc::TrySendError::Disconnected(())) => {
+                Err("worker inventory thread is unavailable".to_owned())
+            }
+        }
     }
 }
 
