@@ -270,11 +270,17 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
     }
     for job in jobs {
         let state = format_job_state(&job.state);
+        let error = job
+            .error
+            .as_deref()
+            .map(|message| format!("\nReported error: {message}"))
+            .unwrap_or_default();
         let description = format!(
-            "Machine: {} · Disk: {}\nUpdated: {}",
+            "Machine: {} · Disk: {}\nUpdated: {}{}",
             job.machine_id,
             job.disk_id,
-            format_unix_millis(job.updated_at_ms)
+            format_unix_millis(job.updated_at_ms),
+            error
         );
         list.append(&list_row(&format!("{} · {}", state, job.id), &description));
     }
@@ -296,8 +302,7 @@ fn format_job_state(state: &str) -> String {
 }
 
 pub fn render_job_detail(
-    detail: &gtk::Label,
-    history: &gtk::ListBox,
+    detail: &gtk::Label,    history: &gtk::ListBox,
     job: &JobRecord,
     transitions: &[JobTransition],
 ) {
@@ -564,9 +569,19 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
 
         let metadata = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         metadata.set_homogeneous(false);
+        let disk_count = machine.disks.len();
+        let candidate_count = machine
+            .disks
+            .iter()
+            .filter(|disk| disk.declared_candidate)
+            .count();
         metadata.append(&metadata_label(provenance));
         metadata.append(&metadata_label("·"));
         metadata.append(&metadata_label(persistence));
+        metadata.append(&metadata_label("·"));
+        metadata.append(&metadata_label(&format!(
+            "{disk_count} disk(s) · {candidate_count} declared QCOW2 candidate(s)"
+        )));
         card.append(&metadata);
 
         let uuid = gtk::Label::builder()
@@ -596,8 +611,7 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
 
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&card));
-        list.append(&row);
-    }
+        list.append(&row);    }
 
     if !inventory.issues.is_empty() {
         let issues = gtk::ListBox::builder()
@@ -775,10 +789,21 @@ pub fn events_as_text(events: &[AuditEvent]) -> String {
 
 pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEvent]) {
     clear_list(list);
-    status.set_text(&format!(
-        "Showing latest {} event(s) · newest first · full history retained by the worker",
-        events.len()
-    ));
+    let errors = events
+        .iter()
+        .filter(|event| event.severity == "ERROR")
+        .count();
+    let warnings = events
+        .iter()
+        .filter(|event| event.severity == "WARN")
+        .count();
+    let status_detail = format!(
+        "Showing latest {} event(s) · {} error(s) · {} warning(s) · newest first · full history retained by the worker",
+        events.len(),
+        errors,
+        warnings
+    );
+    status.set_text(&status_detail);
 
     if events.is_empty() {
         list.append(&list_row(
@@ -896,8 +921,7 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         .iter()
         .filter(|machine| machine.trust == "BoxesCreated")
         .count();
-    let candidates = inventory
-        .machines
+    let candidates = inventory        .machines
         .iter()
         .flat_map(|machine| machine.disks.iter())
         .filter(|disk| disk.declared_candidate)
