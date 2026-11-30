@@ -565,6 +565,60 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_identical_job_events_are_appended_only_once() {
+        use std::sync::{Arc, Barrier};
+
+        let path = temporary_database_path();
+        let store = Arc::new(EventStore::open(&path).unwrap());
+        let barrier = Arc::new(Barrier::new(12));
+        let workers = (0..12)
+            .map(|_| {
+                let store = Arc::clone(&store);
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    let mut event = NewAuditEvent::new(
+                        "WARN",
+                        "recovery",
+                        "recovery.disposition.changed",
+                        "Recovery assessment changed",
+                    );
+                    event.job_id = Some("concurrent-job".to_owned());
+                    event.context = serde_json::json!({
+                        "disposition": "manual_intervention_required",
+                        "reasons": ["source identity is unknown"]
+                    });
+                    barrier.wait();
+                    store
+                        .append_if_context_changed_for_job_code(event)
+                        .unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let inserted_count = workers
+            .into_iter()
+            .filter(|worker| worker.join().unwrap())
+            .count();
+        assert_eq!(inserted_count, 1);
+        let events = store.list_recent(20).unwrap();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| {
+                    event.job_id.as_deref() == Some("concurrent-job")
+                        && event.code == "recovery.disposition.changed"
+                })
+                .count(),
+            1
+        );
+
+        drop(store);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
     fn newest_events_are_returned_first_and_query_limit_is_bounded() {
         let path = temporary_database_path();
         let store = EventStore::open(&path).unwrap();
