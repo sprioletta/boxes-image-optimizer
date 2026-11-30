@@ -61,6 +61,8 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let (active_jobs_card, active_jobs) =
         metric_card("view-list-bullet-symbolic", "Active jobs", "—");
 
+    // Keep all machine-inventory metrics together in one distinct,
+    // horizontal section, separate from the job-activity section below.
     let inventory_grid = gtk::Grid::builder()
         .column_spacing(12)
         .row_spacing(12)
@@ -71,7 +73,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         .into_iter()
         .enumerate()
     {
-        inventory_grid.attach(&card, (column % 2) as i32, (column / 2) as i32, 1, 1);
+        inventory_grid.attach(&card, column as i32, 0, 1, 1);
     }
 
     let details = gtk::Box::new(gtk::Orientation::Vertical, 10);
