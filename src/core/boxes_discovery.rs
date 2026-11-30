@@ -150,7 +150,7 @@ pub fn parse_domain_xml(xml: &str, is_active: bool) -> Result<BoxesDomainRecord,
     })
 }
 
-fn child_text<'a>(parent: Node<'a, 'a>, name: &str) -> Option<String> {
+fn child_text(parent: Node<'_, '_>, name: &str) -> Option<String> {
     parent
         .children()
         .find(|node| node.is_element() && node.tag_name().name() == name)
