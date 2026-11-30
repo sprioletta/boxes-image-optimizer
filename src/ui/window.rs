@@ -239,8 +239,31 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     pages::show_events_unavailable(&logs_status, &logs_list, &message);
                 }
                 Ok(ClientEvent::Jobs(jobs)) => {
+                    // Keep the selected job stable while the worker refreshes the list.
+                    let selected_job_id = jobs_list.selected_row().and_then(|row| {
+                        jobs_state
+                            .borrow()
+                            .get(row.index() as usize)
+                            .map(|job| job.id.clone())
+                    });
+
                     *jobs_state.borrow_mut() = jobs.clone();
                     pages::render_jobs(&jobs_status, &jobs_list, &jobs);
+
+                    if let Some(selected_id) = selected_job_id {
+                        if let Some(index) = jobs.iter().position(|job| job.id == selected_id) {
+                            if let Some(row) = jobs_list.row_at_index(index as i32) {
+                                jobs_list.select_row(Some(&row));
+                            }
+                        } else {
+                            job_detail.set_text(
+                                "The selected job is no longer in the worker's current job list.",
+                            );
+                            while let Some(child) = job_history.first_child() {
+                                job_history.remove(&child);
+                            }
+                        }
+                    }
                 }
                 Ok(ClientEvent::JobsUnavailable(message)) => {
                     pages::show_jobs_unavailable(&jobs_status, &jobs_list, &message);
