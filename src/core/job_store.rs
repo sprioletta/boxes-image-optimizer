@@ -208,6 +208,48 @@ impl JobStore {
         Ok(active.len())
     }
 
+    /// Return durable transitions that mark a job interrupted by worker restart.
+    /// The immutable transition history lets startup retry audit delivery after a
+    /// crash or an EventStore write failure.
+    pub fn restart_interruption_transitions(&self) -> Result<Vec<JobTransition>, String> {
+        const DETAIL: &str = "Worker restarted while this job was active; reconciliation is required before resuming";
+        let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
+        let mut statement = connection
+            .prepare(
+                "SELECT sequence,job_id,from_state,to_state,timestamp_ms,detail
+                 FROM job_transitions
+                 WHERE to_state=?1 AND detail=?2
+                 ORDER BY sequence",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map(params![JobState::Interrupted.as_str(), DETAIL], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                ))
+            })
+            .map_err(|error| error.to_string())?;
+        let mut transitions = Vec::new();
+        for row in rows {
+            let (sequence, job_id, from_state, to_state, timestamp_ms, detail) =
+                row.map_err(|error| error.to_string())?;
+            transitions.push(JobTransition {
+                sequence,
+                job_id,
+                from_state: from_state.map(|state| JobState::parse(&state)).transpose()?,
+                to_state: JobState::parse(&to_state)?,
+                timestamp_ms,
+                detail,
+            });
+        }
+        Ok(transitions)
+    }
+
     /// Persist the current OS-locked worker instance and its first heartbeat.
     pub fn register_worker_heartbeat(
         &self,
@@ -783,6 +825,27 @@ mod tests {
         assert_eq!(s.interrupt_active_jobs_after_restart().unwrap(), 0);
         drop(s);
         cleanup(&p);
+    }
+
+    #[test]
+    fn restart_interruption_transitions_remain_queryable_after_reopen() {
+        let path = p();
+        {
+            let store = JobStore::open(&path).unwrap();
+            store.create_queued("restart-audit-job", "m", "d", "/d", "fp").unwrap();
+            store.transition("restart-audit-job", JobState::Validating, None).unwrap();
+            assert_eq!(store.interrupt_active_jobs_after_restart().unwrap(), 1);
+        }
+        {
+            let store = JobStore::open(&path).unwrap();
+            let transitions = store.restart_interruption_transitions().unwrap();
+            assert_eq!(transitions.len(), 1);
+            assert_eq!(transitions[0].job_id, "restart-audit-job");
+            assert_eq!(transitions[0].to_state, JobState::Interrupted);
+            assert_eq!(transitions[0].from_state, Some(JobState::Validating));
+            assert!(transitions[0].detail.as_deref().unwrap().contains("Worker restarted"));
+        }
+        cleanup(&path);
     }
 
     #[test]
