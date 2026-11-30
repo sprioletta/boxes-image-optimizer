@@ -705,6 +705,38 @@ mod tests {
     }
 
     #[test]
+    fn heartbeat_registration_guard_clears_durable_record_on_drop() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "boxes-worker-heartbeat-guard-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let database = root.join("jobs.sqlite3");
+        let job_store = Arc::new(JobStore::open(&database).unwrap());
+        let instance_id = "heartbeat-guard-test";
+        job_store.register_worker_heartbeat(instance_id, std::process::id()).unwrap();
+
+        let registration = WorkerHeartbeatRegistration {
+            job_store: Arc::clone(&job_store),
+            instance_id: instance_id.to_owned(),
+        };
+        assert!(job_store.worker_heartbeat().unwrap().is_some());
+
+        drop(registration);
+
+        assert!(job_store.worker_heartbeat().unwrap().is_none());
+        drop(job_store);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", database.display()));
+        }
+        let _ = std::fs::remove_dir(&root);
+    }
+
+    #[test]
     fn initial_snapshot_exposes_versioned_starting_state() {
         let snapshot = WorkerSnapshot::default();
         let json = serde_json::to_value(snapshot).unwrap();
