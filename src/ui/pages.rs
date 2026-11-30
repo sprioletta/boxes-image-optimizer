@@ -1343,6 +1343,7 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
         "Connecting…"
     };
     status.set_text(label);
+    status.add_css_class("pill");
     set_status_tone(status, tone);
 
     let service = append_status_section(details, "Service");
