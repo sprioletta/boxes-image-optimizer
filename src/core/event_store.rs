@@ -73,7 +73,6 @@ pub struct AuditEvent {
 pub struct EventStore {
     connection: Mutex<Connection>,
 }
-
 /// Reject database paths that could redirect permission changes or writes.
 fn validate_database_file(path: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(path) {
