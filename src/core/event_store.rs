@@ -719,11 +719,11 @@ mod tests {
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
 
         symlink(&target, &link).unwrap();
-        assert!(super::secure_sqlite::open_database(&link).is_err());
+        assert!(crate::core::secure_sqlite::open_database(&link).is_err());
         std::fs::remove_file(&link).unwrap();
 
         std::fs::hard_link(&target, &hardlink).unwrap();
-        assert!(super::secure_sqlite::open_database(&hardlink).is_err());
+        assert!(crate::core::secure_sqlite::open_database(&hardlink).is_err());
         assert_eq!(
             std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
             0o644
