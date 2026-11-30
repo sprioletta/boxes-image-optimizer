@@ -1269,11 +1269,19 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
     metrics.running.set_text(&running.to_string());
     metrics.verified.set_text(&verified.to_string());
     metrics.candidates.set_text(&candidates.to_string());
-    metrics.discovery_issues.set_text(&inventory.issues.len().to_string());
+    metrics
+        .discovery_issues
+        .set_text(&inventory.issues.len().to_string());
 }
 
 pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
-    for label in [&metrics.machines, &metrics.running, &metrics.verified, &metrics.candidates, &metrics.discovery_issues] {
+    for label in [
+        &metrics.machines,
+        &metrics.running,
+        &metrics.verified,
+        &metrics.candidates,
+        &metrics.discovery_issues,
+    ] {
         label.set_text("—");
     }
 }
