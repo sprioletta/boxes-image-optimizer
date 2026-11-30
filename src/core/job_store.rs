@@ -110,8 +110,8 @@ impl JobStore {
         let mut c = self.connection.lock().map_err(|_| "store mutex poisoned")?;
         let tx = c.transaction().map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT INTO jobs VALUES(?1,?2,?3,?4,?5,'queued',?6,?6,NULL)",
-            params![id, machine_id, disk_id, path, fingerprint, now],
+            "INSERT INTO jobs VALUES(?1,?2,?3,?4,?5,?6,?7,?7,NULL)",
+            params![id, machine_id, disk_id, path, fingerprint, JobState::Queued.as_str(), now],
         )
         .map_err(|e| e.to_string())?;
         tx.execute("INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,NULL,'queued',?2,'Job accepted')",params![id,now]).map_err(|e|e.to_string())?;
@@ -149,7 +149,7 @@ impl JobStore {
         }
         let from = current.as_str();
         let to = next.as_str();
-        tx.execute("UPDATE jobs SET state=?2,updated_at_ms=?3,error=CASE WHEN ?2='failed' THEN ?4 ELSE NULL END WHERE id=?1",params![id,to,now,detail]).map_err(|e|e.to_string())?;
+        tx.execute("UPDATE jobs SET state=?2,updated_at_ms=?3,error=CASE WHEN ?2=?5 THEN ?4 ELSE NULL END WHERE id=?1",params![id,to,now,detail,JobState::Failed.as_str()]).map_err(|e|e.to_string())?;
         tx.execute("INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,?2,?3,?4,?5)",params![id,from,to,now,detail]).map_err(|e|e.to_string())?;
         let record = read_job(&tx, id)?;
         tx.commit().map_err(|e| e.to_string())?;
@@ -185,13 +185,13 @@ impl JobStore {
         for (id, state_text) in &active {
             let previous = JobState::parse(state_text)?;
             tx.execute(
-                "UPDATE jobs SET state='interrupted',updated_at_ms=?2,error=NULL WHERE id=?1 AND state=?3",
-                params![id, now, state_text],
+                "UPDATE jobs SET state=?4,updated_at_ms=?2,error=NULL WHERE id=?1 AND state=?3",
+                params![id, now, state_text, JobState::Interrupted.as_str()],
             )
             .map_err(|e| e.to_string())?;
             tx.execute(
-                "INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,?2,'interrupted',?3,'Worker restarted while this job was active; reconciliation is required before resuming')",
-                params![id, previous.as_str(), now],
+                "INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,?2,?3,?4,'Worker restarted while this job was active; reconciliation is required before resuming')",
+                params![id, previous.as_str(), JobState::Interrupted.as_str(), now],
             )
             .map_err(|e| e.to_string())?;
         }
