@@ -269,6 +269,8 @@ impl WorkerRuntime {
 
     /// Build a read-only recovery plan from durable jobs and the cached inventory.
     /// This does not change job state or authorize disk operations.
+    /// Re-checks current artifact metadata on every read so a durable report
+    /// cannot silently outlive a replaced or modified artifact.
     pub fn recovery_plan_json(&self) -> Result<String, String> {
         let inventory = self
             .snapshot
