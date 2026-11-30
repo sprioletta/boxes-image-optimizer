@@ -23,6 +23,10 @@ adw = { package = "libadwaita", version = "0.8", features = ["v1_5"] }
 name = "boxes-image-optimizer-worker"
 path = "src/bin/worker.rs"
 
+[[bin]]
+name = "boxes-image-optimizer-job-fixture"
+path = "src/bin/job_fixture.rs"
+
 [profile.release]
 opt-level = 3
 lto = true
