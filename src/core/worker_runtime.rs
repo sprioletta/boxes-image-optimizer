@@ -15,6 +15,7 @@ use super::event_store::{EventStore, NewAuditEvent};
 use super::job_store::{JobStore, JobTransition, WorkerHeartbeat};
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
+use super::recovery_coordinator::RecoveryCoordinator;
 use super::worker_lease::WorkerLease;
 
 pub const WORKER_API_VERSION: u32 = 1;
@@ -206,6 +207,21 @@ impl WorkerRuntime {
         let transitions: Vec<JobTransition> = self.job_store.transitions(id)?;
         serde_json::to_string(&transitions)
             .map_err(|error| format!("cannot serialize job history: {error}"))
+    }
+
+    /// Build a read-only recovery plan from durable jobs and the cached inventory.
+    /// This does not change job state or authorize disk operations.
+    pub fn recovery_plan_json(&self) -> Result<String, String> {
+        let inventory = self
+            .snapshot
+            .read()
+            .map_err(|_| "worker snapshot lock is poisoned".to_owned())?
+            .inventory
+            .clone();
+        let jobs = self.job_store.list(200)?;
+        let plan = RecoveryCoordinator::build(&jobs, inventory.as_ref());
+        serde_json::to_string(&plan)
+            .map_err(|error| format!("cannot serialize recovery plan: {error}"))
     }
 
     /// Return the last durable worker heartbeat.
