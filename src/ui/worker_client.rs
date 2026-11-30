@@ -439,7 +439,10 @@ mod tests {
         assert_eq!(plan.entries[0].job_id, "job-interrupted");
         assert_eq!(plan.entries[0].disposition, "artifact_inspection_required");
         assert_eq!(plan.entries[0].artifact_inspection.state, "not_inspected");
-        assert_eq!(plan.entries[0].artifact_inspection.manifest_artifact_count, 1);
+        assert_eq!(
+            plan.entries[0].artifact_inspection.manifest_artifact_count,
+            1
+        );
     }
 
     #[test]
