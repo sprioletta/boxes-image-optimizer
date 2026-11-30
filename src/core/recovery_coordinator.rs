@@ -127,8 +127,10 @@ impl RecoveryCoordinator {
                     &job.fingerprint,
                 );
 
-                let (disposition, reasons) =
-                    apply_artifact_inspection_gate(assess_recovery(&evidence), &artifact_inspection);
+                let (disposition, reasons) = apply_artifact_inspection_gate(
+                    assess_recovery(&evidence),
+                    &artifact_inspection,
+                );
 
                 RecoveryPlanEntry {
                     job_id: job.id.clone(),
@@ -149,7 +151,6 @@ impl RecoveryCoordinator {
     }
 }
 
-
 /// Combine identity evidence with the independent artifact-inspection result.
 /// A durable metadata report is never sufficient by itself: only a complete,
 /// current metadata report can pass this gate, and content-integrity checks
@@ -167,7 +168,10 @@ fn apply_artifact_inspection_gate(
     };
 
     // Identity failures always retain the strongest blocking disposition.
-    if matches!(&assessment, RecoveryAssessment::ManualInterventionRequired { .. }) {
+    if matches!(
+        &assessment,
+        RecoveryAssessment::ManualInterventionRequired { .. }
+    ) {
         if artifact_inspection.state != ArtifactInspectionState::MetadataOnly {
             assessment_reasons.extend(artifact_inspection.reasons.iter().cloned());
         }
@@ -509,7 +513,11 @@ mod tests {
             );
 
             assert_eq!(disposition, RecoveryDisposition::ManualInterventionRequired);
-            assert!(reasons.iter().any(|reason| reason.contains("source identity")));
+            assert!(
+                reasons
+                    .iter()
+                    .any(|reason| reason.contains("source identity"))
+            );
         }
     }
 
@@ -523,7 +531,11 @@ mod tests {
         );
 
         assert_eq!(disposition, RecoveryDisposition::ArtifactInspectionRequired);
-        assert!(reasons.iter().any(|reason| reason.contains("content integrity")));
+        assert!(
+            reasons
+                .iter()
+                .any(|reason| reason.contains("content integrity"))
+        );
     }
 
     #[test]
