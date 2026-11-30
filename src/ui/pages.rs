@@ -195,10 +195,7 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
             job.disk_id,
             format_unix_millis(job.updated_at_ms)
         );
-        list.append(&list_row(
-            &format!("{} · {}", state, job.id),
-            &description,
-        ));
+        list.append(&list_row(&format!("{} · {}", state, job.id), &description));
     }
 }
 
