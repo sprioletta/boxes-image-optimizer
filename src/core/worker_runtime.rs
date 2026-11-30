@@ -4,6 +4,7 @@
 //! methods only read cached state or enqueue work; they never perform libvirt
 //! I/O or block on inventory refreshes.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock, mpsc};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -11,12 +12,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::json;
 
+use super::artifact_inspection::inspect_manifest;
 use super::event_store::{EventStore, NewAuditEvent};
 use super::job_store::{JobStore, JobTransition, WorkerHeartbeat};
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
 use super::recovery_coordinator::RecoveryCoordinator;
 use super::worker_lease::WorkerLease;
+
+static INSPECTION_REPORT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 pub const WORKER_API_VERSION: u32 = 1;
 pub const INVENTORY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
@@ -207,6 +211,58 @@ impl WorkerRuntime {
         let transitions: Vec<JobTransition> = self.job_store.transitions(id)?;
         serde_json::to_string(&transitions)
             .map_err(|error| format!("cannot serialize job history: {error}"))
+    }
+
+    /// Inspect only the exact artifact paths recorded in this job's manifest,
+    /// then persist the metadata-only result as immutable report history.
+    pub fn inspect_job_artifacts_json(&self, job_id: &str) -> Result<String, String> {
+        // Confirm the job exists before treating an empty manifest as a valid inspection.
+        self.job_store.get(job_id)?;
+        let artifacts = self.job_store.list_artifacts(job_id)?;
+        let report = inspect_manifest(job_id, &artifacts);
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_millis();
+        let report_id = format!(
+            "artifact-inspection-{timestamp}-{}-{}",
+            std::process::id(),
+            INSPECTION_REPORT_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        );
+        let stored = self.job_store.append_artifact_inspection_report(
+            &report_id,
+            job_id,
+            &report,
+        )?;
+
+        let mut event = NewAuditEvent::new(
+            "INFO",
+            "recovery",
+            "recovery.artifacts.inspected",
+            "Recorded a read-only metadata inspection report for a job's manifest artifacts",
+        );
+        event.context = json!({
+            "job_id": job_id,
+            "report_id": report_id,
+            "artifact_count": artifacts.len(),
+            "api_version": report.api_version
+        });
+        append_event(&self.event_store, event);
+
+        serde_json::to_string(&stored)
+            .map_err(|error| format!("cannot serialize stored artifact inspection report: {error}"))
+    }
+
+    /// Return bounded append-only artifact inspection history for one job.
+    pub fn artifact_inspection_reports_json(
+        &self,
+        job_id: &str,
+        limit: usize,
+    ) -> Result<String, String> {
+        self.job_store.get(job_id)?;
+        let reports = self.job_store.list_artifact_inspection_reports(job_id, limit)?;
+        serde_json::to_string(&reports)
+            .map_err(|error| format!("cannot serialize artifact inspection history: {error}"))
     }
 
     /// Build a read-only recovery plan from durable jobs and the cached inventory.
