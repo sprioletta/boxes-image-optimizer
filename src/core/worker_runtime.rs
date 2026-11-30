@@ -16,7 +16,6 @@ use serde_json::json;
 use super::artifact_inspection::{ArtifactInspectionReport, inspect_manifest};
 use super::event_store::{EventStore, NewAuditEvent};
 use super::job_store::{JobStore, JobTransition, WorkerHeartbeat};
-use super::jobs::JobState;
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
 use super::recovery_coordinator::{ArtifactInspectionState, RecoveryCoordinator};
@@ -635,6 +634,7 @@ fn truncate(value: &str, max_bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::jobs::JobState;
 
     #[test]
     fn refresh_loop_stops_when_sender_is_dropped() {
