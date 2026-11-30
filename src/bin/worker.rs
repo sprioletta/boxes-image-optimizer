@@ -21,6 +21,13 @@ impl WorkerApi {
         })
     }
 
+    /// Return recent persisted audit events as a bounded JSON array.
+    fn list_events(&self, limit: u16) -> zbus::fdo::Result<String> {
+        self.runtime
+            .recent_events_json(usize::from(limit))
+            .map_err(zbus::fdo::Error::Failed)
+    }
+
     /// Queue a refresh. The method returns immediately; GetSnapshot reports
     /// the result when the background refresh completes.
     fn refresh(&self) -> zbus::fdo::Result<()> {
