@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -77,6 +77,17 @@ pub struct EventStore {
 impl EventStore {
     pub fn open_default() -> Result<Self, String> {
         let path = default_database_path()?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| "event database path has no parent directory".to_owned())?;
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create event database directory: {error}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
+                .map_err(|error| format!("cannot secure event database directory: {error}"))?;
+        }
         Self::open(&path)
     }
 
@@ -86,13 +97,6 @@ impl EventStore {
             .ok_or_else(|| "event database path has no parent directory".to_owned())?;
         fs::create_dir_all(parent)
             .map_err(|error| format!("cannot create event database directory: {error}"))?;
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
-                .map_err(|error| format!("cannot secure event database directory: {error}"))?;
-        }
 
         let connection = Connection::open(path)
             .map_err(|error| format!("cannot open event database: {error}"))?;
@@ -160,7 +164,8 @@ impl EventStore {
 
     pub fn append(&self, event: NewAuditEvent) -> Result<i64, String> {
         validate_event(&event)?;
-        let context_json = serde_json::to_string(&event.context)
+        let redacted_context = redact_context(&event.context);
+        let context_json = serde_json::to_string(&redacted_context)
             .map_err(|error| format!("cannot serialize event context: {error}"))?;
         if context_json.len() > MAX_EVENT_CONTEXT_BYTES {
             return Err("event context exceeds the 16 KiB safety limit".to_owned());
@@ -283,6 +288,42 @@ impl EventStore {
     }
 }
 
+fn redact_context(value: &Value) -> Value {
+    match value {
+        Value::Object(object) => {
+            let mut redacted = serde_json::Map::new();
+            for (key, value) in object {
+                let normalized = key.to_ascii_lowercase();
+                let sensitive = [
+                    "password",
+                    "passwd",
+                    "token",
+                    "secret",
+                    "authorization",
+                    "cookie",
+                    "private_key",
+                    "privatekey",
+                ]
+                .iter()
+                .any(|marker| normalized.contains(marker));
+                redacted.insert(
+                    key.clone(),
+                    if sensitive {
+                        Value::String("[REDACTED]".to_owned())
+                    } else {
+                        redact_context(value)
+                    },
+                );
+            }
+            Value::Object(redacted)
+        }
+        Value::Array(values) => {
+            Value::Array(values.iter().map(redact_context).collect())
+        }
+        _ => value.clone(),
+    }
+}
+
 fn validate_event(event: &NewAuditEvent) -> Result<(), String> {
     if !matches!(event.severity.as_str(), "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR") {
         return Err("event severity must be TRACE, DEBUG, INFO, WARN, or ERROR".to_owned());
@@ -369,6 +410,27 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert!(events[0].sequence > events[1].sequence);
 
+        drop(store);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn redacts_sensitive_context_fields_before_persistence() {
+        let path = temporary_database_path();
+        let store = EventStore::open(&path).unwrap();
+        let mut event = sample_event("redaction test");
+        event.context = serde_json::json!({
+            "operation": "inventory",
+            "api_token": "do-not-store",
+            "nested": {"password": "also-do-not-store"}
+        });
+        store.append(event).unwrap();
+        let events = store.list_recent(1).unwrap();
+        assert_eq!(events[0].context["operation"], "inventory");
+        assert_eq!(events[0].context["api_token"], "[REDACTED]");
+        assert_eq!(events[0].context["nested"]["password"], "[REDACTED]");
         drop(store);
         let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
