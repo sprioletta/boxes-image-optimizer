@@ -52,15 +52,14 @@ impl WorkerRuntime {
     /// per-user libvirt session and a durable per-user event database.
     pub fn start() -> Result<Arc<Self>, String> {
         let event_store = Arc::new(EventStore::open_default()?);
-        append_event(
-            &event_store,
-            NewAuditEvent::new(
+        event_store
+            .append(NewAuditEvent::new(
                 "INFO",
                 "worker",
                 "worker.started",
                 "Worker started and persistent event storage is available",
-            ),
-        );
+            ))
+            .map_err(|error| format!("cannot persist worker startup event: {error}"))?;
 
         let snapshot = Arc::new(RwLock::new(WorkerSnapshot::default()));
         let (refresh_sender, refresh_receiver) = mpsc::sync_channel(1);
@@ -131,6 +130,17 @@ fn refresh_inventory(
 
     match result {
         Ok(inventory) => {
+            let inventory_changed = snapshot
+                .read()
+                .ok()
+                .and_then(|current| {
+                    current.inventory.as_ref().and_then(|previous| {
+                        let previous = serde_json::to_value(previous).ok()?;
+                        let refreshed = serde_json::to_value(&inventory).ok()?;
+                        Some(previous != refreshed)
+                    })
+                })
+                .unwrap_or(true);
             let machine_count = inventory.machines.len();
             let candidate_count = inventory
                 .machines
@@ -147,20 +157,29 @@ fn refresh_inventory(
                 current.last_error = None;
             }
 
-            let mut event = NewAuditEvent::new(
-                "INFO",
-                "discovery",
-                "inventory.refresh.succeeded",
-                "GNOME Boxes inventory refresh completed",
-            );
-            event.context = json!({
-                "machine_count": machine_count,
-                "declared_qcow2_candidate_count": candidate_count,
-                "discovery_issue_count": issue_count
-            });
-            append_event(event_store, event);
+            if inventory_changed {
+                let mut event = NewAuditEvent::new(
+                    "INFO",
+                    "discovery",
+                    "inventory.changed",
+                    "GNOME Boxes inventory changed or completed its first refresh",
+                );
+                event.context = json!({
+                    "machine_count": machine_count,
+                    "declared_qcow2_candidate_count": candidate_count,
+                    "discovery_issue_count": issue_count
+                });
+                append_event(event_store, event);
+            }
         }
         Err(error) => {
+            let should_log = snapshot
+                .read()
+                .map(|current| {
+                    current.status != "degraded"
+                        || current.last_error.as_deref() != Some(error.as_str())
+                })
+                .unwrap_or(true);
             if let Ok(mut current) = snapshot.write() {
                 current.last_refresh_unix_seconds = refreshed_at;
                 current.status = "degraded";
@@ -168,16 +187,18 @@ fn refresh_inventory(
                 // Preserve the last known good inventory on transient failures.
             }
 
-            let mut event = NewAuditEvent::new(
-                "WARN",
-                "discovery",
-                "inventory.refresh.failed",
-                "GNOME Boxes inventory refresh failed; last known inventory was preserved",
-            );
-            event.context = json!({
-                "error": truncate(&error, 2048)
-            });
-            append_event(event_store, event);
+            if should_log {
+                let mut event = NewAuditEvent::new(
+                    "WARN",
+                    "discovery",
+                    "inventory.refresh.failed",
+                    "GNOME Boxes inventory refresh failed; last known inventory was preserved",
+                );
+                event.context = json!({
+                    "error": truncate(&error, 2048)
+                });
+                append_event(event_store, event);
+            }
         }
     }
 }
