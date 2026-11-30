@@ -288,7 +288,25 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
             format_unix_millis(job.updated_at_ms),
             error
         );
-        list.append(&list_row(&format!("{} · {}", state, job.id), &description));
+        let row = list_row(&format!("{} · {}", state, job.id), &description);
+        row.add_css_class(job_state_css_class(&job.state));
+        if job.error.is_some() {
+            row.add_css_class("error");
+        }
+        list.append(&row);
+    }
+}
+
+fn job_state_css_class(state: &str) -> &'static str {
+    match state {
+        "completed" | "recovered" | "rolled_back" => "success",
+        "failed" => "error",
+        "interrupted" | "recovery_required" | "manual_intervention_required" => "warning",
+        "validating" | "preparing" | "backing_up" | "compressing" | "verifying" | "installing" => {
+            "accent"
+        }
+        "queued" | "cancelled" => "dim-label",
+        _ => "dim-label",
     }
 }
 
@@ -347,14 +365,16 @@ pub fn render_job_detail(
             .detail
             .as_deref()
             .unwrap_or("No additional details");
-        history.append(&list_row(
+        let row = list_row(
             &format!("#{} · {} → {}", transition.sequence, from, to),
             &format!(
                 "{} · {}",
                 format_unix_millis(transition.timestamp_ms),
                 detail_text
             ),
-        ));
+        );
+        row.add_css_class(job_state_css_class(&transition.to_state));
+        history.append(&row);
     }
 }
 
@@ -414,6 +434,13 @@ pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &Rec
         "{} job(s) require reconciliation · assessment only · no operation is resumed",
         plan.entries.len()
     ));
+    status.remove_css_class("success");
+    status.remove_css_class("warning");
+    if plan.entries.is_empty() {
+        status.add_css_class("success");
+    } else {
+        status.add_css_class("warning");
+    }
     if plan.entries.is_empty() {
         list.append(&list_row(
             "No recovery action required",
@@ -449,14 +476,20 @@ pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &Rec
             reasons,
             inspection_reasons
         );
-        list.append(&list_row(
+        let row = list_row(
             &format!(
                 "{} · {}",
                 format_job_state(&entry.disposition),
                 entry.job_id
             ),
             &description,
-        ));
+        );
+        row.add_css_class(match entry.disposition.as_str() {
+            "evidence_consistent_awaiting_coordinator" => "success",
+            "manual_intervention_required" => "error",
+            _ => "warning",
+        });
+        list.append(&row);
     }
 }
 
