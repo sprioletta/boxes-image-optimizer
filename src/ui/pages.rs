@@ -295,8 +295,8 @@ pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &Rec
             "Machine: {}\nDisk: {}\nJob state: {}\nArtifact inspection: {} · {}/{} artifact(s) · {}\nReasons: • {}\nInspection notes: {}",
             entry.machine_id,
             entry.disk_id,
-            entry.state,
-            inspection.state,
+            format_job_state(&entry.state),
+            format_job_state(&inspection.state),
             inspection.inspected_artifact_count,
             inspection.manifest_artifact_count,
             inspected_at,
@@ -306,7 +306,7 @@ pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &Rec
         list.append(&list_row(
             &format!(
                 "{} · {}",
-                entry.disposition.replace('_', " ").to_uppercase(),
+                format_job_state(&entry.disposition),
                 entry.job_id
             ),
             &description,
