@@ -12,7 +12,7 @@ extern "C" fn request_shutdown(_: libc::c_int) {
 
 fn install_signal_handlers() -> std::io::Result<()> {
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
-    action.sa_sigaction = request_shutdown as libc::sighandler_t;
+    action.sa_sigaction = request_shutdown as *const () as libc::sighandler_t;
     action.sa_flags = 0;
     unsafe {
         libc::sigemptyset(&mut action.sa_mask);
