@@ -720,7 +720,7 @@ mod tests {
 
         symlink(&target, &link).unwrap();
         assert!(super::secure_sqlite::open_database(&link).is_err());
-        std::std::fs::remove_file(&link).unwrap();
+        std::fs::remove_file(&link).unwrap();
 
         std::fs::hard_link(&target, &hardlink).unwrap();
         assert!(super::secure_sqlite::open_database(&hardlink).is_err());
@@ -730,8 +730,8 @@ mod tests {
         );
         assert_eq!(std::fs::read(&target).unwrap(), b"preserve-me");
 
-        std::std::fs::remove_file(&hardlink).unwrap();
-        std::std::fs::remove_file(&target).unwrap();
+        std::fs::remove_file(&hardlink).unwrap();
+        std::fs::remove_file(&target).unwrap();
     }
 
     #[test]
