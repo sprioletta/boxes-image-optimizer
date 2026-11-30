@@ -597,17 +597,55 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
         if let Some(duration_ms) = event.duration_ms {
             details.push(format!("Duration: {duration_ms} ms"));
         }
-        if event.context != serde_json::Value::Null {
-            details.push(
-                serde_json::to_string_pretty(&event.context)
-                    .unwrap_or_else(|_| "Event context unavailable".to_owned()),
-            );
-        }
         details.push(format!(
             "Redaction policy version: {}",
             event.redaction_version
         ));
-        list.append(&list_row(&title, &details.join("\n")));
+
+        if event.context == serde_json::Value::Null {
+            list.append(&list_row(&title, &details.join("\n")));
+        } else {
+            let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            content.set_margin_top(12);
+            content.set_margin_bottom(12);
+            content.set_margin_start(14);
+            content.set_margin_end(14);
+
+            let heading = gtk::Label::builder()
+                .label(&title)
+                .xalign(0.0)
+                .wrap(true)
+                .build();
+            heading.add_css_class("heading");
+
+            let detail = gtk::Label::builder()
+                .label(details.join("\n"))
+                .xalign(0.0)
+                .wrap(true)
+                .selectable(true)
+                .build();
+
+            let context_json = serde_json::to_string_pretty(&event.context)
+                .unwrap_or_else(|_| "Event context unavailable".to_owned());
+            let context_label = gtk::Label::builder()
+                .label(&context_json)
+                .xalign(0.0)
+                .wrap(true)
+                .selectable(true)
+                .build();
+            context_label.add_css_class("monospace");
+            let context_expander = gtk::Expander::new(Some("Event context · JSON"));
+            context_expander.set_expanded(false);
+            context_expander.set_child(Some(&context_label));
+
+            content.append(&heading);
+            content.append(&detail);
+            content.append(&context_expander);
+
+            let row = gtk::ListBoxRow::new();
+            row.set_child(Some(&content));
+            list.append(&row);
+        }
     }
 }
 
