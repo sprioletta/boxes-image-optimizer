@@ -409,7 +409,6 @@ mod tests {
         cleanup(&p);
     }
 
-
     #[test]
     fn transition_history_rejects_direct_update_and_non_diagnostic_delete() {
         let p = p();
@@ -422,10 +421,8 @@ mod tests {
             [],
         );
         assert!(update.is_err());
-        let delete = connection.execute(
-            "DELETE FROM job_transitions WHERE job_id='normal-job'",
-            [],
-        );
+        let delete =
+            connection.execute("DELETE FROM job_transitions WHERE job_id='normal-job'", []);
         assert!(delete.is_err());
         drop(connection);
 
@@ -438,7 +435,8 @@ mod tests {
     fn diagnostic_fixture_history_can_only_be_deleted_through_scoped_cleanup() {
         let p = p();
         let s = JobStore::open(&p).unwrap();
-        s.create_queued("diagnostic-fixture", "m", "d", "/d", "fp").unwrap();
+        s.create_queued("diagnostic-fixture", "m", "d", "/d", "fp")
+            .unwrap();
         assert!(s.delete_diagnostic_fixture("diagnostic-fixture").is_ok());
         assert!(s.get("diagnostic-fixture").is_err());
         drop(s);
