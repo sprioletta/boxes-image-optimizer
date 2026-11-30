@@ -243,6 +243,9 @@ pub fn render_job_detail(
         format_unix_millis(job.updated_at_ms),
         job.error.as_deref().map(|error| format!("\n\nReported error: {error}")).unwrap_or_default()
     ));
+    detail.set_xalign(0.0);
+    detail.set_wrap(true);
+    detail.set_selectable(true);
     clear_list(history);
     if transitions.is_empty() {
         history.append(&list_row(
