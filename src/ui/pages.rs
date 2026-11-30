@@ -815,6 +815,7 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         snapshot.api_version,
         snapshot.status,
         snapshot.heartbeat_status.as_deref().unwrap_or("unknown"),
+        discovered,
         verified,
         candidates,
         refresh,
