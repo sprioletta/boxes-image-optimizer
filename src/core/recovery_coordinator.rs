@@ -554,7 +554,12 @@ mod tests {
         );
     }
 
-    fn single_artifact_report(job_id: &str, artifact_id: &str, size: u64, inode: u64) -> ArtifactInspectionReport {
+    fn single_artifact_report(
+        job_id: &str,
+        artifact_id: &str,
+        size: u64,
+        inode: u64,
+    ) -> ArtifactInspectionReport {
         serde_json::from_value(serde_json::json!({
             "api_version": ARTIFACT_INSPECTION_API_VERSION,
             "job_id": job_id,
@@ -610,11 +615,7 @@ mod tests {
         );
 
         let plan = RecoveryCoordinator::build_with_live_inspections(
-            &jobs,
-            None,
-            &manifests,
-            &reports,
-            &live,
+            &jobs, None, &manifests, &reports, &live,
         );
 
         assert_eq!(
@@ -654,11 +655,7 @@ mod tests {
         );
 
         let plan = RecoveryCoordinator::build_with_live_inspections(
-            &jobs,
-            None,
-            &manifests,
-            &reports,
-            &live,
+            &jobs, None, &manifests, &reports, &live,
         );
 
         assert_eq!(
