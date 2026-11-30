@@ -31,8 +31,6 @@ impl WorkerLease {
             .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)
             .map_err(|error| format!("cannot open worker lock file: {error}"))?;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))
-            .map_err(|error| format!("cannot secure worker lock file: {error}"))?;
         let metadata = file.metadata().map_err(|error| error.to_string())?;
         if !metadata.file_type().is_file()
             || metadata.nlink() != 1
@@ -40,6 +38,8 @@ impl WorkerLease {
         {
             return Err("worker lock file has unsafe type, ownership, or link count".to_owned());
         }
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(|error| format!("cannot secure worker lock file: {error}"))?;
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err(format!(
                 "another worker instance already holds the singleton lease: {}",
@@ -83,6 +83,36 @@ fn runtime_directory() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejected_hard_link_does_not_change_target_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!(
+            "boxes-worker-hardlink-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("target-file");
+        let lock = root.join("worker.lock");
+        std::fs::write(&target, b"unrelated user data").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::hard_link(&target, &lock).unwrap();
+
+        assert!(WorkerLease::acquire_at(&lock).is_err());
+        assert_eq!(
+            std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+
+        std::fs::remove_file(lock).unwrap();
+        std::fs::remove_file(target).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn singleton_lease_rejects_second_instance_and_releases_on_drop() {
