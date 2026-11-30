@@ -15,7 +15,7 @@ pub fn present(application: &adw::Application) {
         .transition_type(gtk::StackTransitionType::Crossfade)
         .build();
 
-    let (overview_page, overview_status) = pages::overview();
+    let (overview_page, overview_status, overview_details) = pages::overview();
     let (machines_page, machines_status, machines_list, machines_copy_button) = pages::machines();
     let (
         jobs_page,
@@ -180,6 +180,7 @@ pub fn present(application: &adw::Application) {
         events,
         WorkerUpdateTargets {
             overview_status,
+            overview_details,
             machines_status,
             machines_list,
             machines_copy_button: machines_copy_button.clone(),
@@ -239,6 +240,7 @@ fn connect_copy_job(button: &gtk::Button, text: Rc<RefCell<String>>) {
 
 struct WorkerUpdateTargets {
     overview_status: gtk::Label,
+    overview_details: gtk::Box,
     machines_status: gtk::Label,
     machines_list: gtk::ListBox,
     machines_copy_button: gtk::Button,
@@ -261,6 +263,7 @@ struct WorkerUpdateTargets {
 fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTargets) {
     let WorkerUpdateTargets {
         overview_status,
+        overview_details,
         machines_status,
         machines_list,
         machines_copy_button,
@@ -284,7 +287,7 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
         loop {
             match events.try_recv() {
                 Ok(ClientEvent::Snapshot(snapshot)) => {
-                    pages::update_worker_status(&overview_status, &snapshot);
+                    pages::update_worker_status(&overview_status, &overview_details, &snapshot);
                     pages::update_inventory_status(&machines_status, &snapshot);
                     if let Some(inventory) = snapshot.inventory.as_ref() {
                         pages::render_inventory(&machines_list, inventory);
@@ -370,6 +373,9 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     }
                 }
                 Ok(ClientEvent::Unavailable(message)) => {
+                    while let Some(child) = overview_details.first_child() {
+                        overview_details.remove(&child);
+                    }
                     machines_copy_text.borrow_mut().clear();
                     machines_copy_button.set_sensitive(false);
                     pages::show_unavailable(
