@@ -438,7 +438,7 @@ fn persist_recovery_disposition_observations(
             machine.and_then(|machine| machine.disks.iter().find(|disk| disk.id == entry.disk_id));
         let source_path_matches = disk
             .and_then(|disk| disk.attachment.source.as_deref())
-            .is_some_and(|source| source == job.source_path);
+            .is_some_and(|source| source == job.source_path.as_str());
 
         // Store identifiers and comparison outcomes, never raw source paths or
         // source fingerprints. These references make the assessment auditable
@@ -768,34 +768,21 @@ mod tests {
                     && event.job_id.as_deref() == Some(job_id.as_str())
             })
             .unwrap();
+        let job_evidence = &disposition_event.context["job_evidence"];
+        assert_eq!(job_evidence["state"], "interrupted");
+        assert_eq!(job_evidence["latest_transition"]["to_state"], "interrupted");
+        assert_eq!(job_evidence["latest_transition"]["sequence"], 4);
+
+        let report_evidence = &disposition_event.context["artifact_report_evidence"];
+        assert_eq!(report_evidence["baseline_report_id"], "report-before-change");
         assert_eq!(
-            disposition_event.context["job_evidence"]["state"],
-            "interrupted"
-        );
-        assert_eq!(
-            disposition_event.context["job_evidence"]["latest_transition"]["to_state"],
-            "interrupted"
-        );
-        assert_eq!(
-            disposition_event.context["job_evidence"]["latest_transition"]["sequence"],
-            4
-        );
-        assert_eq!(
-            disposition_event.context["artifact_report_evidence"]["baseline_report_id"],
-            "report-before-change"
-        );
-        assert_eq!(
-            disposition_event.context["artifact_report_evidence"]["latest_persisted_report_id"],
+            report_evidence["latest_persisted_report_id"],
             reports_after_change[0].id
         );
-        assert_eq!(
-            disposition_event.context["inventory_evidence"]["machine_found"],
-            false
-        );
-        assert_eq!(
-            disposition_event.context["inventory_evidence"]["source_path_matches"],
-            false
-        );
+
+        let inventory_evidence = &disposition_event.context["inventory_evidence"];
+        assert!(!inventory_evidence["machine_found"].as_bool().unwrap());
+        assert!(!inventory_evidence["source_path_matches"].as_bool().unwrap());
 
         let events = event_store.list_recent(10).unwrap();
         assert!(events.iter().any(|event| {
@@ -873,12 +860,14 @@ mod tests {
                     && event.job_id.as_deref() == Some(job_id.as_str())
             })
             .unwrap();
+        let reopened_report_evidence =
+            &reopened_disposition_event.context["artifact_report_evidence"];
         assert_eq!(
-            reopened_disposition_event.context["artifact_report_evidence"]["baseline_report_id"],
+            reopened_report_evidence["baseline_report_id"],
             reopened_reports[0].id
         );
         assert_eq!(
-            reopened_disposition_event.context["artifact_report_evidence"]["latest_persisted_report_id"],
+            reopened_report_evidence["latest_persisted_report_id"],
             reopened_reports[0].id
         );
 
