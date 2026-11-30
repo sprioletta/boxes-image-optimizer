@@ -673,7 +673,6 @@ pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
     (page, status, list, copy_button)
 }
 
-
 pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
     clear_list(list);
 
