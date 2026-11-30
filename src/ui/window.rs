@@ -162,7 +162,7 @@ pub fn present(application: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(application)
         .default_width(1120)
-        .default_height(760)
+        .default_height(780)
         .content(&split_view)
         .build();
 
