@@ -188,18 +188,33 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
         return;
     }
     for job in jobs {
-        let state = job.state.replace('_', " ");
+        let state = format_job_state(&job.state);
         let description = format!(
-            "{} · {} · Updated {}",
+            "Machine: {} · Disk: {}\nUpdated: {}",
             job.machine_id,
             job.disk_id,
             format_unix_millis(job.updated_at_ms)
         );
         list.append(&list_row(
-            &format!("{} · {}", state.to_uppercase(), job.id),
+            &format!("{} · {}", state, job.id),
             &description,
         ));
     }
+}
+
+fn format_job_state(state: &str) -> String {
+    state
+        .split('_')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().chain(chars).collect(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub fn render_job_detail(
@@ -209,10 +224,16 @@ pub fn render_job_detail(
     transitions: &[JobTransition],
 ) {
     detail.set_text(&format!(
-        "ID: {}\nState: {}\nMachine: {}\nDisk: {}\nSource: {}\nFingerprint: {}\nCreated: {} · Updated: {}{}",
-        job.id, job.state, job.machine_id, job.disk_id, job.source_path, job.fingerprint,
-        format_unix_millis(job.created_at_ms), format_unix_millis(job.updated_at_ms),
-        job.error.as_deref().map(|error| format!("\nError: {error}")).unwrap_or_default()
+        "ID: {}\nState: {}\nMachine: {}\nDisk: {}\nSource path: {}\nFingerprint: {}\nCreated: {}\nLast updated: {}{}",
+        job.id,
+        format_job_state(&job.state),
+        job.machine_id,
+        job.disk_id,
+        job.source_path,
+        job.fingerprint,
+        format_unix_millis(job.created_at_ms),
+        format_unix_millis(job.updated_at_ms),
+        job.error.as_deref().map(|error| format!("\n\nReported error: {error}")).unwrap_or_default()
     ));
     clear_list(history);
     if transitions.is_empty() {
@@ -223,16 +244,18 @@ pub fn render_job_detail(
         return;
     }
     for transition in transitions {
-        let from = transition.from_state.as_deref().unwrap_or("—");
+        let from = transition
+            .from_state
+            .as_deref()
+            .map(format_job_state)
+            .unwrap_or_else(|| "Initial state".to_owned());
+        let to = format_job_state(&transition.to_state);
         let detail_text = transition
             .detail
             .as_deref()
             .unwrap_or("No additional details");
         history.append(&list_row(
-            &format!(
-                "#{} · {} → {}",
-                transition.sequence, from, transition.to_state
-            ),
+            &format!("#{} · {} → {}", transition.sequence, from, to),
             &format!(
                 "{} · {}",
                 format_unix_millis(transition.timestamp_ms),
