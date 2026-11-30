@@ -74,6 +74,46 @@ pub struct EventStore {
     connection: Mutex<Connection>,
 }
 
+
+/// Reject database paths that could redirect permission changes or writes.
+fn validate_database_file(path: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err("database path is not a regular non-symlink file".to_owned());
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if metadata.nlink() != 1 {
+                    return Err("database file has multiple hard links".to_owned());
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("cannot inspect database file: {error}")),
+    }
+    Ok(())
+}
+
+fn open_database_connection(path: &Path) -> Result<Connection, String> {
+    validate_database_file(path)?;
+    #[cfg(unix)]
+    {
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+            | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
+            | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW;
+        let connection = Connection::open_with_flags(path, flags)
+            .map_err(|error| format!("cannot open database without following symlinks: {error}"))?;
+        validate_database_file(path)?;
+        Ok(connection)
+    }
+    #[cfg(not(unix))]
+    {
+        Connection::open(path).map_err(|error| format!("cannot open database: {error}"))
+    }
+}
+
 impl EventStore {
     pub fn open_default() -> Result<Self, String> {
         let path = default_database_path()?;
@@ -98,8 +138,7 @@ impl EventStore {
         fs::create_dir_all(parent)
             .map_err(|error| format!("cannot create event database directory: {error}"))?;
 
-        let connection = Connection::open(path)
-            .map_err(|error| format!("cannot open event database: {error}"))?;
+        let connection = open_database_connection(path)?;
         connection
             .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|error| format!("cannot configure event database timeout: {error}"))?;
@@ -153,6 +192,7 @@ impl EventStore {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            validate_database_file(path)?;
             fs::set_permissions(path, fs::Permissions::from_mode(0o600))
                 .map_err(|error| format!("cannot secure event database file: {error}"))?;
         }
