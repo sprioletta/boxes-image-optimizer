@@ -50,7 +50,20 @@ pub struct WorkerRuntime {
     event_store: Arc<EventStore>,
     job_store: Arc<JobStore>,
     _worker_lease: WorkerLease,
-    _heartbeat_sender: mpsc::Sender<()>,
+    heartbeat_sender: mpsc::Sender<()>,
+    heartbeat_thread: std::sync::Mutex<Option<thread::JoinHandle<()>>>,
+}
+
+impl Drop for WorkerRuntime {
+    fn drop(&mut self) {
+        let _ = self.heartbeat_sender.send(());
+        if let Ok(mut handle) = self.heartbeat_thread.lock() {
+            if let Some(handle) = handle.take() {
+                let _ = handle.join();
+            }
+        }
+        // The singleton lock is released only after heartbeat cleanup completes.
+    }
 }
 
 impl WorkerRuntime {
@@ -94,7 +107,7 @@ impl WorkerRuntime {
         let heartbeat_store = Arc::clone(&job_store);
         let heartbeat_events = Arc::clone(&event_store);
         let heartbeat_instance = worker_lease.instance_id().to_owned();
-        thread::Builder::new()
+        let heartbeat_thread = thread::Builder::new()
             .name("boxes-worker-heartbeat".to_owned())
             .spawn(move || loop {
                 match heartbeat_receiver.recv_timeout(WORKER_HEARTBEAT_INTERVAL) {
@@ -155,7 +168,8 @@ impl WorkerRuntime {
             event_store,
             job_store,
             _worker_lease: worker_lease,
-            _heartbeat_sender: heartbeat_sender,
+            heartbeat_sender,
+            heartbeat_thread: std::sync::Mutex::new(Some(heartbeat_thread)),
         }))
     }
 
