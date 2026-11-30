@@ -683,10 +683,7 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
 
         for issue in &inventory.issues {
             let domain = issue.domain_name.as_deref().unwrap_or("Unknown domain");
-            let row = list_row(
-                &format!("Discovery issue — {domain}"),
-                &issue.message,
-            );
+            let row = list_row(&format!("Discovery issue — {domain}"), &issue.message);
             row.add_css_class("warning");
             issues.append(&row);
         }
@@ -1014,9 +1011,7 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
     let Some(inventory) = snapshot.inventory.as_ref() else {
         label.set_text(&format!(
             "Worker API {}: {} · Heartbeat: {} · Inventory is not available yet",
-            snapshot.api_version,
-            snapshot.status,
-            heartbeat
+            snapshot.api_version, snapshot.status, heartbeat
         ));
         set_status_tone(label, tone);
         return;
