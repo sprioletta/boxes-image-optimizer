@@ -183,6 +183,7 @@ fn runtime_directory() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn rejects_symlink_runtime_directory_without_changing_target_permissions() {
