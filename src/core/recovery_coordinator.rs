@@ -167,7 +167,7 @@ fn apply_artifact_inspection_gate(
     };
 
     // Identity failures always retain the strongest blocking disposition.
-    if matches!(assessment, RecoveryAssessment::ManualInterventionRequired { .. }) {
+    if matches!(&assessment, RecoveryAssessment::ManualInterventionRequired { .. }) {
         if artifact_inspection.state != ArtifactInspectionState::MetadataOnly {
             assessment_reasons.extend(artifact_inspection.reasons.iter().cloned());
         }
@@ -492,16 +492,25 @@ mod tests {
     }
 
     #[test]
-    fn metadata_only_artifact_inspection_does_not_override_identity_failures() {
-        let (disposition, reasons) = apply_artifact_inspection_gate(
-            RecoveryAssessment::ManualInterventionRequired {
-                reasons: vec!["source identity is not confirmed"],
-            },
-            &artifact_summary(ArtifactInspectionState::MetadataOnly),
-        );
+    fn artifact_inspection_never_downgrades_identity_failures() {
+        for state in [
+            ArtifactInspectionState::NotInspected,
+            ArtifactInspectionState::ManifestEmpty,
+            ArtifactInspectionState::MetadataOnly,
+            ArtifactInspectionState::ChangedSinceInspection,
+            ArtifactInspectionState::IncompleteOrStale,
+            ArtifactInspectionState::ContainsUnsafeArtifacts,
+        ] {
+            let (disposition, reasons) = apply_artifact_inspection_gate(
+                RecoveryAssessment::ManualInterventionRequired {
+                    reasons: vec!["source identity is not confirmed"],
+                },
+                &artifact_summary(state),
+            );
 
-        assert_eq!(disposition, RecoveryDisposition::ManualInterventionRequired);
-        assert!(reasons.iter().any(|reason| reason.contains("source identity")));
+            assert_eq!(disposition, RecoveryDisposition::ManualInterventionRequired);
+            assert!(reasons.iter().any(|reason| reason.contains("source identity")));
+        }
     }
 
     #[test]
