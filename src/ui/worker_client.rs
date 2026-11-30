@@ -50,7 +50,7 @@ pub(super) struct AuditEvent {
     pub redaction_version: u32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub(super) struct JobRecord {
     pub id: String,
     pub machine_id: String,
@@ -66,7 +66,6 @@ pub(super) struct JobRecord {
 #[derive(Debug, Deserialize)]
 pub(super) struct JobTransition {
     pub sequence: i64,
-    pub job_id: String,
     pub from_state: Option<String>,
     pub to_state: String,
     pub timestamp_ms: i64,
@@ -297,6 +296,20 @@ fn wait_or_refresh(commands: &Receiver<ClientCommand>, duration: Duration) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deserializes_persistent_job_and_transition_history() {
+        let job = r#"{"id":"diagnostic-1","machine_id":"machine","disk_id":"disk","source_path":"diagnostic://no-image-access","fingerprint":"diagnostic-only","state":"preparing","created_at_ms":1000,"updated_at_ms":2000,"error":null}"#;
+        let parsed: JobRecord = serde_json::from_str(job).unwrap();
+        assert_eq!(parsed.id, "diagnostic-1");
+        assert_eq!(parsed.state, "preparing");
+
+        let history = r#"[{"sequence":1,"job_id":"diagnostic-1","from_state":null,"to_state":"queued","timestamp_ms":1000,"detail":"Job accepted"}]"#;
+        let parsed_history: Vec<JobTransition> = serde_json::from_str(history).unwrap();
+        assert_eq!(parsed_history.len(), 1);
+        assert_eq!(parsed_history[0].to_state, "queued");
+        assert_eq!(parsed_history[0].from_state, None);
+    }
 
     #[test]
     fn deserializes_versioned_worker_snapshot_and_boxes_machine() {
