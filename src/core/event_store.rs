@@ -618,6 +618,72 @@ mod tests {
     }
 
     #[test]
+    fn atomic_job_event_records_only_meaningful_context_transitions_across_reopen() {
+        let path = temporary_database_path();
+        {
+            let store = EventStore::open(&path).unwrap();
+            let mut first = NewAuditEvent::new(
+                "WARN",
+                "recovery",
+                "recovery.disposition.changed",
+                "Recovery assessment changed",
+            );
+            first.job_id = Some("transition-job".to_owned());
+            first.context = serde_json::json!({
+                "disposition": "manual_intervention_required",
+                "token": "first-secret"
+            });
+            assert!(store
+                .append_if_context_changed_for_job_code(first)
+                .unwrap());
+
+            let mut redacted_equivalent = NewAuditEvent::new(
+                "WARN",
+                "recovery",
+                "recovery.disposition.changed",
+                "Recovery assessment changed",
+            );
+            redacted_equivalent.job_id = Some("transition-job".to_owned());
+            redacted_equivalent.context = serde_json::json!({
+                "disposition": "manual_intervention_required",
+                "token": "second-secret"
+            });
+            assert!(!store
+                .append_if_context_changed_for_job_code(redacted_equivalent)
+                .unwrap());
+        }
+
+        {
+            let store = EventStore::open(&path).unwrap();
+            let mut changed = NewAuditEvent::new(
+                "WARN",
+                "recovery",
+                "recovery.disposition.changed",
+                "Recovery assessment changed",
+            );
+            changed.job_id = Some("transition-job".to_owned());
+            changed.context = serde_json::json!({
+                "disposition": "artifact_inspection_required"
+            });
+            assert!(store
+                .append_if_context_changed_for_job_code(changed.clone())
+                .unwrap());
+            assert!(!store
+                .append_if_context_changed_for_job_code(changed)
+                .unwrap());
+
+            let events = store.list_recent(10).unwrap();
+            assert_eq!(events.len(), 2);
+            assert_eq!(events[0].context["disposition"], "artifact_inspection_required");
+            assert_eq!(events[1].context["token"], "[REDACTED]");
+        }
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
     fn newest_events_are_returned_first_and_query_limit_is_bounded() {
         let path = temporary_database_path();
         let store = EventStore::open(&path).unwrap();
