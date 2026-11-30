@@ -25,10 +25,20 @@ pub fn overview() -> (gtk::Box, gtk::Label) {
     status_card.set_margin_end(4);
     status_card.set_hexpand(true);
     status_card.add_css_class("card");
-    status.set_margin_top(14);
+
+    let status_heading = gtk::Label::builder()
+        .label("Worker status")
+        .xalign(0.0)
+        .build();
+    status_heading.add_css_class("heading");
+    status_heading.set_margin_top(14);
+    status_heading.set_margin_start(16);
+    status_heading.set_margin_end(16);
+
     status.set_margin_bottom(14);
     status.set_margin_start(16);
     status.set_margin_end(16);
+    status_card.append(&status_heading);
     status_card.append(&status);
 
     page.append(&heading);
