@@ -49,7 +49,11 @@ impl WorkerLease {
             .map_err(|error| error.to_string())?
             .as_nanos();
         let instance_id = format!("{pid}-{timestamp}");
-        Ok(Self { _file: file, instance_id, pid })
+        Ok(Self {
+            _file: file,
+            instance_id,
+            pid,
+        })
     }
 
     pub fn instance_id(&self) -> &str {

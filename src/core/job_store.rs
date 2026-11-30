@@ -192,7 +192,11 @@ impl JobStore {
     }
 
     /// Persist the current OS-locked worker instance and its first heartbeat.
-    pub fn register_worker_heartbeat(&self, instance_id: &str, process_id: u32) -> Result<WorkerHeartbeat, String> {
+    pub fn register_worker_heartbeat(
+        &self,
+        instance_id: &str,
+        process_id: u32,
+    ) -> Result<WorkerHeartbeat, String> {
         if instance_id.trim().is_empty() || instance_id.len() > 128 {
             return Err("invalid worker instance identifier".to_owned());
         }
@@ -202,17 +206,24 @@ impl JobStore {
             "INSERT INTO worker_lease(singleton,instance_id,process_id,started_at_ms,heartbeat_at_ms) VALUES(1,?1,?2,?3,?3) ON CONFLICT(singleton) DO UPDATE SET instance_id=excluded.instance_id,process_id=excluded.process_id,started_at_ms=excluded.started_at_ms,heartbeat_at_ms=excluded.heartbeat_at_ms",
             params![instance_id, i64::from(process_id), now],
         ).map_err(|error| error.to_string())?;
-        Ok(WorkerHeartbeat { instance_id: instance_id.to_owned(), process_id, started_at_ms: now, heartbeat_at_ms: now })
+        Ok(WorkerHeartbeat {
+            instance_id: instance_id.to_owned(),
+            process_id,
+            started_at_ms: now,
+            heartbeat_at_ms: now,
+        })
     }
 
     /// Update heartbeat only while this exact worker instance still owns the row.
     pub fn update_worker_heartbeat(&self, instance_id: &str) -> Result<bool, String> {
         let now = now_ms()?;
         let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
-        let updated = connection.execute(
-            "UPDATE worker_lease SET heartbeat_at_ms=?2 WHERE singleton=1 AND instance_id=?1",
-            params![instance_id, now],
-        ).map_err(|error| error.to_string())?;
+        let updated = connection
+            .execute(
+                "UPDATE worker_lease SET heartbeat_at_ms=?2 WHERE singleton=1 AND instance_id=?1",
+                params![instance_id, now],
+            )
+            .map_err(|error| error.to_string())?;
         Ok(updated == 1)
     }
 
@@ -232,10 +243,12 @@ impl JobStore {
 
     pub fn clear_worker_heartbeat(&self, instance_id: &str) -> Result<bool, String> {
         let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
-        let deleted = connection.execute(
-            "DELETE FROM worker_lease WHERE singleton=1 AND instance_id=?1",
-            [instance_id],
-        ).map_err(|error| error.to_string())?;
+        let deleted = connection
+            .execute(
+                "DELETE FROM worker_lease WHERE singleton=1 AND instance_id=?1",
+                [instance_id],
+            )
+            .map_err(|error| error.to_string())?;
         Ok(deleted == 1)
     }
 
@@ -504,7 +517,10 @@ mod tests {
         let store = JobStore::open(&path).unwrap();
         let registered = store.register_worker_heartbeat("worker-a", 1234).unwrap();
         assert_eq!(registered.process_id, 1234);
-        assert_eq!(store.worker_heartbeat().unwrap().unwrap().instance_id, "worker-a");
+        assert_eq!(
+            store.worker_heartbeat().unwrap().unwrap().instance_id,
+            "worker-a"
+        );
         assert!(store.update_worker_heartbeat("other-worker").is_ok());
         assert!(store.clear_worker_heartbeat("other-worker").unwrap() == false);
         assert!(store.update_worker_heartbeat("worker-a").unwrap());
