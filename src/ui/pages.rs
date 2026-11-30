@@ -4,7 +4,7 @@ use super::worker_client::{
     AuditEvent, JobRecord, JobTransition, MachineInventory, RecoveryPlan, WorkerSnapshot,
 };
 
-pub fn overview() -> (gtk::Box, gtk::Label) {
+pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
     page.set_margin_top(24);
     page.set_margin_bottom(24);
@@ -41,9 +41,15 @@ pub fn overview() -> (gtk::Box, gtk::Label) {
     status_card.append(&status_heading);
     status_card.append(&status);
 
+    let details = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    details.set_margin_start(16);
+    details.set_margin_end(16);
+    details.set_margin_bottom(16);
+    status_card.append(&details);
+
     page.append(&heading);
     page.append(&status_card);
-    (page, status)
+    (page, status, details)
 }
 
 pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
@@ -1084,7 +1090,12 @@ pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message
     list.append(&list_row("Could not load event history", message));
 }
 
-pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
+pub fn update_worker_status(
+    status: &gtk::Label,
+    details: &gtk::Box,
+    snapshot: &WorkerSnapshot,
+) {
+    clear_box(details);
     let heartbeat = snapshot.heartbeat_status.as_deref().unwrap_or("unknown");
     let tone = if matches!(heartbeat, "error" | "ownership_lost") {
         "error"
@@ -1096,50 +1107,80 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         "accent"
     };
 
-    let Some(inventory) = snapshot.inventory.as_ref() else {
-        label.set_text(&format!(
-            "Worker API {}: {} · Heartbeat: {} · Inventory is not available yet",
-            snapshot.api_version, snapshot.status, heartbeat
-        ));
-        set_status_tone(label, tone);
-        return;
-    };
+    status.set_text(if snapshot.status == "ready" {
+        "Worker is connected"
+    } else if snapshot.status == "degraded" {
+        "Worker is connected with warnings"
+    } else {
+        "Worker connection status"
+    });
+    set_status_tone(status, tone);
 
-    let discovered = inventory.machines.len();
-    let verified = inventory
-        .machines
-        .iter()
-        .filter(|machine| machine.trust == "BoxesCreated")
-        .count();
-    let candidates = inventory
-        .machines
-        .iter()
-        .flat_map(|machine| machine.disks.iter())
-        .filter(|disk| disk.declared_candidate)
-        .count();
+    append_status_section(details, "Worker service");
+    append_status_detail(details, "API version", &snapshot.api_version);
+    append_status_detail(details, "Service state", &snapshot.status);
 
-    let refresh = snapshot
-        .last_refresh_unix_seconds
-        .map(|timestamp| format!(" · Last refresh: {}", format_unix_seconds(timestamp)))
-        .unwrap_or_default();
-    let error = snapshot
-        .last_error
-        .as_deref()
-        .map(|message| format!(" · {message}"))
-        .unwrap_or_default();
+    append_status_section(details, "Heartbeat");
+    append_status_detail(details, "Health", heartbeat);
 
-    label.set_text(&format!(
-        "Worker API {}: {} · Heartbeat: {} · {} machine(s) discovered · {} verified GNOME Boxes machine(s) · {} declared QCOW2 candidate(s){}{}",
-        snapshot.api_version,
-        snapshot.status,
-        heartbeat,
-        discovered,
-        verified,
-        candidates,
-        refresh,
-        error
-    ));
-    set_status_tone(label, tone);
+    append_status_section(details, "Inventory");
+    if let Some(inventory) = snapshot.inventory.as_ref() {
+        let discovered = inventory.machines.len();
+        let verified = inventory.machines.iter()
+            .filter(|machine| machine.trust == "BoxesCreated").count();
+        let candidates = inventory.machines.iter()
+            .flat_map(|machine| machine.disks.iter())
+            .filter(|disk| disk.declared_candidate).count();
+        append_status_detail(details, "Machines discovered", &discovered.to_string());
+        append_status_detail(details, "Verified GNOME Boxes", &verified.to_string());
+        append_status_detail(details, "Declared QCOW2 candidates", &candidates.to_string());
+    } else {
+        append_status_detail(details, "Availability", "Inventory is not available yet");
+    }
+
+    append_status_section(details, "Worker activity");
+    let refresh = snapshot.last_refresh_unix_seconds
+        .map(format_unix_seconds)
+        .unwrap_or_else(|| "Not reported".to_owned());
+    append_status_detail(details, "Last refresh", &refresh);
+    if let Some(message) = snapshot.last_error.as_deref() {
+        append_status_detail(details, "Last error", message);
+    }
+}
+
+fn append_status_section(container: &gtk::Box, title: &str) {
+    let heading = gtk::Label::builder().label(title).xalign(0.0).build();
+    heading.add_css_class("heading");
+    heading.set_margin_top(4);
+    container.append(&heading);
+}
+
+fn append_status_detail(container: &gtk::Box, key: &str, value: &str) {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let key_label = gtk::Label::builder()
+        .label(key)
+        .xalign(0.0)
+        .valign(gtk::Align::Start)
+        .width_chars(22)
+        .build();
+    key_label.add_css_class("dim-label");
+    key_label.add_css_class("caption");
+    let value_label = gtk::Label::builder()
+        .label(value)
+        .xalign(0.0)
+        .hexpand(true)
+        .wrap(true)
+        .selectable(true)
+        .build();
+    row.append(&key_label);
+    row.append(&value_label);
+    container.append(&row);
+}
+
+fn clear_box(container: &gtk::Box) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
 }
 
 pub fn update_inventory_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
