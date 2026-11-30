@@ -57,7 +57,7 @@ pub fn jobs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Label, gtk::ListBox) 
     list.add_css_class("boxed-list");
     let list_scroller = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).min_content_height(180).child(&list).build();
 
-    let detail_heading = gtk::Label::builder().label("Select a job").xalign(0.0).build();
+    let detail_heading = gtk::Label::builder().label("Job details").xalign(0.0).build();
     detail_heading.add_css_class("title-3");
     let detail = body_label("The selected job's authoritative state and metadata will appear here.");
     let history_heading = gtk::Label::builder().label("Transition history").xalign(0.0).build();
