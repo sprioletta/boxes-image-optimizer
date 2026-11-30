@@ -187,12 +187,12 @@ pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &Rec
         return;
     }
     for entry in &plan.entries {
-        let reasons = if entry.reasons.is_empty() { "No blocking reason reported".to_owned() } else { entry.reasons.join("\\n• ") };
+        let reasons = if entry.reasons.is_empty() { "No blocking reason reported".to_owned() } else { entry.reasons.join("\n• ") };
         let inspection = &entry.artifact_inspection;
         let inspected_at = inspection.inspected_at_ms.map(format_unix_millis).unwrap_or_else(|| "Not inspected".to_owned());
-        let inspection_reasons = if inspection.reasons.is_empty() { "None".to_owned() } else { inspection.reasons.join("\\n• ") };
+        let inspection_reasons = if inspection.reasons.is_empty() { "None".to_owned() } else { inspection.reasons.join("\n• ") };
         let description = format!(
-            "Machine: {}\\nDisk: {}\\nJob state: {}\\nArtifact inspection: {} · {}/{} artifact(s) · {}\\nReasons: • {}\\nInspection notes: {}",
+            "Machine: {}\nDisk: {}\nJob state: {}\nArtifact inspection: {} · {}/{} artifact(s) · {}\nReasons: • {}\nInspection notes: {}",
             entry.machine_id, entry.disk_id, entry.state, inspection.state,
             inspection.inspected_artifact_count, inspection.manifest_artifact_count,
             inspected_at, reasons, inspection_reasons
