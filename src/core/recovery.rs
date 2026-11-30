@@ -37,24 +37,42 @@ pub enum RecoveryAssessment {
 /// Assess recovery evidence without performing I/O or authorizing a mutation.
 pub fn assess_recovery(evidence: &RecoveryEvidence) -> RecoveryAssessment {
     let identity_checks = [
-        (evidence.machine_uuid_matches, "machine UUID does not match the job"),
+        (
+            evidence.machine_uuid_matches,
+            "machine UUID does not match the job",
+        ),
         (
             evidence.machine_is_verified_boxes_domain,
             "machine is not verified as a GNOME Boxes domain",
         ),
-        (evidence.machine_is_inactive, "machine is active or its state is unknown"),
+        (
+            evidence.machine_is_inactive,
+            "machine is active or its state is unknown",
+        ),
         (
             evidence.machine_persistence_confirmed,
             "machine persistence is not confirmed",
         ),
-        (evidence.disk_target_matches, "disk target does not match the job"),
-        (evidence.disk_source_matches, "declared disk source does not match the job"),
+        (
+            evidence.disk_target_matches,
+            "disk target does not match the job",
+        ),
+        (
+            evidence.disk_source_matches,
+            "declared disk source does not match the job",
+        ),
         (
             evidence.disk_is_declared_writable_qcow2,
             "disk is not a declared writable QCOW2 candidate",
         ),
-        (evidence.source_is_regular_file, "source is not a confirmed regular file"),
-        (evidence.source_is_not_symlink, "source path is a symlink or cannot be ruled out"),
+        (
+            evidence.source_is_regular_file,
+            "source is not a confirmed regular file",
+        ),
+        (
+            evidence.source_is_not_symlink,
+            "source path is a symlink or cannot be ruled out",
+        ),
         (
             evidence.source_fingerprint_matches,
             "source file identity does not match the recorded fingerprint",
