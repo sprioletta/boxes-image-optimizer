@@ -267,6 +267,7 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
         interrupted,
         recovery_required
     ));
+    set_status_tone(status, if needs_attention > 0 { "warning" } else { "success" });
     if jobs.is_empty() {
         list.append(&list_row(
             "No jobs recorded",
@@ -495,12 +496,14 @@ pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &Rec
 
 pub fn show_recovery_plan_unavailable(status: &gtk::Label, list: &gtk::ListBox, message: &str) {
     status.set_text("Read-only recovery assessment is temporarily unavailable.");
+    set_status_tone(status, "warning");
     clear_list(list);
     list.append(&list_row("Could not load recovery plan", message));
 }
 
 pub fn show_jobs_unavailable(status: &gtk::Label, list: &gtk::ListBox, message: &str) {
     status.set_text("Persistent job history is temporarily unavailable.");
+    set_status_tone(status, "warning");
     clear_list(list);
     list.append(&list_row("Could not load jobs", message));
 }
@@ -787,6 +790,13 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
     frame
 }
 
+fn set_status_tone(label: &gtk::Label, tone: &str) {
+    for class in ["success", "warning", "error", "accent", "dim-label"] {
+        label.remove_css_class(class);
+    }
+    label.add_css_class(tone);
+}
+
 fn metadata_label(text: &str) -> gtk::Label {
     let label = gtk::Label::builder()
         .label(text)
@@ -865,6 +875,14 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
         other
     );
     status.set_text(&status_detail);
+    let status_tone = if errors > 0 {
+        "error"
+    } else if warnings > 0 || other > 0 {
+        "warning"
+    } else {
+        "success"
+    };
+    set_status_tone(status, status_tone);
 
     if events.is_empty() {
         list.append(&list_row(
@@ -919,11 +937,14 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             .build();
         severity_label.add_css_class("caption");
         severity_label.add_css_class("pill");
-        match event.severity.as_str() {
-            "ERROR" => severity_label.add_css_class("error"),
-            "WARN" => severity_label.add_css_class("warning"),
-            _ => severity_label.add_css_class("dim-label"),
-        }
+        let severity_class = match event.severity.as_str() {
+            "ERROR" => "error",
+            "WARN" => "warning",
+            "INFO" => "accent",
+            "DEBUG" => "dim-label",
+            _ => "warning",
+        };
+        severity_label.add_css_class(severity_class);
         heading.append(&title_label);
         heading.append(&severity_label);
 
@@ -954,6 +975,7 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
         }
 
         let row = gtk::ListBoxRow::new();
+        row.add_css_class(severity_class);
         row.set_child(Some(&content));
         list.append(&row);
     }
@@ -961,6 +983,7 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
 
 pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message: &str) {
     status.set_text("Persistent event history is temporarily unavailable.");
+    set_status_tone(status, "warning");
     clear_list(list);
     list.append(&list_row("Could not load event history", message));
 }
@@ -1047,6 +1070,7 @@ pub fn update_inventory_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         inventory.issues.len(),
         inventory.connection_uri
     ));
+    set_status_tone(label, if inventory.issues.is_empty() { "success" } else { "warning" });
 }
 
 pub fn show_unavailable(
@@ -1058,8 +1082,10 @@ pub fn show_unavailable(
     overview_status.set_text(&format!(
         "Worker unavailable — retrying automatically.\n{message}"
     ));
+    set_status_tone(overview_status, "warning");
     machines_status
         .set_text("Inventory unavailable. The application will reconnect automatically.");
+    set_status_tone(machines_status, "warning");
     clear_list(list);
     list.append(&list_row("Worker unavailable", message));
 }
