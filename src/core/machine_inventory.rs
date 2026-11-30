@@ -4,16 +4,18 @@
 //! inspect or modify disk files. Declared QCOW2 candidates are hints only;
 //! mutation authorization remains the worker's responsibility.
 
+use serde::Serialize;
+
 use super::boxes_discovery::{BoxesProvenance, DiskAttachment, DiskSupport};
 use super::libvirt_provider::{LibvirtDomainProvider, LibvirtDiscoverySnapshot};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum MachineTrust {
     BoxesCreated,
     Unverified,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MachineDisk {
     /// Stable within the machine snapshot; target device is preferred.
     pub id: String,
@@ -23,7 +25,7 @@ pub struct MachineDisk {
     pub declared_candidate: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Machine {
     pub id: String,
     pub name: String,
@@ -33,7 +35,7 @@ pub struct Machine {
     pub disks: Vec<MachineDisk>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MachineInventory {
     pub connection_uri: String,
     pub machines: Vec<Machine>,
