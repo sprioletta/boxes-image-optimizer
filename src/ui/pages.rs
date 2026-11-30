@@ -779,12 +779,15 @@ pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message
 pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
     let Some(inventory) = snapshot.inventory.as_ref() else {
         label.set_text(&format!(
-            "Worker status: {} · Inventory is not available yet",
-            snapshot.status
+            "Worker API {}: {} · Heartbeat: {} · Inventory is not available yet",
+            snapshot.api_version,
+            snapshot.status,
+            snapshot.heartbeat_status.as_deref().unwrap_or("unknown")
         ));
         return;
     };
 
+    let discovered = inventory.machines.len();
     let verified = inventory
         .machines
         .iter()
@@ -808,7 +811,7 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         .unwrap_or_default();
 
     label.set_text(&format!(
-        "Worker API {}: {} · Heartbeat: {} · {} GNOME Boxes machine(s) · {} declared QCOW2 candidate(s){}{}",
+        "Worker API {}: {} · Heartbeat: {} · {} machine(s) discovered · {} verified GNOME Boxes machine(s) · {} declared QCOW2 candidate(s){}{}",
         snapshot.api_version,
         snapshot.status,
         snapshot.heartbeat_status.as_deref().unwrap_or("unknown"),
