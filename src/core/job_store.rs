@@ -60,6 +60,16 @@ impl JobStore {
         let c=self.connection.lock().map_err(|_|"store mutex poisoned")?;let mut s=c.prepare("SELECT id,machine_id,disk_id,source_path,fingerprint,state,created_at_ms,updated_at_ms,error FROM jobs ORDER BY updated_at_ms DESC LIMIT ?1").map_err(|e|e.to_string())?;
         let rows=s.query_map([limit.clamp(1,200) as i64],row_job).map_err(|e|e.to_string())?;rows.map(|r|r.map_err(|e|e.to_string())).collect()
     }
+    /// Remove only explicitly namespaced diagnostic fixtures; never touches disk images.
+    pub fn delete_diagnostic_fixture(&self,id:&str)->Result<(),String>{
+        if !id.starts_with("diagnostic-"){return Err("refusing to delete a non-diagnostic job".into());}
+        let mut c=self.connection.lock().map_err(|_|"store mutex poisoned")?;
+        let tx=c.transaction().map_err(|e|e.to_string())?;
+        tx.execute("DELETE FROM job_transitions WHERE job_id=?1",[id]).map_err(|e|e.to_string())?;
+        let deleted=tx.execute("DELETE FROM jobs WHERE id=?1",[id]).map_err(|e|e.to_string())?;
+        if deleted==0{return Err("diagnostic job not found".into());}
+        tx.commit().map_err(|e|e.to_string())
+    }
     pub fn transitions(&self,id:&str)->Result<Vec<JobTransition>,String>{
         let c=self.connection.lock().map_err(|_|"store mutex poisoned")?;let mut s=c.prepare("SELECT sequence,job_id,from_state,to_state,timestamp_ms,detail FROM job_transitions WHERE job_id=?1 ORDER BY sequence").map_err(|e|e.to_string())?;
         let rows=s.query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?,r.get::<_,Option<String>>(5)?))).map_err(|e|e.to_string())?;
