@@ -293,11 +293,14 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                     };
                     match serde_json::from_str::<RecoveryPlan>(&json) {
                         Ok(plan) if plan.api_version == 1 => {
-                            if events.send(ClientEvent::RecoveryPlan(plan)).is_err() { return; }
+                            if events.send(ClientEvent::RecoveryPlan(plan)).is_err() {
+                                return;
+                            }
                         }
                         Ok(plan) => {
                             let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!(
-                                "Unsupported recovery plan API version: {}", plan.api_version
+                                "Unsupported recovery plan API version: {}",
+                                plan.api_version
                             )));
                         }
                         Err(error) => {
@@ -346,9 +349,20 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                     }
                     if let Ok(json) = proxy.call::<_, _, String>("GetRecoveryPlan", &()) {
                         match serde_json::from_str::<RecoveryPlan>(&json) {
-                            Ok(plan) if plan.api_version == 1 => { let _ = events.send(ClientEvent::RecoveryPlan(plan)); }
-                            Ok(plan) => { let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!("Unsupported recovery plan API version: {}", plan.api_version))); }
-                            Err(error) => { let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!("Worker returned invalid recovery plan data: {error}"))); }
+                            Ok(plan) if plan.api_version == 1 => {
+                                let _ = events.send(ClientEvent::RecoveryPlan(plan));
+                            }
+                            Ok(plan) => {
+                                let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!(
+                                    "Unsupported recovery plan API version: {}",
+                                    plan.api_version
+                                )));
+                            }
+                            Err(error) => {
+                                let _ = events.send(ClientEvent::RecoveryPlanUnavailable(format!(
+                                    "Worker returned invalid recovery plan data: {error}"
+                                )));
+                            }
                         }
                     }
                 }

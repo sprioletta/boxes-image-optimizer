@@ -48,7 +48,13 @@ pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox) {
 }
 
 pub fn jobs() -> (
-    gtk::Box, gtk::Label, gtk::ListBox, gtk::Label, gtk::ListBox, gtk::Label, gtk::ListBox,
+    gtk::Box,
+    gtk::Label,
+    gtk::ListBox,
+    gtk::Label,
+    gtk::ListBox,
+    gtk::Label,
+    gtk::ListBox,
 ) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
     page.set_margin_top(18);
@@ -98,17 +104,34 @@ pub fn jobs() -> (
     page.append(&history_heading);
     page.append(&history_scroller);
 
-    let recovery_heading = gtk::Label::builder().label("Recovery plan · read-only").xalign(0.0).build();
+    let recovery_heading = gtk::Label::builder()
+        .label("Recovery plan · read-only")
+        .xalign(0.0)
+        .build();
     recovery_heading.add_css_class("title-3");
     let recovery_status = body_label("Loading recovery assessment…");
-    let recovery_list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+    let recovery_list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .build();
     recovery_list.add_css_class("boxed-list");
     let recovery_scroller = gtk::ScrolledWindow::builder()
-        .hexpand(true).vexpand(true).min_content_height(140).child(&recovery_list).build();
+        .hexpand(true)
+        .vexpand(true)
+        .min_content_height(140)
+        .child(&recovery_list)
+        .build();
     page.append(&recovery_heading);
     page.append(&recovery_status);
     page.append(&recovery_scroller);
-    (page, status, list, detail, history, recovery_status, recovery_list)
+    (
+        page,
+        status,
+        list,
+        detail,
+        history,
+        recovery_status,
+        recovery_list,
+    )
 }
 
 pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord]) {
@@ -181,23 +204,53 @@ pub fn render_job_detail(
 
 pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &RecoveryPlan) {
     clear_list(list);
-    status.set_text(&format!("{} job(s) require reconciliation · assessment only · no operation is resumed", plan.entries.len()));
+    status.set_text(&format!(
+        "{} job(s) require reconciliation · assessment only · no operation is resumed",
+        plan.entries.len()
+    ));
     if plan.entries.is_empty() {
-        list.append(&list_row("No recovery action required", "There are no interrupted or unresolved jobs in the current recovery plan."));
+        list.append(&list_row(
+            "No recovery action required",
+            "There are no interrupted or unresolved jobs in the current recovery plan.",
+        ));
         return;
     }
     for entry in &plan.entries {
-        let reasons = if entry.reasons.is_empty() { "No blocking reason reported".to_owned() } else { entry.reasons.join("\n• ") };
+        let reasons = if entry.reasons.is_empty() {
+            "No blocking reason reported".to_owned()
+        } else {
+            entry.reasons.join("\n• ")
+        };
         let inspection = &entry.artifact_inspection;
-        let inspected_at = inspection.inspected_at_ms.map(format_unix_millis).unwrap_or_else(|| "Not inspected".to_owned());
-        let inspection_reasons = if inspection.reasons.is_empty() { "None".to_owned() } else { inspection.reasons.join("\n• ") };
+        let inspected_at = inspection
+            .inspected_at_ms
+            .map(format_unix_millis)
+            .unwrap_or_else(|| "Not inspected".to_owned());
+        let inspection_reasons = if inspection.reasons.is_empty() {
+            "None".to_owned()
+        } else {
+            inspection.reasons.join("\n• ")
+        };
         let description = format!(
             "Machine: {}\nDisk: {}\nJob state: {}\nArtifact inspection: {} · {}/{} artifact(s) · {}\nReasons: • {}\nInspection notes: {}",
-            entry.machine_id, entry.disk_id, entry.state, inspection.state,
-            inspection.inspected_artifact_count, inspection.manifest_artifact_count,
-            inspected_at, reasons, inspection_reasons
+            entry.machine_id,
+            entry.disk_id,
+            entry.state,
+            inspection.state,
+            inspection.inspected_artifact_count,
+            inspection.manifest_artifact_count,
+            inspected_at,
+            reasons,
+            inspection_reasons
         );
-        list.append(&list_row(&format!("{} · {}", entry.disposition.replace('_', " ").to_uppercase(), entry.job_id), &description));
+        list.append(&list_row(
+            &format!(
+                "{} · {}",
+                entry.disposition.replace('_', " ").to_uppercase(),
+                entry.job_id
+            ),
+            &description,
+        ));
     }
 }
 

@@ -17,7 +17,15 @@ pub fn present(application: &adw::Application) {
 
     let (overview_page, overview_status) = pages::overview();
     let (machines_page, machines_status, machines_list) = pages::machines();
-    let (jobs_page, jobs_status, jobs_list, job_detail, job_history, recovery_status, recovery_list) = pages::jobs();
+    let (
+        jobs_page,
+        jobs_status,
+        jobs_list,
+        job_detail,
+        job_history,
+        recovery_status,
+        recovery_list,
+    ) = pages::jobs();
     let (logs_page, logs_status, logs_list) = pages::logs();
 
     stack.add_titled(&overview_page, Some("overview"), "Overview");
@@ -280,7 +288,11 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     pages::render_recovery_plan(&recovery_status, &recovery_list, &plan);
                 }
                 Ok(ClientEvent::RecoveryPlanUnavailable(message)) => {
-                    pages::show_recovery_plan_unavailable(&recovery_status, &recovery_list, &message);
+                    pages::show_recovery_plan_unavailable(
+                        &recovery_status,
+                        &recovery_list,
+                        &message,
+                    );
                 }
                 Ok(ClientEvent::JobDetail(job, transitions)) => {
                     pages::render_job_detail(&job_detail, &job_history, &job, &transitions);
