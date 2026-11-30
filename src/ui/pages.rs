@@ -53,7 +53,13 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
 
     let inventory_grid = gtk::Box::new(gtk::Orientation::Vertical, 8);
     inventory_grid.set_hexpand(true);
-    for card in [machines_card, running_card, verified_card, candidates_card, issues_card] {
+    for card in [
+        machines_card,
+        running_card,
+        verified_card,
+        candidates_card,
+        issues_card,
+    ] {
         inventory_grid.append(&card);
     }
 
@@ -431,7 +437,8 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
             "No jobs recorded",
             "Persistent operations will appear here when queued by the worker.",
         ));
-        return;    }
+        return;
+    }
     let mut ordered_jobs: Vec<_> = jobs.iter().collect();
     ordered_jobs.sort_by_key(|job| std::cmp::Reverse(job.updated_at_ms));
     for job in ordered_jobs {
@@ -880,7 +887,8 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             inventory.issues.len()
         )));
         issues_section.set_expanded(false);
-        issues_section.set_child(Some(&issues));        let row = gtk::ListBoxRow::new();
+        issues_section.set_child(Some(&issues));
+        let row = gtk::ListBoxRow::new();
         row.set_child(Some(&issues_section));
         list.append(&row);
     }
@@ -1329,7 +1337,8 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
     } else if ready {
         "success"
     } else {
-        "accent"    };
+        "accent"
+    };
 
     let label = if heartbeat_failed {
         "Attention required"
