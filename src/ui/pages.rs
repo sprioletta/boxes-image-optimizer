@@ -84,16 +84,16 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
     }
     for job in jobs {
         let state = job.state.replace('_', " ");
-        let description = format!("{} · {} · Updated {} ms since Unix epoch", job.machine_id, job.disk_id, job.updated_at_ms);
+        let description = format!("{} · {} · Updated {}", job.machine_id, job.disk_id, format_unix_millis(job.updated_at_ms));
         list.append(&list_row(&format!("{} · {}", state.to_uppercase(), job.id), &description));
     }
 }
 
 pub fn render_job_detail(detail: &gtk::Label, history: &gtk::ListBox, job: &JobRecord, transitions: &[JobTransition]) {
     detail.set_text(&format!(
-        "ID: {}\nState: {}\nMachine: {}\nDisk: {}\nSource: {}\nFingerprint: {}\nCreated: {} ms · Updated: {} ms{}",
+        "ID: {}\nState: {}\nMachine: {}\nDisk: {}\nSource: {}\nFingerprint: {}\nCreated: {} · Updated: {}{}",
         job.id, job.state, job.machine_id, job.disk_id, job.source_path, job.fingerprint,
-        job.created_at_ms, job.updated_at_ms,
+        format_unix_millis(job.created_at_ms), format_unix_millis(job.updated_at_ms),
         job.error.as_deref().map(|error| format!("\nError: {error}")).unwrap_or_default()
     ));
     clear_list(history);
@@ -106,7 +106,7 @@ pub fn render_job_detail(detail: &gtk::Label, history: &gtk::ListBox, job: &JobR
         let detail_text = transition.detail.as_deref().unwrap_or("No additional details");
         history.append(&list_row(
             &format!("#{} · {} → {}", transition.sequence, from, transition.to_state),
-            &format!("{} · {}", transition.timestamp_ms, detail_text),
+            &format!("{} · {}", format_unix_millis(transition.timestamp_ms), detail_text),
         ));
     }
 }
@@ -346,6 +346,15 @@ pub fn show_unavailable(
     machines_status.set_text("Inventory unavailable. The application will reconnect automatically.");
     clear_list(list);
     list.append(&list_row("Worker unavailable", message));
+}
+
+fn format_unix_millis(timestamp_ms: i64) -> String {
+    gtk::glib::DateTime::from_unix_utc(timestamp_ms / 1000)
+        .ok()
+        .and_then(|date_time| date_time.to_local().ok())
+        .and_then(|date_time| date_time.format("%Y-%m-%d %H:%M:%S %Z").ok())
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| format!("Unix timestamp: {timestamp_ms} ms"))
 }
 
 fn placeholder(icon: &str, title: &str, description: &str) -> adw::StatusPage {
