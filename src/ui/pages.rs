@@ -233,10 +233,7 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
         })
         .count();
     let failed = jobs.iter().filter(|job| job.state == "failed").count();
-    let interrupted = jobs
-        .iter()
-        .filter(|job| job.state == "interrupted")
-        .count();
+    let interrupted = jobs.iter().filter(|job| job.state == "interrupted").count();
     let recovery_required = jobs
         .iter()
         .filter(|job| {
@@ -823,7 +820,9 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
         .iter()
         .filter(|event| matches!(event.severity.as_str(), "INFO" | "DEBUG"))
         .count();
-    let other = events.len().saturating_sub(errors + warnings + informational);
+    let other = events
+        .len()
+        .saturating_sub(errors + warnings + informational);
     let status_detail = format!(
         "Showing latest {} event(s) · {} error(s) · {} warning(s) · {} informational/debug · {} other · newest first · full history retained by the worker",
         events.len(),
@@ -998,7 +997,11 @@ pub fn update_inventory_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         .flat_map(|machine| machine.disks.iter())
         .filter(|disk| disk.declared_candidate)
         .count();
-    let running = inventory.machines.iter().filter(|machine| machine.active).count();
+    let running = inventory
+        .machines
+        .iter()
+        .filter(|machine| machine.active)
+        .count();
     let shut_down = discovered.saturating_sub(running);
 
     label.set_text(&format!(
