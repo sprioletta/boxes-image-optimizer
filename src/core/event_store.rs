@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -228,6 +228,35 @@ impl EventStore {
             .commit()
             .map_err(|error| format!("cannot commit audit event: {error}"))?;
         Ok(sequence)
+    }
+
+    /// Return the most recent context for one job-scoped event code.
+    /// This supports idempotent audit observations without scanning bounded history.
+    pub fn latest_context_for_job_code(
+        &self,
+        job_id: &str,
+        code: &str,
+    ) -> Result<Option<Value>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "event database lock is poisoned".to_owned())?;
+        let context_json: Option<String> = connection
+            .query_row(
+                "SELECT context_json FROM audit_events
+                 WHERE job_id = ?1 AND code = ?2
+                 ORDER BY sequence DESC LIMIT 1",
+                params![job_id, code],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| format!("cannot query latest job audit context: {error}"))?;
+        context_json
+            .map(|json| {
+                serde_json::from_str(&json)
+                    .map_err(|error| format!("stored audit context is invalid JSON: {error}"))
+            })
+            .transpose()
     }
 
     pub fn list_recent(&self, limit: usize) -> Result<Vec<AuditEvent>, String> {
