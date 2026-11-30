@@ -74,34 +74,26 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     }
     page.append(&primary_grid);
 
-    let (running_card, running) = metric_card("media-playback-start-symbolic", "Running", "—");
-    let (verified_card, verified) = metric_card("emblem-ok-symbolic", "Verified GNOME Boxes", "—");
-    let (candidates_card, candidates) =
-        metric_card("drive-harddisk-symbolic", "QCOW2 candidates", "—");
-    let (issues_card, discovery_issues) =
-        metric_card("dialog-warning-symbolic", "Discovery issues", "—");
-    let (queued_card, queued_jobs) = metric_card("view-list-bullet-symbolic", "Queued", "—");
-    let (completed_card, completed_jobs) = metric_card("emblem-ok-symbolic", "Completed", "—");
-    let (cancelled_card, cancelled_jobs) = metric_card("process-stop-symbolic", "Cancelled", "—");
-    let (failed_card, failed_jobs) = metric_card("dialog-error-symbolic", "Failed", "—");
-    let (interrupted_card, interrupted_jobs) =
-        metric_card("media-playback-pause-symbolic", "Interrupted", "—");
-    let (recovery_card, recovery_jobs) =
-        metric_card("dialog-warning-symbolic", "Recovery required", "—");
+    let running = detail_value();
+    let verified = detail_value();
+    let candidates = detail_value();
+    let discovery_issues = detail_value();
+    let queued_jobs = detail_value();
+    let completed_jobs = detail_value();
+    let cancelled_jobs = detail_value();
+    let failed_jobs = detail_value();
+    let interrupted_jobs = detail_value();
+    let recovery_jobs = detail_value();
 
-    // Keep the inventory summary compact in the primary row. Its supporting
-    // metrics remain available from the information menu on the same card.
-    let inventory_details = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    for card in [running_card, verified_card, candidates_card, issues_card] {
-        inventory_details.append(&card);
-    }
+    // Detail popovers use compact rows, not nested status cards.
+    let inventory_details = detail_list("Machine inventory details");
+    append_metric_row(&inventory_details, "Running", &running);
+    append_metric_row(&inventory_details, "Verified GNOME Boxes", &verified);
+    append_metric_row(&inventory_details, "QCOW2 candidates", &candidates);
+    append_metric_row(&inventory_details, "Discovery issues", &discovery_issues);
     let inventory_popover = gtk::Popover::new();
     inventory_popover.set_child(Some(&inventory_details));
-    let inventory_button = gtk::MenuButton::new();
-    inventory_button.set_icon_name("dialog-information-symbolic");
-    inventory_button.set_tooltip_text(Some("Machine inventory details"));
-    inventory_button.add_css_class("flat");
-    inventory_button.set_popover(Some(&inventory_popover));
+    let inventory_button = info_menu_button("Machine inventory details", &inventory_popover);
     let inventory_heading = machines_card
         .first_child()
         .and_downcast::<gtk::Box>()
@@ -114,11 +106,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
 
     // Technical diagnostics are available from the Worker status card,
     // without adding another section to the Overview page.
-    let diagnostics_button = gtk::MenuButton::new();
-    diagnostics_button.set_icon_name("dialog-information-symbolic");
-    diagnostics_button.set_tooltip_text(Some("Technical worker details"));
-    diagnostics_button.add_css_class("flat");
-    diagnostics_button.set_popover(Some(&diagnostics_popover));
+    let diagnostics_button = info_menu_button("Technical worker details", &diagnostics_popover);
     let worker_heading = worker_card
         .first_child()
         .and_downcast::<gtk::Box>()
@@ -127,24 +115,16 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
 
     // Job activity remains visible in the primary row. Detailed state counts
     // are available from its information menu without duplicating sections.
-    let job_details = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    for card in [
-        queued_card,
-        completed_card,
-        cancelled_card,
-        failed_card,
-        interrupted_card,
-        recovery_card,
-    ] {
-        job_details.append(&card);
-    }
+    let job_details = detail_list("Job activity details");
+    append_metric_row(&job_details, "Queued", &queued_jobs);
+    append_metric_row(&job_details, "Completed", &completed_jobs);
+    append_metric_row(&job_details, "Cancelled", &cancelled_jobs);
+    append_metric_row(&job_details, "Failed", &failed_jobs);
+    append_metric_row(&job_details, "Interrupted", &interrupted_jobs);
+    append_metric_row(&job_details, "Recovery required", &recovery_jobs);
     let job_popover = gtk::Popover::new();
     job_popover.set_child(Some(&job_details));
-    let job_button = gtk::MenuButton::new();
-    job_button.set_icon_name("dialog-information-symbolic");
-    job_button.set_tooltip_text(Some("Job activity details"));
-    job_button.add_css_class("flat");
-    job_button.set_popover(Some(&job_popover));
+    let job_button = info_menu_button("Job activity details", &job_popover);
     let job_heading = job_activity_card
         .first_child()
         .and_downcast::<gtk::Box>()
@@ -167,6 +147,51 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         recovery_jobs,
     };
     (page, worker_status, details, metrics)
+}
+
+fn info_menu_button(tooltip: &str, popover: &gtk::Popover) -> gtk::MenuButton {
+    let button = gtk::MenuButton::new();
+    button.set_icon_name("dialog-information-symbolic");
+    button.set_tooltip_text(Some(tooltip));
+    button.add_css_class("flat");
+    button.add_css_class("circular");
+    button.set_valign(gtk::Align::Center);
+    button.set_popover(Some(popover));
+    button
+}
+
+fn detail_value() -> gtk::Label {
+    gtk::Label::builder().label("—").xalign(1.0).build()
+}
+
+fn detail_list(title: &str) -> gtk::Box {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(14);
+    content.set_margin_end(14);
+    let heading = gtk::Label::builder().label(title).xalign(0.0).build();
+    heading.add_css_class("heading");
+    content.append(&heading);
+    content
+}
+
+fn append_metric_row(container: &gtk::Box, title: &str, value: &gtk::Label) {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+    row.set_hexpand(true);
+    let name = gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .hexpand(true)
+        .wrap(true)
+        .build();
+    name.add_css_class("dim-label");
+    value.set_xalign(1.0);
+    value.set_halign(gtk::Align::End);
+    value.add_css_class("numeric");
+    row.append(&name);
+    row.append(value);
+    container.append(&row);
 }
 
 fn section_heading(title: &str) -> gtk::Label {
@@ -1571,17 +1596,12 @@ pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]
 
 fn append_status_section(container: &gtk::Box, title: &str) -> gtk::Box {
     let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    section.add_css_class("card");
-    section.set_margin_start(4);
-    section.set_margin_end(4);
-    section.set_margin_top(2);
-    section.set_margin_bottom(2);
+    section.set_margin_top(4);
+    section.set_margin_bottom(4);
 
     let heading = gtk::Label::builder().label(title).xalign(0.0).build();
     heading.add_css_class("heading");
-    heading.set_margin_top(12);
-    heading.set_margin_start(14);
-    heading.set_margin_end(14);
+    heading.add_css_class("dim-label");
     section.append(&heading);
     container.append(&section);
     section
