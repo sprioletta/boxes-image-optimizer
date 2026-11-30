@@ -577,10 +577,7 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             .and_then(|date_time| date_time.format("%Y-%m-%d %H:%M:%S UTC").ok())
             .map(|value| value.to_string())
             .unwrap_or_else(|| format!("Unix ms: {}", event.timestamp_unix_millis));
-        let title = format!(
-            "#{} · {} · {}",
-            event.sequence, event.component, event.code
-        );
+        let title = format!("#{} · {} · {}", event.sequence, event.component, event.code);
         let mut details = vec![timestamp, event.message.clone()];
         if let Some(job_id) = event.job_id.as_deref() {
             details.push(format!("Job: {job_id}"));
