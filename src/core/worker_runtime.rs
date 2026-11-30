@@ -55,6 +55,24 @@ impl WorkerRuntime {
     pub fn start() -> Result<Arc<Self>, String> {
         let event_store = Arc::new(EventStore::open_default()?);
         let job_store = Arc::new(JobStore::open_default()?);
+
+        // Never resume work merely because it was active before a worker exit.
+        // Persist an Interrupted transition and require a separate recovery
+        // coordinator to reconcile the machine, disk and source-file identity.
+        let interrupted_jobs = job_store.interrupt_active_jobs_after_restart()?;
+        if interrupted_jobs > 0 {
+            let mut event = NewAuditEvent::new(
+                "WARN",
+                "jobs",
+                "jobs.interrupted_on_worker_restart",
+                "Active jobs were marked interrupted; reconciliation is required before resuming",
+            );
+            event.context = json!({ "interrupted_job_count": interrupted_jobs });
+            event_store
+                .append(event)
+                .map_err(|error| format!("cannot persist worker recovery event: {error}"))?;
+        }
+
         event_store
             .append(NewAuditEvent::new(
                 "INFO",
