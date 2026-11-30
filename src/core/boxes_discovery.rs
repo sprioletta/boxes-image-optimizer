@@ -323,9 +323,10 @@ mod tests {
 
         let candidates: Vec<_> = domain.declared_qcow2_candidates().collect();
         assert_eq!(candidates.len(), 1);
-        assert_eq!(candidates[0].source.as_deref(), Some(
-            "/home/test/.local/share/gnome-boxes/images/alpinelinux3"
-        ));
+        assert_eq!(
+            candidates[0].source.as_deref(),
+            Some("/home/test/.local/share/gnome-boxes/images/alpinelinux3")
+        );
         assert_eq!(candidates[0].driver_format.as_deref(), Some("qcow2"));
         assert_eq!(domain.disks[1].support(), DiskSupport::NotADisk);
     }
