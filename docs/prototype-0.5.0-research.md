@@ -21,3 +21,11 @@ A SQLite-backed Rust job queue project describes persistence, durable jobs and r
 - Evaluate competing GNOME/GTK apps for navigation, inventory/table, split view, logs and settings patterns, not their image domain.
 - Compare systemd user-service, socket activation, IPC protocol and SQLite options, with portability and recovery as primary criteria.
 - Verify QEMU QCOW2 feature/version requirements across distributions.
+
+## Adaptive professional UI direction
+Libadwaita documentation supports adaptive navigation and split layouts (NavigationSplitView, OverlaySplitView, Breakpoints, Clamp, StatusPage and adaptive dialogs). These patterns inform the UI blueprint; layout should adapt rather than enforce fixed widths.
+- https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/adaptive-layouts.html
+- https://github.com/GNOME/libadwaita/blob/main/doc/adaptive-layouts.md
+
+## Initial architecture assessment of current code
+Repository audit confirms the 0.3.4 UI/coordinator is concentrated in a large main.rs (roughly 122 KB), and current docs describe in-memory inventory/estimate cache with no persistent job history. Core discovery, compression and optimizer code exist as separate files and provide safety logic to audit. The prototype must shift long-running execution and logging ownership out of the GUI.
