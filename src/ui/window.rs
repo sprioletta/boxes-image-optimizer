@@ -17,7 +17,7 @@ pub fn present(application: &adw::Application) {
 
     let (overview_page, overview_status) = pages::overview();
     let (machines_page, machines_status, machines_list) = pages::machines();
-    let (jobs_page, jobs_status, jobs_list, job_detail, job_history) = pages::jobs();
+    let (jobs_page, jobs_status, jobs_list, job_detail, job_history, recovery_status, recovery_list) = pages::jobs();
     let (logs_page, logs_status, logs_list) = pages::logs();
 
     stack.add_titled(&overview_page, Some("overview"), "Overview");
@@ -102,6 +102,7 @@ pub fn present(application: &adw::Application) {
     let jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let _ = commands.send(ClientCommand::LoadEvents);
     let _ = commands.send(ClientCommand::LoadJobs);
+    let _ = commands.send(ClientCommand::LoadRecoveryPlan);
 
     let jobs_state_for_selection = Rc::clone(&jobs_state);
     let commands_for_selection = commands.clone();
@@ -141,6 +142,7 @@ pub fn present(application: &adw::Application) {
             let _ = commands_for_navigation.send(ClientCommand::LoadEvents);
         } else if page_id == "jobs" {
             let _ = commands_for_navigation.send(ClientCommand::LoadJobs);
+            let _ = commands_for_navigation.send(ClientCommand::LoadRecoveryPlan);
         }
     });
 
@@ -174,6 +176,8 @@ pub fn present(application: &adw::Application) {
             jobs_list,
             job_detail,
             job_history,
+            recovery_status,
+            recovery_list,
             jobs_state,
         },
     );
@@ -198,6 +202,8 @@ struct WorkerUpdateTargets {
     jobs_list: gtk::ListBox,
     job_detail: gtk::Label,
     job_history: gtk::ListBox,
+    recovery_status: gtk::Label,
+    recovery_list: gtk::ListBox,
     jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>>,
 }
 
@@ -212,6 +218,8 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
         jobs_list,
         job_detail,
         job_history,
+        recovery_status,
+        recovery_list,
         jobs_state,
     } = targets;
 
@@ -267,6 +275,12 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                 }
                 Ok(ClientEvent::JobsUnavailable(message)) => {
                     pages::show_jobs_unavailable(&jobs_status, &jobs_list, &message);
+                }
+                Ok(ClientEvent::RecoveryPlan(plan)) => {
+                    pages::render_recovery_plan(&recovery_status, &recovery_list, &plan);
+                }
+                Ok(ClientEvent::RecoveryPlanUnavailable(message)) => {
+                    pages::show_recovery_plan_unavailable(&recovery_status, &recovery_list, &message);
                 }
                 Ok(ClientEvent::JobDetail(job, transitions)) => {
                     pages::render_job_detail(&job_detail, &job_history, &job, &transitions);
