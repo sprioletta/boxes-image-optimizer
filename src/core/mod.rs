@@ -8,6 +8,7 @@ pub mod jobs;
 pub mod libvirt_provider;
 pub mod machine_inventory;
 pub mod worker_runtime;
+pub mod worker_lease;
 
 pub mod compression;
 pub mod optimizer;
