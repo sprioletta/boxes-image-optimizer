@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 pub const ARTIFACT_INSPECTION_API_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtifactKind {
     Backup,
