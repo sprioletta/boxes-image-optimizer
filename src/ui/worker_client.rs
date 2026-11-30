@@ -22,6 +22,7 @@ pub(super) enum ClientCommand {
 pub(super) enum ClientEvent {
     Snapshot(WorkerSnapshot),
     Events(Vec<AuditEvent>),
+    EventsUnavailable(String),
     Unavailable(String),
 }
 
@@ -162,7 +163,7 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                     let json: String = match proxy.call("ListEvents", &(200u16,)) {
                         Ok(json) => json,
                         Err(error) => {
-                            let _ = events.send(ClientEvent::Unavailable(format!(
+                            let _ = events.send(ClientEvent::EventsUnavailable(format!(
                                 "Could not load persistent event history: {error}"
                             )));
                             continue;
@@ -175,7 +176,7 @@ fn client_loop(events: Sender<ClientEvent>, commands: Receiver<ClientCommand>) {
                             }
                         }
                         Err(error) => {
-                            let _ = events.send(ClientEvent::Unavailable(format!(
+                            let _ = events.send(ClientEvent::EventsUnavailable(format!(
                                 "Worker returned invalid event history: {error}"
                             )));
                         }
