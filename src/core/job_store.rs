@@ -848,6 +848,26 @@ mod tests {
                 store.get("active-before-restart").unwrap().state,
                 JobState::Interrupted
             );
+
+            // The persisted restart state must feed the same reconciliation policy:
+            // queued work is excluded, while interrupted work remains blocked.
+            let plan = super::super::recovery_coordinator::RecoveryCoordinator::build(
+                &store.list(10).unwrap(),
+                None,
+                &std::collections::HashMap::new(),
+                &std::collections::HashMap::new(),
+            );
+            assert_eq!(plan.entries.len(), 1);
+            assert_eq!(plan.entries[0].job_id, "active-before-restart");
+            assert_eq!(plan.entries[0].state, JobState::Interrupted);
+            assert_eq!(
+                plan.entries[0].disposition,
+                super::super::recovery_coordinator::RecoveryDisposition::InventoryUnavailable
+            );
+            assert_ne!(
+                plan.entries[0].disposition,
+                super::super::recovery_coordinator::RecoveryDisposition::EvidenceConsistentAwaitingCoordinator
+            );
         }
 
         cleanup(&path);
