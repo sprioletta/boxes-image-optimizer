@@ -76,9 +76,11 @@ pub fn open_database(path: &Path) -> Result<(Connection, File), String> {
     let sqlite_path =
         CString::new(sqlite_path).map_err(|_| "database path contains a NUL byte".to_owned())?;
     let sqlite_path = Path::new(std::ffi::OsStr::from_bytes(sqlite_path.as_bytes()));
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
-        | OpenFlags::SQLITE_OPEN_CREATE
-        | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+    // SQLite's NOFOLLOW flag rejects the /proc/self/fd directory anchor
+    // itself on Linux. The directory is pinned and private (0700), the
+    // database entry is pre-opened with openat(O_NOFOLLOW), and its device /
+    // inode are revalidated after SQLite opens the anchored path.
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
     let connection = Connection::open_with_flags(sqlite_path, flags)
         .map_err(|error| format!("cannot open directory-anchored SQLite database: {error}"))?;
 
