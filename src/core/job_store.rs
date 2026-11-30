@@ -143,12 +143,12 @@ impl JobStore {
         let current_text: String = tx
             .query_row("SELECT state FROM jobs WHERE id=?1", [id], |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        let current = parse(&current_text)?;
+        let current = JobState::parse(&current_text)?;
         if !current.allows(next) {
             return Err(format!("invalid transition {current:?} -> {next:?}"));
         }
-        let from = state_name(current);
-        let to = state_name(next);
+        let from = current.as_str();
+        let to = next.as_str();
         tx.execute("UPDATE jobs SET state=?2,updated_at_ms=?3,error=CASE WHEN ?2='failed' THEN ?4 ELSE NULL END WHERE id=?1",params![id,to,now,detail]).map_err(|e|e.to_string())?;
         tx.execute("INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,?2,?3,?4,?5)",params![id,from,to,now,detail]).map_err(|e|e.to_string())?;
         let record = read_job(&tx, id)?;
@@ -183,7 +183,7 @@ impl JobStore {
         };
 
         for (id, state_text) in &active {
-            let previous = parse(state_text)?;
+            let previous = JobState::parse(state_text)?;
             tx.execute(
                 "UPDATE jobs SET state='interrupted',updated_at_ms=?2,error=NULL WHERE id=?1 AND state=?3",
                 params![id, now, state_text],
@@ -191,7 +191,7 @@ impl JobStore {
             .map_err(|e| e.to_string())?;
             tx.execute(
                 "INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,?2,'interrupted',?3,'Worker restarted while this job was active; reconciliation is required before resuming')",
-                params![id, state_name(previous), now],
+                params![id, previous.as_str(), now],
             )
             .map_err(|e| e.to_string())?;
         }
@@ -491,45 +491,6 @@ fn parse_artifact_kind(value: &str) -> Result<ArtifactKind, String> {
         "rollback_image" => Ok(ArtifactKind::RollbackImage),
         "temporary_directory" => Ok(ArtifactKind::TemporaryDirectory),
         _ => Err(format!("unknown artifact kind: {value}")),
-    }
-}
-fn parse(s: &str) -> Result<JobState, String> {
-    match s {
-        "queued" => Ok(JobState::Queued),
-        "validating" => Ok(JobState::Validating),
-        "preparing" => Ok(JobState::Preparing),
-        "backing_up" => Ok(JobState::BackingUp),
-        "compressing" => Ok(JobState::Compressing),
-        "verifying" => Ok(JobState::Verifying),
-        "installing" => Ok(JobState::Installing),
-        "completed" => Ok(JobState::Completed),
-        "failed" => Ok(JobState::Failed),
-        "cancelled" => Ok(JobState::Cancelled),
-        "interrupted" => Ok(JobState::Interrupted),
-        "recovery_required" => Ok(JobState::RecoveryRequired),
-        "recovered" => Ok(JobState::Recovered),
-        "rolled_back" => Ok(JobState::RolledBack),
-        "manual_intervention_required" => Ok(JobState::ManualInterventionRequired),
-        _ => Err(format!("unknown job state: {s}")),
-    }
-}
-fn state_name(s: JobState) -> &'static str {
-    match s {
-        JobState::Queued => "queued",
-        JobState::Validating => "validating",
-        JobState::Preparing => "preparing",
-        JobState::BackingUp => "backing_up",
-        JobState::Compressing => "compressing",
-        JobState::Verifying => "verifying",
-        JobState::Installing => "installing",
-        JobState::Completed => "completed",
-        JobState::Failed => "failed",
-        JobState::Cancelled => "cancelled",
-        JobState::Interrupted => "interrupted",
-        JobState::RecoveryRequired => "recovery_required",
-        JobState::Recovered => "recovered",
-        JobState::RolledBack => "rolled_back",
-        JobState::ManualInterventionRequired => "manual_intervention_required",
     }
 }
 fn now_ms() -> Result<i64, String> {
