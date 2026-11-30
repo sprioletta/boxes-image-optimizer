@@ -53,6 +53,13 @@ impl WorkerApi {
             .map_err(zbus::fdo::Error::Failed)
     }
 
+    /// Return the durable worker instance and most recent heartbeat as JSON.
+    fn get_worker_heartbeat(&self) -> zbus::fdo::Result<String> {
+        self.runtime
+            .worker_heartbeat_json()
+            .map_err(zbus::fdo::Error::Failed)
+    }
+
     /// Queue a refresh. The method returns immediately; GetSnapshot reports
     /// the result when the background refresh completes.
     fn refresh(&self) -> zbus::fdo::Result<()> {
