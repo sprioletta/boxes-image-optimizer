@@ -633,8 +633,8 @@ fn truncate(value: &str, max_bytes: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::jobs::JobState;
+    use super::*;
 
     #[test]
     fn refresh_loop_stops_when_sender_is_dropped() {
