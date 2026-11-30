@@ -81,14 +81,18 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     diagnostics_expander.set_expanded(false);
     diagnostics_expander.set_child(Some(&details));
 
-    let secondary_content = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    // Machine inventory is operationally important: keep it visible without
+    // requiring the user to expand "More details".
+    let inventory_section = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    inventory_section.set_margin_top(8);
     let inventory_heading = gtk::Label::builder()
         .label("Machine inventory")
         .xalign(0.0)
         .build();
     inventory_heading.add_css_class("heading");
-    secondary_content.append(&inventory_heading);
-    secondary_content.append(&inventory_grid);
+    inventory_section.append(&inventory_heading);
+    inventory_section.append(&inventory_grid);
+    page.append(&inventory_section);
 
     let jobs_section = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let jobs_heading = gtk::Label::builder()
@@ -98,11 +102,10 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     jobs_heading.add_css_class("heading");
     jobs_section.append(&jobs_heading);
     jobs_section.append(&active_jobs_card);
-    secondary_content.append(&jobs_section);
 
     let secondary_expander = gtk::Expander::new(Some("More details"));
     secondary_expander.set_expanded(false);
-    secondary_expander.set_child(Some(&secondary_content));
+    secondary_expander.set_child(Some(&jobs_section));
     secondary_expander.set_margin_top(4);
     page.append(&secondary_expander);
 
