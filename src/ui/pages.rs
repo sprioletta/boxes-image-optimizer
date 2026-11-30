@@ -46,7 +46,7 @@ pub fn overview() -> (gtk::Box, gtk::Label) {
     (page, status)
 }
 
-pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox) {
+pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
     page.set_margin_top(18);
     page.set_margin_bottom(18);
@@ -73,7 +73,13 @@ pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox) {
     status.set_margin_start(16);
     status.set_margin_end(16);
     status_card.append(&status_heading);
-    status_card.append(&status);
+    let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    status.set_hexpand(true);
+    status_row.append(&status);
+    let copy_button = gtk::Button::with_label("Copy inventory report");
+    copy_button.set_sensitive(false);
+    status_row.append(&copy_button);
+    status_card.append(&status_row);
 
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -88,7 +94,7 @@ pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox) {
 
     page.append(&status_card);
     page.append(&scroller);
-    (page, status, list)
+    (page, status, list, copy_button)
 }
 
 pub fn jobs() -> (
@@ -706,6 +712,47 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         row.set_child(Some(&issues_section));
         list.append(&row);
     }
+}
+
+pub fn machine_inventory_as_text(inventory: &MachineInventory) -> String {
+    let verified = inventory.machines.iter()
+        .filter(|machine| machine.trust == "BoxesCreated").count();
+    let candidates = inventory.machines.iter()
+        .flat_map(|machine| machine.disks.iter())
+        .filter(|disk| disk.declared_candidate).count();
+    let mut output = format!(
+        "GNOME Boxes inventory report\nConnection: {}\nMachines: {}\nVerified GNOME Boxes machines: {}\nDeclared QCOW2 candidates: {}\nDiscovery issues: {}\n",
+        inventory.connection_uri, inventory.machines.len(), verified, candidates, inventory.issues.len()
+    );
+    for machine in &inventory.machines {
+        output.push_str(&format!(
+            "\nMachine: {}\nUUID: {}\nState: {}\nPersistence: {}\nProvenance: {}\nDisks: {}\n",
+            machine.name, machine.id, if machine.active { "Running" } else { "Shut down" },
+            match machine.persistent { Some(true) => "Persistent", Some(false) => "Transient", None => "Unknown" },
+            machine.trust, machine.disks.len()
+        ));
+        for disk in &machine.disks {
+            let attachment = &disk.attachment;
+            output.push_str(&format!(
+                "  Disk {}\n    Device: {}\n    Source type: {}\n    Source: {}\n    Format: {}\n    Target: {}\n    Bus: {}\n    Access: {}\n    Declared QCOW2 candidate: {}\n",
+                disk.id, attachment.device_type, attachment.source_type,
+                attachment.source.as_deref().unwrap_or("Unavailable"),
+                attachment.driver_format.as_deref().unwrap_or("Unknown"),
+                attachment.target_device.as_deref().unwrap_or("Unknown"),
+                attachment.target_bus.as_deref().unwrap_or("Unknown"),
+                if attachment.read_only { "Read-only" } else { "Writable" },
+                if disk.declared_candidate { "Yes" } else { "No" }
+            ));
+        }
+    }
+    if !inventory.issues.is_empty() {
+        output.push_str("\nDiscovery issues\n");
+        for issue in &inventory.issues {
+            output.push_str(&format!("- {}: {}\n",
+                issue.domain_name.as_deref().unwrap_or("Unknown domain"), issue.message));
+        }
+    }
+    output
 }
 
 fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> gtk::Frame {
