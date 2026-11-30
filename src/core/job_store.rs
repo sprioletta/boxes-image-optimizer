@@ -1042,6 +1042,30 @@ mod tests {
         cleanup(&path);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn database_open_rejects_symlinks_and_hardlinks_before_permission_changes() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let target = p();
+        let link = target.with_extension("link");
+        let hardlink = target.with_extension("hardlink");
+        std::fs::write(&target, b"preserve-me").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        symlink(&target, &link).unwrap();
+        assert!(open_database_connection(&link).is_err());
+        std::fs::remove_file(&link).unwrap();
+
+        std::fs::hard_link(&target, &hardlink).unwrap();
+        assert!(open_database_connection(&hardlink).is_err());
+        assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o644);
+        assert_eq!(std::fs::read(&target).unwrap(), b"preserve-me");
+
+        std::fs::remove_file(&hardlink).unwrap();
+        std::fs::remove_file(&target).unwrap();
+    }
+
     #[test]
     fn rejects_duplicate_id() {
         let p = p();
