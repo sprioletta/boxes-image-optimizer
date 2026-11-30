@@ -375,7 +375,7 @@ impl JobStore {
     ) -> Result<Vec<ArtifactInspectionReportRecord>, String> {
         let connection = self.connection.lock().map_err(|_| "store mutex poisoned")?;
         let mut statement = connection.prepare(
-            "SELECT id,job_id,inspected_at_ms,report_json FROM artifact_inspection_reports WHERE job_id=?1 ORDER BY inspected_at_ms DESC,id DESC LIMIT ?2"
+            "SELECT id,job_id,inspected_at_ms,report_json FROM artifact_inspection_reports WHERE job_id=?1 ORDER BY inspected_at_ms DESC,rowid DESC LIMIT ?2"
         ).map_err(|error| error.to_string())?;
         let rows = statement
             .query_map(params![job_id, limit.clamp(1, 100) as i64], |row| {
