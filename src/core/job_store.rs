@@ -521,8 +521,8 @@ mod tests {
             store.worker_heartbeat().unwrap().unwrap().instance_id,
             "worker-a"
         );
-        assert!(store.update_worker_heartbeat("other-worker").is_ok());
-        assert!(store.clear_worker_heartbeat("other-worker").unwrap() == false);
+        assert!(!store.update_worker_heartbeat("other-worker").unwrap());
+        assert!(!store.clear_worker_heartbeat("other-worker").unwrap());
         assert!(store.update_worker_heartbeat("worker-a").unwrap());
         assert!(store.clear_worker_heartbeat("worker-a").unwrap());
         assert!(store.worker_heartbeat().unwrap().is_none());
