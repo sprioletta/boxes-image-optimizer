@@ -15,11 +15,12 @@ pub fn present(application: &adw::Application) {
 
     let (overview_page, overview_status) = pages::overview();
     let (machines_page, machines_status, machines_list) = pages::machines();
+    let (logs_page, logs_status, logs_list) = pages::logs();
 
     stack.add_titled(&overview_page, Some("overview"), "Overview");
     stack.add_titled(&machines_page, Some("machines"), "Machines");
     stack.add_titled(&pages::jobs(), Some("jobs"), "Jobs");
-    stack.add_titled(&pages::logs(), Some("logs"), "Logs");
+    stack.add_titled(&logs_page, Some("logs"), "Logs");
     stack.add_titled(&pages::preferences(), Some("preferences"), "Preferences");
 
     let refresh_button = gtk::Button::builder()
@@ -94,15 +95,20 @@ pub fn present(application: &adw::Application) {
         .sidebar_width_fraction(0.24)
         .build();
 
+    let (events, commands) = worker_client::spawn_client();
+    let _ = commands.send(ClientCommand::LoadEvents);
+
     let stack_for_navigation = stack.clone();
     let content_page_for_navigation = content_page.clone();
     let split_view_for_navigation = split_view.clone();
+    let commands_for_navigation = commands.clone();
     navigation_list.connect_row_selected(move |_, row| {
         let Some(row) = row else {
             return;
         };
 
-        let (page_id, title) = match row.index() {
+        let selected_index = row.index();
+        let (page_id, title) = match selected_index {
             0 => ("overview", "Overview"),
             1 => ("machines", "Machines"),
             2 => ("jobs", "Jobs"),
@@ -114,6 +120,9 @@ pub fn present(application: &adw::Application) {
         stack_for_navigation.set_visible_child_name(page_id);
         content_page_for_navigation.set_title(title);
         split_view_for_navigation.set_show_content(true);
+        if page_id == "logs" {
+            let _ = commands_for_navigation.send(ClientCommand::LoadEvents);
+        }
     });
 
     if let Some(row) = overview_row {
@@ -134,12 +143,13 @@ pub fn present(application: &adw::Application) {
     narrow_layout.add_setter(&split_view, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(narrow_layout);
 
-    let (events, commands) = worker_client::spawn_client();
     connect_worker_updates(
         events,
         overview_status,
         machines_status,
         machines_list,
+        logs_status,
+        logs_list,
     );
     connect_refresh_button(&refresh_button, commands);
 
@@ -157,6 +167,8 @@ fn connect_worker_updates(
     overview_status: gtk::Label,
     machines_status: gtk::Label,
     machines_list: gtk::ListBox,
+    logs_status: gtk::Label,
+    logs_list: gtk::ListBox,
 ) {
     gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
         loop {
@@ -174,6 +186,9 @@ fn connect_worker_updates(
                             "The worker has not completed its first inventory refresh.",
                         );
                     }
+                }
+                Ok(ClientEvent::Events(audit_events)) => {
+                    pages::render_events(&logs_status, &logs_list, &audit_events);
                 }
                 Ok(ClientEvent::Unavailable(message)) => {
                     pages::show_unavailable(
