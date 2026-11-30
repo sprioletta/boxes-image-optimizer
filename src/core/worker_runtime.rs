@@ -132,13 +132,23 @@ fn refresh_inventory(
         Ok(inventory) => {
             let inventory_changed = snapshot
                 .read()
-                .ok()
-                .and_then(|current| {
-                    current.inventory.as_ref().and_then(|previous| {
-                        let previous = serde_json::to_value(previous).ok()?;
-                        let refreshed = serde_json::to_value(&inventory).ok()?;
-                        Some(previous != refreshed)
-                    })
+                .map(|current| {
+                    if current.status != "ready" {
+                        return true;
+                    }
+                    current
+                        .inventory
+                        .as_ref()
+                        .map(|previous| {
+                            match (
+                                serde_json::to_value(previous),
+                                serde_json::to_value(&inventory),
+                            ) {
+                                (Ok(previous), Ok(refreshed)) => previous != refreshed,
+                                _ => true,
+                            }
+                        })
+                        .unwrap_or(true)
                 })
                 .unwrap_or(true);
             let machine_count = inventory.machines.len();
