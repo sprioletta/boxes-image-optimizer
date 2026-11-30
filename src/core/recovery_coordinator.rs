@@ -90,10 +90,7 @@ impl RecoveryCoordinator {
         let entries = jobs
             .iter()
             .filter(|job| {
-                matches!(
-                    job.state,
-                    JobState::Interrupted | JobState::RecoveryRequired
-                )
+                job.state.requires_reconciliation()
             })
             .map(|job| {
                 let manifest = manifests.get(&job.id).map(Vec::as_slice).unwrap_or(&[]);
