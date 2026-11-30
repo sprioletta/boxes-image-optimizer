@@ -259,7 +259,7 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         card.append(&metadata);
 
         let uuid = gtk::Label::builder()
-            .label(&format!("UUID: {}", machine.id))
+            .label(format!("UUID: {}", machine.id))
             .xalign(0.0)
             .selectable(true)
             .wrap(true)
@@ -348,7 +348,7 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
     content.append(&heading);
 
     let properties = gtk::Label::builder()
-        .label(&format!(
+        .label(format!(
             "{} · {} · {} · {}",
             bus,
             format,
