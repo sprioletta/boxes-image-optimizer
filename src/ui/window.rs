@@ -1,7 +1,4 @@
 use adw::prelude::*;
-use gtk::prelude::*;
-
-use super::pages;
 
 mod pages {
     use adw::prelude::*;
@@ -84,15 +81,15 @@ pub fn present(application: &adw::Application) {
     navigation_list.set_activate_on_single_click(true);
 
     let entries = [
-        ("overview", "Overview", "go-home-symbolic"),
-        ("machines", "Machines", "computer-symbolic"),
-        ("jobs", "Jobs", "view-list-bullet-symbolic"),
-        ("logs", "Logs", "utilities-terminal-symbolic"),
-        ("preferences", "Preferences", "preferences-system-symbolic"),
+        ("Overview", "go-home-symbolic"),
+        ("Machines", "computer-symbolic"),
+        ("Jobs", "view-list-bullet-symbolic"),
+        ("Logs", "utilities-terminal-symbolic"),
+        ("Preferences", "preferences-system-symbolic"),
     ];
 
     let mut overview_row = None;
-    for (index, (page_id, title, icon_name)) in entries.iter().enumerate() {
+    for (index, (title, icon_name)) in entries.iter().enumerate() {
         let row = gtk::ListBoxRow::new();
         let row_content = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row_content.set_margin_top(8);
@@ -114,16 +111,11 @@ pub fn present(application: &adw::Application) {
         if index == 0 {
             overview_row = Some(row);
         }
-
-        let _ = page_id;
     }
-
-    let sidebar_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    sidebar_content.append(&navigation_list);
 
     let sidebar_toolbar = adw::ToolbarView::new();
     sidebar_toolbar.add_top_bar(&adw::HeaderBar::new());
-    sidebar_toolbar.set_content(Some(&sidebar_content));
+    sidebar_toolbar.set_content(Some(&navigation_list));
 
     let sidebar_page = adw::NavigationPage::builder()
         .title("Boxes Image Optimizer")
