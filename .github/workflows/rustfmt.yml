@@ -1,0 +1,40 @@
+name: Rust formatting
+
+on:
+  push:
+    branches:
+      - prototype/0.5.0-worker-ui-refactor
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    name: Apply rustfmt to the prototype branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: prototype/0.5.0-worker-ui-refactor
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install stable Rust formatter
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Format all Rust targets
+        run: cargo fmt --all
+
+      - name: Commit formatting changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- '*.rs'
+          if git diff --cached --quiet; then
+            echo "All Rust files are already formatted."
+            exit 0
+          fi
+          git commit -m "Apply rustfmt to prototype sources"
+          git push origin HEAD:prototype/0.5.0-worker-ui-refactor
