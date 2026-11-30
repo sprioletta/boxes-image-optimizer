@@ -211,6 +211,16 @@ pub fn render_events(
     }
 }
 
+pub fn show_events_unavailable(
+    status: &gtk::Label,
+    list: &gtk::ListBox,
+    message: &str,
+) {
+    status.set_text("Persistent event history is temporarily unavailable.");
+    clear_list(list);
+    list.append(&list_row("Could not load event history", message));
+}
+
 pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
     let Some(inventory) = snapshot.inventory.as_ref() else {
         label.set_text(&format!(
