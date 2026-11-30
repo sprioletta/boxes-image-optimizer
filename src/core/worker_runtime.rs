@@ -665,6 +665,19 @@ mod tests {
             &previous_reports,
         )
         .unwrap();
+        persist_recovery_disposition_observations(&event_store, &plan).unwrap();
+        // Re-reading an unchanged assessment must not create duplicate audit entries.
+        persist_recovery_disposition_observations(&event_store, &plan).unwrap();
+        let disposition_events = event_store
+            .list_recent(20)
+            .unwrap()
+            .into_iter()
+            .filter(|event| {
+                event.code == "recovery.disposition.changed"
+                    && event.job_id.as_deref() == Some(job_id.as_str())
+            })
+            .count();
+        assert_eq!(disposition_events, 1);
 
         let reports_after_change = job_store
             .list_artifact_inspection_reports(&job_id, 10)
@@ -711,6 +724,18 @@ mod tests {
                 .iter()
                 .any(|event| { event.code == "recovery.artifacts.changed_since_inspection" })
         );
+        persist_recovery_disposition_observations(&reopened_events, &reopened_plan).unwrap();
+        persist_recovery_disposition_observations(&reopened_events, &reopened_plan).unwrap();
+        let reopened_disposition_events = reopened_events
+            .list_recent(20)
+            .unwrap()
+            .into_iter()
+            .filter(|event| {
+                event.code == "recovery.disposition.changed"
+                    && event.job_id.as_deref() == Some(job_id.as_str())
+            })
+            .count();
+        assert_eq!(reopened_disposition_events, 2);
 
         drop(reopened_jobs);
         drop(reopened_events);
