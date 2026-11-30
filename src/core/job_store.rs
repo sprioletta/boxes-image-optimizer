@@ -241,7 +241,9 @@ impl JobStore {
             transitions.push(JobTransition {
                 sequence,
                 job_id,
-                from_state: from_state.map(|state| JobState::parse(&state)).transpose()?,
+                from_state: from_state
+                    .map(|state| JobState::parse(&state))
+                    .transpose()?,
                 to_state: JobState::parse(&to_state)?,
                 timestamp_ms,
                 detail,

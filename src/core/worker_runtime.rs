@@ -398,9 +398,7 @@ fn persist_restart_interruption_events(
             "to_state": transition.to_state,
             "timestamp_ms": transition.timestamp_ms
         });
-        if event_store
-            .append_if_context_changed_for_job_code(event)?
-        {
+        if event_store.append_if_context_changed_for_job_code(event)? {
             appended += 1;
         }
     }
@@ -794,14 +792,20 @@ mod tests {
             );
             assert!(events.list_recent(10).unwrap().is_empty());
 
-            assert_eq!(persist_restart_interruption_events(&jobs, &events).unwrap(), 1);
+            assert_eq!(
+                persist_restart_interruption_events(&jobs, &events).unwrap(),
+                1
+            );
             let persisted = events.list_recent(10).unwrap();
             assert_eq!(persisted.len(), 1);
             assert_eq!(persisted[0].code, "jobs.interrupted_on_worker_restart");
             assert_eq!(persisted[0].job_id.as_deref(), Some("restart-audit-job"));
             assert_eq!(persisted[0].context["transition_sequence"], 3);
 
-            assert_eq!(persist_restart_interruption_events(&jobs, &events).unwrap(), 0);
+            assert_eq!(
+                persist_restart_interruption_events(&jobs, &events).unwrap(),
+                0
+            );
             assert_eq!(events.list_recent(10).unwrap().len(), 1);
         }
 
