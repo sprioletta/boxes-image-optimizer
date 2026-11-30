@@ -776,25 +776,44 @@ mod tests {
 
     #[test]
     fn open_handle_scan_ignores_only_the_exact_worker_lock_descriptor() {
+        use std::os::unix::fs::symlink;
+
         let path = temporary_path("ignored-lock-fd");
+        let proc_root = temporary_path("proc-fixture");
         std::fs::write(&path, b"descriptor inspection").unwrap();
         let identity = SourceFileIdentity::inspect(&path).unwrap();
         let lock = SourceFileLock::acquire(&path, &identity).unwrap();
 
+        let fd_dir = proc_root
+            .join(std::process::id().to_string())
+            .join("fd");
+        std::fs::create_dir_all(&fd_dir).unwrap();
+        let lock_fd_path = fd_dir.join(lock.raw_fd().to_string());
+        symlink(&path, &lock_fd_path).unwrap();
+
+        let ignored = inspect_linux_open_handles_at(
+            &identity,
+            &proc_root,
+            Some((std::process::id(), lock.raw_fd() as u32)),
+        );
+        assert_eq!(ignored, OpenHandleInspection::NoMatchingHandlesObserved);
+
+        let second_fd_path = fd_dir.join((lock.raw_fd() + 1).to_string());
+        symlink(&path, &second_fd_path).unwrap();
+        let detected = inspect_linux_open_handles_at(
+            &identity,
+            &proc_root,
+            Some((std::process::id(), lock.raw_fd() as u32)),
+        );
         assert_eq!(
-            inspect_linux_open_handles_with_lock(&identity, &lock),
-            OpenHandleInspection::NoMatchingHandlesObserved
+            detected,
+            OpenHandleInspection::MatchingProcessHandles {
+                process_ids: vec![std::process::id()]
+            }
         );
 
-        let second_handle = File::open(&path).unwrap();
-        assert!(matches!(
-            inspect_linux_open_handles_with_lock(&identity, &lock),
-            OpenHandleInspection::MatchingProcessHandles { ref process_ids }
-                if process_ids.contains(&std::process::id())
-        ));
-
-        drop(second_handle);
         drop(lock);
+        std::fs::remove_dir_all(proc_root).unwrap();
         std::fs::remove_file(path).unwrap();
     }
 
