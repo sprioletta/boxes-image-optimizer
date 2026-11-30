@@ -26,7 +26,8 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         .xalign(0.0)
         .build();
     title.add_css_class("title-1");
-    let description = body_label("A live view of the worker, GNOME Boxes inventory, and background activity.");
+    let description =
+        body_label("A live view of the worker, GNOME Boxes inventory, and background activity.");
     description.add_css_class("dim-label");
     heading.append(&title);
     heading.append(&description);
@@ -54,7 +55,10 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         candidates_card,
         active_jobs_card,
         attention_jobs_card,
-    ].into_iter().enumerate() {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         grid.attach(&card, (column % 3) as i32, (column / 3) as i32, 1, 1);
     }
     page.append(&grid);
@@ -1189,22 +1193,37 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
     append_status_section(details, "Inventory");
     if let Some(inventory) = snapshot.inventory.as_ref() {
         let discovered = inventory.machines.len();
-        let verified = inventory.machines.iter()
-            .filter(|machine| machine.trust == "BoxesCreated").count();
-        let candidates = inventory.machines.iter()
+        let verified = inventory
+            .machines
+            .iter()
+            .filter(|machine| machine.trust == "BoxesCreated")
+            .count();
+        let candidates = inventory
+            .machines
+            .iter()
             .flat_map(|machine| machine.disks.iter())
-            .filter(|disk| disk.declared_candidate).count();
+            .filter(|disk| disk.declared_candidate)
+            .count();
         append_status_detail(details, "Machines discovered", &discovered.to_string());
         append_status_detail(details, "Verified GNOME Boxes", &verified.to_string());
-        append_status_detail(details, "Declared QCOW2 candidates", &candidates.to_string());
-        append_status_detail(details, "Discovery issues", &inventory.issues.len().to_string());
+        append_status_detail(
+            details,
+            "Declared QCOW2 candidates",
+            &candidates.to_string(),
+        );
+        append_status_detail(
+            details,
+            "Discovery issues",
+            &inventory.issues.len().to_string(),
+        );
         append_status_detail(details, "Libvirt connection", &inventory.connection_uri);
     } else {
         append_status_detail(details, "Availability", "Inventory is not available yet");
     }
 
     append_status_section(details, "Worker activity");
-    let refresh = snapshot.last_refresh_unix_seconds
+    let refresh = snapshot
+        .last_refresh_unix_seconds
         .map(format_unix_seconds)
         .unwrap_or_else(|| "Not reported".to_owned());
     append_status_detail(details, "Last refresh", &refresh);
@@ -1215,18 +1234,33 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
 
 pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &WorkerSnapshot) {
     let Some(inventory) = snapshot.inventory.as_ref() else {
-        for label in [&metrics.machines, &metrics.running, &metrics.verified, &metrics.candidates] {
+        for label in [
+            &metrics.machines,
+            &metrics.running,
+            &metrics.verified,
+            &metrics.candidates,
+        ] {
             label.set_text("—");
         }
         return;
     };
     let discovered = inventory.machines.len();
-    let running = inventory.machines.iter().filter(|machine| machine.active).count();
-    let verified = inventory.machines.iter()
-        .filter(|machine| machine.trust == "BoxesCreated").count();
-    let candidates = inventory.machines.iter()
+    let running = inventory
+        .machines
+        .iter()
+        .filter(|machine| machine.active)
+        .count();
+    let verified = inventory
+        .machines
+        .iter()
+        .filter(|machine| machine.trust == "BoxesCreated")
+        .count();
+    let candidates = inventory
+        .machines
+        .iter()
         .flat_map(|machine| machine.disks.iter())
-        .filter(|disk| disk.declared_candidate).count();
+        .filter(|disk| disk.declared_candidate)
+        .count();
     metrics.machines.set_text(&discovered.to_string());
     metrics.running.set_text(&running.to_string());
     metrics.verified.set_text(&verified.to_string());
@@ -1234,17 +1268,35 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
 }
 
 pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]) {
-    let active = jobs.iter().filter(|job| matches!(
-        job.state.as_str(),
-        "validating" | "preparing" | "backing_up" | "compressing" | "verifying" | "installing"
-    )).count();
-    let attention = jobs.iter().filter(|job| matches!(
-        job.state.as_str(),
-        "failed" | "interrupted" | "recovery_required" | "manual_intervention_required"
-    )).count();
+    let active = jobs
+        .iter()
+        .filter(|job| {
+            matches!(
+                job.state.as_str(),
+                "validating"
+                    | "preparing"
+                    | "backing_up"
+                    | "compressing"
+                    | "verifying"
+                    | "installing"
+            )
+        })
+        .count();
+    let attention = jobs
+        .iter()
+        .filter(|job| {
+            matches!(
+                job.state.as_str(),
+                "failed" | "interrupted" | "recovery_required" | "manual_intervention_required"
+            )
+        })
+        .count();
     metrics.active_jobs.set_text(&active.to_string());
     metrics.attention_jobs.set_text(&attention.to_string());
-    set_status_tone(&metrics.attention_jobs, if attention > 0 { "warning" } else { "success" });
+    set_status_tone(
+        &metrics.attention_jobs,
+        if attention > 0 { "warning" } else { "success" },
+    );
 }
 
 fn append_status_section(container: &gtk::Box, title: &str) {

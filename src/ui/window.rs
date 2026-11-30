@@ -385,10 +385,17 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     machines_copy_text.borrow_mut().clear();
                     machines_copy_button.set_sensitive(false);
                     overview_status.set_text("Unavailable");
-                    pages::update_overview_inventory_metrics(&overview_metrics, &worker_client::WorkerSnapshot {
-                        api_version: 0, status: "unavailable".to_owned(), heartbeat_status: None,
-                        last_refresh_unix_seconds: None, inventory: None, last_error: Some(message.clone()),
-                    });
+                    pages::update_overview_inventory_metrics(
+                        &overview_metrics,
+                        &worker_client::WorkerSnapshot {
+                            api_version: 0,
+                            status: "unavailable".to_owned(),
+                            heartbeat_status: None,
+                            last_refresh_unix_seconds: None,
+                            inventory: None,
+                            last_error: Some(message.clone()),
+                        },
+                    );
                     pages::show_unavailable(
                         &overview_status,
                         &machines_status,
