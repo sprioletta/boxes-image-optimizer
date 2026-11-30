@@ -6,6 +6,7 @@
 //! file-backed storage, disk device type and the libvirt driver format agree.
 
 use roxmltree::{Document, Node};
+use serde::Serialize;
 
 /// Current GNOME Boxes custom-metadata namespace.
 pub const BOXES_METADATA_NAMESPACE: &str = "https://wiki.gnome.org/Apps/Boxes";
@@ -13,7 +14,7 @@ pub const BOXES_METADATA_NAMESPACE: &str = "https://wiki.gnome.org/Apps/Boxes";
 /// Legacy GNOME Boxes custom-metadata namespace retained for compatibility.
 pub const BOXES_LEGACY_METADATA_NAMESPACE: &str = "http://live.gnome.org/Boxes/";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum BoxesProvenance {
     CurrentNamespace,
     LegacyNamespace,
@@ -26,7 +27,7 @@ impl BoxesProvenance {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum DiskSourceType {
     File,
     Block,
@@ -35,7 +36,7 @@ pub enum DiskSourceType {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum DiskDeviceType {
     Disk,
     Cdrom,
@@ -43,7 +44,7 @@ pub enum DiskDeviceType {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum DiskSupport {
     /// Declared by libvirt as a writable, file-backed QCOW2 disk.
     /// QEMU header inspection and worker safety checks are still required.
@@ -56,7 +57,7 @@ pub enum DiskSupport {
 }
 
 /// One disk attachment exactly as declared by a libvirt domain XML snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DiskAttachment {
     pub source_type: DiskSourceType,
     pub source: Option<String>,
