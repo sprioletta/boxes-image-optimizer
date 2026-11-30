@@ -808,8 +808,14 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         .unwrap_or_default();
 
     label.set_text(&format!(
-        "Worker API {}: {} · {} GNOME Boxes machine(s) · {} declared QCOW2 candidate(s){}{}",
-        snapshot.api_version, snapshot.status, verified, candidates, refresh, error
+        "Worker API {}: {} · Heartbeat: {} · {} GNOME Boxes machine(s) · {} declared QCOW2 candidate(s){}{}",
+        snapshot.api_version,
+        snapshot.status,
+        snapshot.heartbeat_status,
+        verified,
+        candidates,
+        refresh,
+        error
     ));
 }
 
