@@ -13,9 +13,9 @@ use serde_json::json;
 
 use super::event_store::{EventStore, NewAuditEvent};
 use super::job_store::{JobStore, JobTransition, WorkerHeartbeat};
-use super::worker_lease::WorkerLease;
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
+use super::worker_lease::WorkerLease;
 
 pub const WORKER_API_VERSION: u32 = 1;
 pub const INVENTORY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);

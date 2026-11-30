@@ -89,7 +89,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "boxes-worker-lease-{}-{}/worker.lock",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let first = WorkerLease::acquire_at(&path).unwrap();
         assert_eq!(first.pid(), std::process::id());
