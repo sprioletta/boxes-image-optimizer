@@ -33,6 +33,7 @@ pub enum ArtifactInspectionState {
     NotInspected,
     ManifestEmpty,
     MetadataOnly,
+    ChangedSinceInspection,
     IncompleteOrStale,
     ContainsUnsafeArtifacts,
 }
@@ -74,6 +75,18 @@ impl RecoveryCoordinator {
         manifests: &HashMap<String, Vec<ArtifactRecord>>,
         reports: &HashMap<String, ArtifactInspectionReportRecord>,
     ) -> RecoveryPlan {
+        Self::build_with_live_inspections(jobs, inventory, manifests, reports, &HashMap::new())
+    }
+
+    /// Build a read-only plan and compare durable evidence with a fresh,
+    /// metadata-only observation of the same manifest paths.
+    pub fn build_with_live_inspections(
+        jobs: &[JobRecord],
+        inventory: Option<&MachineInventory>,
+        manifests: &HashMap<String, Vec<ArtifactRecord>>,
+        reports: &HashMap<String, ArtifactInspectionReportRecord>,
+        live_inspections: &HashMap<String, ArtifactInspectionReport>,
+    ) -> RecoveryPlan {
         let entries = jobs
             .iter()
             .filter(|job| {
@@ -84,8 +97,12 @@ impl RecoveryCoordinator {
             })
             .map(|job| {
                 let manifest = manifests.get(&job.id).map(Vec::as_slice).unwrap_or(&[]);
-                let artifact_inspection =
-                    assess_artifact_inspection(&job.id, manifest, reports.get(&job.id));
+                let artifact_inspection = assess_artifact_inspection(
+                    &job.id,
+                    manifest,
+                    reports.get(&job.id),
+                    live_inspections.get(&job.id),
+                );
 
                 let Some(inventory) = inventory else {
                     return RecoveryPlanEntry {
@@ -148,6 +165,7 @@ fn assess_artifact_inspection(
     job_id: &str,
     manifest: &[ArtifactRecord],
     latest_report: Option<&ArtifactInspectionReportRecord>,
+    live_inspection: Option<&ArtifactInspectionReport>,
 ) -> ArtifactInspectionSummary {
     let Some(record) = latest_report else {
         return ArtifactInspectionSummary {
@@ -188,6 +206,33 @@ fn assess_artifact_inspection(
                     .to_owned(),
             ],
         };
+    }
+
+    if let Some(live) = live_inspection {
+        if live.api_version != ARTIFACT_INSPECTION_API_VERSION || live.job_id != job_id {
+            return ArtifactInspectionSummary {
+                state: ArtifactInspectionState::IncompleteOrStale,
+                manifest_artifact_count: manifest.len(),
+                inspected_artifact_count: report.entries.len(),
+                inspected_at_ms: Some(record.inspected_at_ms),
+                reasons: vec![
+                    "fresh metadata inspection has a mismatched job ID or unsupported API version"
+                        .to_owned(),
+                ],
+            };
+        }
+        if live.entries != report.entries {
+            return ArtifactInspectionSummary {
+                state: ArtifactInspectionState::ChangedSinceInspection,
+                manifest_artifact_count: manifest.len(),
+                inspected_artifact_count: report.entries.len(),
+                inspected_at_ms: Some(record.inspected_at_ms),
+                reasons: vec![
+                    "artifact metadata differs from the latest durable inspection; the artifact may have changed or been replaced"
+                        .to_owned(),
+                ],
+            };
+        }
     }
 
     let manifest_by_id: HashMap<_, _> = manifest
@@ -506,6 +551,119 @@ mod tests {
         assert_ne!(
             plan.entries[0].disposition,
             RecoveryDisposition::EvidenceConsistentAwaitingCoordinator
+        );
+    }
+
+    fn single_artifact_report(job_id: &str, artifact_id: &str, size: u64, inode: u64) -> ArtifactInspectionReport {
+        serde_json::from_value(serde_json::json!({
+            "api_version": ARTIFACT_INSPECTION_API_VERSION,
+            "job_id": job_id,
+            "entries": [{
+                "artifact_id": artifact_id,
+                "inspection": {
+                    "api_version": ARTIFACT_INSPECTION_API_VERSION,
+                    "path": "/tmp/live-backup.qcow2",
+                    "kind": "backup",
+                    "status": "verified_regular_file_metadata",
+                    "device": 1,
+                    "inode": inode,
+                    "link_count": 1,
+                    "size_bytes": size,
+                    "modified_seconds": 10,
+                    "modified_nanoseconds": 0,
+                    "changed_seconds": 10,
+                    "changed_nanoseconds": 0,
+                    "reason": null
+                }
+            }]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn live_metadata_change_invalidates_a_durable_inspection() {
+        let jobs = vec![job("interrupted", JobState::Interrupted)];
+        let artifact = ArtifactRecord {
+            id: "artifact-live".to_owned(),
+            job_id: "interrupted".to_owned(),
+            kind: ArtifactKind::Backup,
+            path: "/tmp/live-backup.qcow2".to_owned(),
+            recorded_at_ms: 1,
+        };
+        let durable = single_artifact_report("interrupted", "artifact-live", 42, 100);
+        let mut manifests = HashMap::new();
+        manifests.insert("interrupted".to_owned(), vec![artifact]);
+        let mut reports = HashMap::new();
+        reports.insert(
+            "interrupted".to_owned(),
+            ArtifactInspectionReportRecord {
+                id: "durable-report".to_owned(),
+                job_id: "interrupted".to_owned(),
+                inspected_at_ms: 456,
+                report: serde_json::to_value(&durable).unwrap(),
+            },
+        );
+        let mut live = HashMap::new();
+        live.insert(
+            "interrupted".to_owned(),
+            single_artifact_report("interrupted", "artifact-live", 43, 101),
+        );
+
+        let plan = RecoveryCoordinator::build_with_live_inspections(
+            &jobs,
+            None,
+            &manifests,
+            &reports,
+            &live,
+        );
+
+        assert_eq!(
+            plan.entries[0].artifact_inspection.state,
+            ArtifactInspectionState::ChangedSinceInspection
+        );
+        assert!(plan.entries[0].artifact_inspection.reasons[0].contains("differs"));
+    }
+
+    #[test]
+    fn unchanged_live_metadata_preserves_metadata_only_assessment() {
+        let jobs = vec![job("interrupted", JobState::Interrupted)];
+        let artifact = ArtifactRecord {
+            id: "artifact-live".to_owned(),
+            job_id: "interrupted".to_owned(),
+            kind: ArtifactKind::Backup,
+            path: "/tmp/live-backup.qcow2".to_owned(),
+            recorded_at_ms: 1,
+        };
+        let durable = single_artifact_report("interrupted", "artifact-live", 42, 100);
+        let mut manifests = HashMap::new();
+        manifests.insert("interrupted".to_owned(), vec![artifact]);
+        let mut reports = HashMap::new();
+        reports.insert(
+            "interrupted".to_owned(),
+            ArtifactInspectionReportRecord {
+                id: "durable-report".to_owned(),
+                job_id: "interrupted".to_owned(),
+                inspected_at_ms: 456,
+                report: serde_json::to_value(&durable).unwrap(),
+            },
+        );
+        let mut live = HashMap::new();
+        live.insert(
+            "interrupted".to_owned(),
+            single_artifact_report("interrupted", "artifact-live", 42, 100),
+        );
+
+        let plan = RecoveryCoordinator::build_with_live_inspections(
+            &jobs,
+            None,
+            &manifests,
+            &reports,
+            &live,
+        );
+
+        assert_eq!(
+            plan.entries[0].artifact_inspection.state,
+            ArtifactInspectionState::MetadataOnly
         );
     }
 
