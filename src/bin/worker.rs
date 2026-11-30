@@ -1,0 +1,46 @@
+//! D-Bus entry point for the independent per-user worker process.
+
+use std::sync::Arc;
+
+use boxes_image_optimizer::core::worker_runtime::WorkerRuntime;
+
+const BUS_NAME: &str = "io.github.sprioletta.BoxesImageOptimizer.Worker";
+const OBJECT_PATH: &str = "/io/github/sprioletta/BoxesImageOptimizer/Worker";
+const INTERFACE_NAME: &str = "io.github.sprioletta.BoxesImageOptimizer.Worker1";
+
+struct WorkerApi {
+    runtime: Arc<WorkerRuntime>,
+}
+
+#[zbus::interface(name = "io.github.sprioletta.BoxesImageOptimizer.Worker1")]
+impl WorkerApi {
+    /// Return the latest cached worker and machine inventory state as JSON.
+    fn get_snapshot(&self) -> String {
+        self.runtime.snapshot_json().unwrap_or_else(|error| {
+            format!(r#"{{"status":"error","error":{}}}"#, serde_json::to_string(&error).unwrap_or_else(|_| "\"serialization error\"".to_owned()))
+        })
+    }
+
+    /// Queue a refresh. The method returns immediately; GetSnapshot reports
+    /// the result when the background refresh completes.
+    fn refresh(&self) -> zbus::fdo::Result<()> {
+        self.runtime
+            .request_refresh()
+            .map_err(zbus::fdo::Error::Failed)
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = WorkerRuntime::start();
+    let api = WorkerApi { runtime };
+
+    let _connection = zbus::blocking::connection::Builder::session()?
+        .name(BUS_NAME)?
+        .serve_at(OBJECT_PATH, api)?
+        .build()?;
+
+    eprintln!("Boxes Image Optimizer worker is available on the session D-Bus ({INTERFACE_NAME}).");
+    loop {
+        std::thread::park();
+    }
+}
