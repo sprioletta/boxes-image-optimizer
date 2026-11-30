@@ -760,6 +760,57 @@ mod tests {
     }
 
     #[test]
+    fn restart_audit_event_is_retried_after_store_reopen_without_duplicates() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "boxes-worker-restart-audit-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let jobs_path = root.join("jobs.sqlite3");
+        let events_path = root.join("events.sqlite3");
+
+        {
+            let jobs = JobStore::open(&jobs_path).unwrap();
+            let _events = EventStore::open(&events_path).unwrap();
+            jobs.create_queued("restart-audit-job", "m", "d", "/d", "fp")
+                .unwrap();
+            jobs.transition("restart-audit-job", JobState::Validating, None)
+                .unwrap();
+            assert_eq!(jobs.interrupt_active_jobs_after_restart().unwrap(), 1);
+            // Simulate a crash or failed audit write after the durable state change:
+            // no restart event is appended before both stores are closed.
+        }
+
+        {
+            let jobs = JobStore::open(&jobs_path).unwrap();
+            let events = EventStore::open(&events_path).unwrap();
+            assert_eq!(jobs.get("restart-audit-job").unwrap().state, JobState::Interrupted);
+            assert!(events.list_recent(10).unwrap().is_empty());
+
+            assert_eq!(persist_restart_interruption_events(&jobs, &events).unwrap(), 1);
+            let persisted = events.list_recent(10).unwrap();
+            assert_eq!(persisted.len(), 1);
+            assert_eq!(persisted[0].code, "jobs.interrupted_on_worker_restart");
+            assert_eq!(persisted[0].job_id.as_deref(), Some("restart-audit-job"));
+            assert_eq!(persisted[0].context["transition_sequence"], 3);
+
+            assert_eq!(persist_restart_interruption_events(&jobs, &events).unwrap(), 0);
+            assert_eq!(events.list_recent(10).unwrap().len(), 1);
+        }
+
+        for database in [&jobs_path, &events_path] {
+            for suffix in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", database.display()));
+            }
+        }
+        let _ = std::fs::remove_dir(&root);
+    }
+
+    #[test]
     fn initial_snapshot_exposes_versioned_starting_state() {
         let snapshot = WorkerSnapshot::default();
         let json = serde_json::to_value(snapshot).unwrap();
