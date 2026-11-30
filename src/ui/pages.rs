@@ -1208,10 +1208,7 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             .selectable(true)
             .build();
 
-        let timestamp_label = gtk::Label::builder()
-            .label(&timestamp)
-            .xalign(0.0)
-            .build();
+        let timestamp_label = gtk::Label::builder().label(&timestamp).xalign(0.0).build();
         timestamp_label.add_css_class("caption");
         timestamp_label.add_css_class("dim-label");
 
