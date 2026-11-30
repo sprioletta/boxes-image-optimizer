@@ -18,8 +18,21 @@ pub fn overview() -> (gtk::Box, gtk::Label) {
         .build();
 
     let status = body_label("Connecting to the worker…");
+    let status_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    status_card.set_margin_top(8);
+    status_card.set_margin_bottom(8);
+    status_card.set_margin_start(4);
+    status_card.set_margin_end(4);
+    status_card.set_hexpand(true);
+    status_card.add_css_class("card");
+    status.set_margin_top(14);
+    status.set_margin_bottom(14);
+    status.set_margin_start(16);
+    status.set_margin_end(16);
+    status_card.append(&status);
+
     page.append(&heading);
-    page.append(&status);
+    page.append(&status_card);
     (page, status)
 }
 
