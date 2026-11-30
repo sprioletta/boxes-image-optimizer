@@ -115,6 +115,17 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     (page, worker_status, details, metrics)
 }
 
+fn page_heading(title: &str, description: &str) -> gtk::Box {
+    let heading = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let title_label = gtk::Label::builder().label(title).xalign(0.0).build();
+    title_label.add_css_class("title-1");
+    let description_label = body_label(description);
+    description_label.add_css_class("dim-label");
+    heading.append(&title_label);
+    heading.append(&description_label);
+    heading
+}
+
 fn metric_card(title: &str, initial_value: &str) -> (gtk::Box, gtk::Label) {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
     card.add_css_class("card");
@@ -157,6 +168,11 @@ pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
     page.set_margin_bottom(18);
     page.set_margin_start(18);
     page.set_margin_end(18);
+
+    page.append(&page_heading(
+        "Machines",
+        "Discover GNOME Boxes machines and inspect their attached disks.",
+    ));
 
     let status = body_label("Waiting for the worker inventory…");
     let status_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -217,6 +233,11 @@ pub fn jobs() -> (
     page.set_margin_bottom(18);
     page.set_margin_start(18);
     page.set_margin_end(18);
+
+    page.append(&page_heading(
+        "Jobs",
+        "Review persistent worker jobs, their current state, and execution history.",
+    ));
 
     let status = body_label("Connecting to persistent job history…");
     let status_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -632,6 +653,11 @@ pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
     page.set_margin_bottom(18);
     page.set_margin_start(18);
     page.set_margin_end(18);
+
+    page.append(&page_heading(
+        "Logs",
+        "Review recent worker events and diagnostic details.",
+    ));
 
     let status = body_label("Loading persistent worker events…");
     let list = gtk::ListBox::builder()
