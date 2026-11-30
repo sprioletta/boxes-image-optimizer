@@ -832,8 +832,12 @@ mod tests {
         let path = p();
         {
             let store = JobStore::open(&path).unwrap();
-            store.create_queued("restart-audit-job", "m", "d", "/d", "fp").unwrap();
-            store.transition("restart-audit-job", JobState::Validating, None).unwrap();
+            store
+                .create_queued("restart-audit-job", "m", "d", "/d", "fp")
+                .unwrap();
+            store
+                .transition("restart-audit-job", JobState::Validating, None)
+                .unwrap();
             assert_eq!(store.interrupt_active_jobs_after_restart().unwrap(), 1);
         }
         {
@@ -843,7 +847,13 @@ mod tests {
             assert_eq!(transitions[0].job_id, "restart-audit-job");
             assert_eq!(transitions[0].to_state, JobState::Interrupted);
             assert_eq!(transitions[0].from_state, Some(JobState::Validating));
-            assert!(transitions[0].detail.as_deref().unwrap().contains("Worker restarted"));
+            assert!(
+                transitions[0]
+                    .detail
+                    .as_deref()
+                    .unwrap()
+                    .contains("Worker restarted")
+            );
         }
         cleanup(&path);
     }
