@@ -843,10 +843,7 @@ mod tests {
 
             // A second startup reconciliation must not append another transition.
             assert_eq!(store.interrupt_active_jobs_after_restart().unwrap(), 0);
-            assert_eq!(
-                store.transitions("active-before-restart").unwrap().len(),
-                4
-            );
+            assert_eq!(store.transitions("active-before-restart").unwrap().len(), 4);
             assert_eq!(
                 store.get("active-before-restart").unwrap().state,
                 JobState::Interrupted
