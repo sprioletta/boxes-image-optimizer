@@ -869,9 +869,24 @@ pub fn update_inventory_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         return;
     };
 
+    let discovered = inventory.machines.len();
+    let verified = inventory
+        .machines
+        .iter()
+        .filter(|machine| machine.trust == "BoxesCreated")
+        .count();
+    let candidates = inventory
+        .machines
+        .iter()
+        .flat_map(|machine| machine.disks.iter())
+        .filter(|disk| disk.declared_candidate)
+        .count();
+
     label.set_text(&format!(
-        "{} machine(s) discovered · {} discovery issue(s) · {}",
-        inventory.machines.len(),
+        "{} machine(s) discovered · {} verified GNOME Boxes machine(s) · {} declared QCOW2 candidate(s) · {} discovery issue(s) · {}",
+        discovered,
+        verified,
+        candidates,
         inventory.issues.len(),
         inventory.connection_uri
     ));
