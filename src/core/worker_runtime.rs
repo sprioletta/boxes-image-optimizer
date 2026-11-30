@@ -632,7 +632,9 @@ mod tests {
     fn changed_artifact_is_audited_and_reinspection_survives_store_reopen() {
         use super::super::artifact_inspection::{ArtifactKind, inspect_manifest};
         use super::super::job_store::JobStore;
-        use super::super::recovery_coordinator::{ArtifactInspectionState, RecoveryCoordinator};
+        use super::super::recovery_coordinator::{
+            ArtifactInspectionState, RecoveryCoordinator, RecoveryDisposition,
+        };
         use std::collections::HashMap;
         use std::fs;
         use std::path::PathBuf;
@@ -714,11 +716,11 @@ mod tests {
         );
         assert_eq!(
             plan.entries[0].disposition,
-            super::super::recovery_coordinator::RecoveryDisposition::InventoryUnavailable
+            RecoveryDisposition::InventoryUnavailable
         );
         assert_ne!(
             plan.entries[0].disposition,
-            super::super::recovery_coordinator::RecoveryDisposition::EvidenceConsistentAwaitingCoordinator
+            RecoveryDisposition::EvidenceConsistentAwaitingCoordinator
         );
         assert_eq!(fs::read(&artifact_path).unwrap(), b"fixture-after-metadata-change");
 
@@ -828,11 +830,11 @@ mod tests {
         assert_eq!(reopened_plan.entries[0].job_id, job_id);
         assert_eq!(
             reopened_plan.entries[0].disposition,
-            super::super::recovery_coordinator::RecoveryDisposition::InventoryUnavailable
+            RecoveryDisposition::InventoryUnavailable
         );
         assert_ne!(
             reopened_plan.entries[0].disposition,
-            super::super::recovery_coordinator::RecoveryDisposition::EvidenceConsistentAwaitingCoordinator
+            RecoveryDisposition::EvidenceConsistentAwaitingCoordinator
         );
         assert_eq!(
             reopened_jobs.get(&job_id).unwrap().state,
