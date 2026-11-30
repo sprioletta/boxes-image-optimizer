@@ -49,6 +49,21 @@ impl Default for WorkerSnapshot {
     }
 }
 
+/// Clears this instance's durable heartbeat if startup or runtime ownership ends.
+/// The instance-scoped delete cannot erase a newer worker's registration.
+struct WorkerHeartbeatRegistration {
+    job_store: Arc<JobStore>,
+    instance_id: String,
+}
+
+impl Drop for WorkerHeartbeatRegistration {
+    fn drop(&mut self) {
+        if let Err(error) = self.job_store.clear_worker_heartbeat(&self.instance_id) {
+            eprintln!("Boxes Image Optimizer could not clear registered worker heartbeat: {error}");
+        }
+    }
+}
+
 /// Shared read-only view of the worker's latest discovery state.
 pub struct WorkerRuntime {
     snapshot: Arc<RwLock<WorkerSnapshot>>,
@@ -56,6 +71,7 @@ pub struct WorkerRuntime {
     event_store: Arc<EventStore>,
     job_store: Arc<JobStore>,
     _worker_lease: WorkerLease,
+    _heartbeat_registration: WorkerHeartbeatRegistration,
     heartbeat_sender: mpsc::Sender<()>,
     heartbeat_thread: std::sync::Mutex<Option<thread::JoinHandle<()>>>,
     inventory_thread: std::sync::Mutex<Option<thread::JoinHandle<()>>>,
@@ -92,6 +108,10 @@ impl WorkerRuntime {
         let event_store = Arc::new(EventStore::open_default()?);
         let job_store = Arc::new(JobStore::open_default()?);
         job_store.register_worker_heartbeat(worker_lease.instance_id(), worker_lease.pid())?;
+        let heartbeat_registration = WorkerHeartbeatRegistration {
+            job_store: Arc::clone(&job_store),
+            instance_id: worker_lease.instance_id().to_owned(),
+        };
 
         // Never resume work merely because it was active before a worker exit.
         // Persist an Interrupted transition and require a separate recovery
@@ -180,6 +200,7 @@ impl WorkerRuntime {
             event_store,
             job_store,
             _worker_lease: worker_lease,
+            _heartbeat_registration: heartbeat_registration,
             heartbeat_sender,
             heartbeat_thread: std::sync::Mutex::new(Some(heartbeat_thread)),
             inventory_thread: std::sync::Mutex::new(Some(inventory_thread)),
