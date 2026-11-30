@@ -10,6 +10,7 @@ use zbus::blocking::{Connection, Proxy};
 const BUS_NAME: &str = "io.github.sprioletta.BoxesImageOptimizer.Worker";
 const OBJECT_PATH: &str = "/io/github/sprioletta/BoxesImageOptimizer/Worker";
 const INTERFACE_NAME: &str = "io.github.sprioletta.BoxesImageOptimizer.Worker1";
+const EXPECTED_API_VERSION: u32 = 1;
 
 #[derive(Debug)]
 pub(super) enum ClientCommand {
@@ -159,8 +160,63 @@ fn read_snapshot(proxy: &Proxy<'_>) -> Result<WorkerSnapshot, String> {
         .call("GetSnapshot", &())
         .map_err(|error| format!("Worker snapshot request failed: {error}"))?;
 
-    serde_json::from_str(&json)
-        .map_err(|error| format!("Worker returned an incompatible snapshot: {error}"))
+    let snapshot: WorkerSnapshot = serde_json::from_str(&json)
+        .map_err(|error| format!("Worker returned an incompatible snapshot: {error}"))?;
+
+    if snapshot.api_version != EXPECTED_API_VERSION {
+        return Err(format!(
+            "Worker API version {} is incompatible; this application requires version {}",
+            snapshot.api_version, EXPECTED_API_VERSION
+        ));
+    }
+
+    Ok(snapshot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_versioned_worker_snapshot_and_boxes_machine() {
+        let json = r#"{
+            "api_version": 1,
+            "status": "ready",
+            "last_refresh_unix_seconds": 1796011501,
+            "inventory": {
+                "connection_uri": "qemu+unix:///session",
+                "machines": [{
+                    "id": "c9069cf9-16ac-4319-8c57-6b9f78d97a17",
+                    "name": "alpinelinux3",
+                    "active": false,
+                    "persistent": true,
+                    "trust": "BoxesCreated",
+                    "disks": [{
+                        "id": "vda",
+                        "attachment": {
+                            "source_type": "File",
+                            "source": "/home/test/.local/share/gnome-boxes/images/alpinelinux3",
+                            "device_type": "Disk",
+                            "target_device": "vda",
+                            "target_bus": "virtio",
+                            "driver_format": "qcow2",
+                            "read_only": false
+                        },
+                        "declared_candidate": true
+                    }]
+                }],
+                "issues": []
+            },
+            "last_error": null
+        }"#;
+
+        let snapshot: WorkerSnapshot = serde_json::from_str(json).unwrap();
+        assert_eq!(snapshot.api_version, EXPECTED_API_VERSION);
+        let machine = &snapshot.inventory.unwrap().machines[0];
+        assert_eq!(machine.name, "alpinelinux3");
+        assert_eq!(machine.disks[0].attachment.driver_format.as_deref(), Some("qcow2"));
+        assert!(machine.disks[0].declared_candidate);
+    }
 }
 
 /// Wait before retrying. A refresh command also wakes the retry loop.
