@@ -77,7 +77,10 @@ impl JobState {
             // for manual intervention); it must never be declared recovered
             // or rolled back directly from the interrupted state.
             Interrupted => matches!(next, RecoveryRequired | ManualInterventionRequired),
-            RecoveryRequired => matches!(next, Recovered | RolledBack | ManualInterventionRequired),
+            // Recovery outcomes stay disabled until a dedicated coordinator can
+            // prove the source, backup and staging-file identities. Generic
+            // state transitions must never assert that recovery succeeded.
+            RecoveryRequired => matches!(next, ManualInterventionRequired),
             Failed
             | Cancelled
             | Completed
@@ -126,7 +129,9 @@ mod tests {
         assert!(Interrupted.allows(ManualInterventionRequired));
         assert!(!Interrupted.allows(Completed));
         assert!(!Interrupted.allows(Validating));
-        assert!(RecoveryRequired.allows(RolledBack));
+        assert!(!RecoveryRequired.allows(Recovered));
+        assert!(!RecoveryRequired.allows(RolledBack));
+        assert!(RecoveryRequired.allows(ManualInterventionRequired));
         assert!(!RecoveryRequired.allows(Compressing));
     }
 
