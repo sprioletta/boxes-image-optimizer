@@ -115,6 +115,14 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     (page, worker_status, details, metrics)
 }
 
+fn section_heading(title: &str) -> gtk::Label {
+    let heading = gtk::Label::builder().label(title).xalign(0.0).build();
+    heading.add_css_class("heading");
+    heading.set_margin_start(4);
+    heading.set_margin_end(4);
+    heading
+}
+
 fn page_heading(title: &str, description: &str) -> gtk::Box {
     let heading = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let title_label = gtk::Label::builder().label(title).xalign(0.0).build();
@@ -214,6 +222,7 @@ pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
         .build();
 
     page.append(&status_card);
+    page.append(&section_heading("Discovered machines"));
     page.append(&scroller);
     (page, status, list, copy_button)
 }
@@ -266,6 +275,10 @@ pub fn jobs() -> (
         .min_content_height(180)
         .child(&list)
         .build();
+
+    status_card.set_margin_start(4);
+    status_card.set_margin_end(4);
+    page.append(&section_heading("Recorded jobs"));
 
     let detail_heading = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let detail_title = gtk::Label::builder()
@@ -674,6 +687,8 @@ pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
     let copy_button = gtk::Button::with_label("Copy loaded events");
     copy_button.set_sensitive(false);
     let status_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    status_card.set_margin_start(4);
+    status_card.set_margin_end(4);
     status_card.add_css_class("card");
     let status_heading = gtk::Label::builder()
         .label("Event history")
@@ -695,6 +710,7 @@ pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
     status_card.append(&status_row);
 
     page.append(&status_card);
+    page.append(&section_heading("Recent events"));
     page.append(&scroller);
     (page, status, list, copy_button)
 }
