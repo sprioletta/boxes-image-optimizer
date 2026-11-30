@@ -15,11 +15,11 @@ pub struct OverviewMetrics {
 }
 
 pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
-    let page = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    page.set_margin_top(24);
-    page.set_margin_bottom(24);
-    page.set_margin_start(24);
-    page.set_margin_end(24);
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    page.set_margin_top(18);
+    page.set_margin_bottom(18);
+    page.set_margin_start(18);
+    page.set_margin_end(18);
 
     let heading = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let title = gtk::Label::builder().label("Overview").xalign(0.0).build();
@@ -33,7 +33,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     // Keep the first view focused on the three questions users need answered:
     // is the worker ready, how many machines are available, and is attention needed?
     let (worker_card, worker_status) = metric_card("Worker status", "Connecting…");
-    let (machines_card, machines) = metric_card("Machines", "—");
+    let (machines_card, machines) = metric_card("Machines found", "—");
     let (attention_jobs_card, attention_jobs) = metric_card("Jobs needing attention", "—");
 
     let primary_grid = gtk::Grid::builder()
@@ -673,13 +673,6 @@ pub fn logs() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
     (page, status, list, copy_button)
 }
 
-pub fn preferences() -> adw::StatusPage {
-    placeholder(
-        "preferences-system-symbolic",
-        "Preferences are not available yet",
-        "Only settings with implemented and tested behavior will be exposed here.",
-    )
-}
 
 pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
     clear_list(list);
