@@ -126,7 +126,7 @@ impl JobState {
     pub fn allows(self, next: Self) -> bool {
         use JobState::*;
         match self {
-            Queued => matches!(next, Validating | Cancelled | Failed | Interrupted),
+            Queued => matches!(next, Validating | Cancelled | Failed),
             Validating => matches!(
                 next,
                 Preparing | Failed | Cancelled | Interrupted | RecoveryRequired
@@ -274,6 +274,8 @@ mod tests {
 
     #[test]
     fn interruption_requires_explicit_recovery_or_safe_terminal_resolution() {
+        // Queued work has not started; worker restart must leave it queued.
+        assert!(!Queued.allows(Interrupted));
         assert!(Interrupted.allows(RecoveryRequired));
         assert!(!Interrupted.allows(Recovered));
         assert!(!Interrupted.allows(RolledBack));
