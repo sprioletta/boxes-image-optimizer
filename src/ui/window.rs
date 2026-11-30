@@ -190,6 +190,9 @@ fn connect_worker_updates(
                 Ok(ClientEvent::Events(audit_events)) => {
                     pages::render_events(&logs_status, &logs_list, &audit_events);
                 }
+                Ok(ClientEvent::EventsUnavailable(message)) => {
+                    pages::show_events_unavailable(&logs_status, &logs_list, &message);
+                }
                 Ok(ClientEvent::Unavailable(message)) => {
                     pages::show_unavailable(
                         &overview_status,
