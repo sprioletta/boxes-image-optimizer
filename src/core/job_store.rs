@@ -52,77 +52,23 @@ pub struct WorkerHeartbeat {
 }
 pub struct JobStore {
     connection: Mutex<Connection>,
+    _directory: std::fs::File,
 }
-/// Reject database paths that could redirect permission changes or writes.
-fn validate_database_file(path: &Path) -> Result<(), String> {
-    match std::fs::symlink_metadata(path) {
-        Ok(metadata) => {
-            if metadata.file_type().is_symlink() || !metadata.is_file() {
-                return Err("database path is not a regular non-symlink file".to_owned());
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                if metadata.nlink() != 1 {
-                    return Err("database file has multiple hard links".to_owned());
-                }
-            }
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("cannot inspect database file: {error}")),
-    }
-    Ok(())
-}
-
-fn open_database_connection(path: &Path) -> Result<Connection, String> {
-    validate_database_file(path)?;
-    #[cfg(unix)]
-    {
-        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
-            | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
-            | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW;
-        let connection = Connection::open_with_flags(path, flags)
-            .map_err(|error| format!("cannot open database without following symlinks: {error}"))?;
-        validate_database_file(path)?;
-        Ok(connection)
-    }
-    #[cfg(not(unix))]
-    {
-        Connection::open(path).map_err(|error| format!("cannot open database: {error}"))
-    }
-}
-
 impl JobStore {
     pub fn open_default() -> Result<Self, String> {
         let path = default_path()?;
-        let parent = path.parent().ok_or("missing parent")?;
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
-                .map_err(|e| e.to_string())?;
-        }
         Self::open(&path)
     }
     pub fn open(path: &Path) -> Result<Self, String> {
-        let parent = path.parent().ok_or("missing parent")?;
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        let c = open_database_connection(path)?;
+        let (c, directory) = super::secure_sqlite::open_database(path)?;
         c.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|e| e.to_string())?;
         c.pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| e.to_string())?;
         c.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,machine_id TEXT NOT NULL,disk_id TEXT NOT NULL,source_path TEXT NOT NULL,fingerprint TEXT NOT NULL,state TEXT NOT NULL,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,error TEXT); CREATE TABLE IF NOT EXISTS job_transitions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL REFERENCES jobs(id),from_state TEXT,to_state TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,detail TEXT); CREATE INDEX IF NOT EXISTS idx_job_history ON job_transitions(job_id,sequence); CREATE INDEX IF NOT EXISTS idx_job_updated ON jobs(updated_at_ms DESC); CREATE TRIGGER IF NOT EXISTS job_transitions_no_update BEFORE UPDATE ON job_transitions BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TRIGGER IF NOT EXISTS job_transitions_no_delete BEFORE DELETE ON job_transitions WHEN OLD.job_id NOT LIKE 'diagnostic-%' BEGIN SELECT RAISE(ABORT, 'job transition history is immutable'); END; CREATE TABLE IF NOT EXISTS worker_lease(singleton INTEGER PRIMARY KEY CHECK(singleton=1),instance_id TEXT NOT NULL,process_id INTEGER NOT NULL,started_at_ms INTEGER NOT NULL,heartbeat_at_ms INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS job_artifacts(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id),kind TEXT NOT NULL CHECK(kind IN ('backup','staging_image','rollback_image','temporary_directory')),path TEXT NOT NULL,recorded_at_ms INTEGER NOT NULL,UNIQUE(job_id,kind,path)); CREATE INDEX IF NOT EXISTS idx_job_artifacts_job ON job_artifacts(job_id,recorded_at_ms); CREATE TABLE IF NOT EXISTS artifact_inspection_reports(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id),inspected_at_ms INTEGER NOT NULL,api_version INTEGER NOT NULL,report_json TEXT NOT NULL CHECK(length(report_json)<=1048576)); CREATE INDEX IF NOT EXISTS idx_artifact_reports_job ON artifact_inspection_reports(job_id,inspected_at_ms,id); CREATE TRIGGER IF NOT EXISTS artifact_inspection_reports_no_update BEFORE UPDATE ON artifact_inspection_reports BEGIN SELECT RAISE(ABORT, 'artifact inspection reports are immutable'); END; CREATE TRIGGER IF NOT EXISTS artifact_inspection_reports_no_delete BEFORE DELETE ON artifact_inspection_reports BEGIN SELECT RAISE(ABORT, 'artifact inspection reports are immutable'); END;").map_err(|e|e.to_string())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            validate_database_file(path)?;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-                .map_err(|e| e.to_string())?;
-        }
         Ok(Self {
             connection: Mutex::new(c),
+            _directory: directory,
         })
     }
     /// Durable record only: no validation or authorization of the source path.
@@ -607,19 +553,21 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
     fn p() -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "boxes-job-{}-{}.db",
+        let directory = std::env::temp_dir().join(format!(
+            "boxes-job-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ))
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+        directory.join("jobs.db")
     }
     fn cleanup(p: &Path) {
         let _ = std::fs::remove_file(p);
         let _ = std::fs::remove_file(p.with_extension("db-wal"));
         let _ = std::fs::remove_file(p.with_extension("db-shm"));
+        if let Some(parent) = p.parent() { let _ = std::fs::remove_dir_all(parent); }
     }
 
     #[test]
@@ -1052,11 +1000,11 @@ mod tests {
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
 
         symlink(&target, &link).unwrap();
-        assert!(open_database_connection(&link).is_err());
+        assert!(super::secure_sqlite::open_database(&link).is_err());
         std::fs::remove_file(&link).unwrap();
 
         std::fs::hard_link(&target, &hardlink).unwrap();
-        assert!(open_database_connection(&hardlink).is_err());
+        assert!(super::secure_sqlite::open_database(&hardlink).is_err());
         assert_eq!(
             std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
             0o644
