@@ -111,7 +111,15 @@ impl JobStore {
         let tx = c.transaction().map_err(|e| e.to_string())?;
         tx.execute(
             "INSERT INTO jobs VALUES(?1,?2,?3,?4,?5,?6,?7,?7,NULL)",
-            params![id, machine_id, disk_id, path, fingerprint, JobState::Queued.as_str(), now],
+            params![
+                id,
+                machine_id,
+                disk_id,
+                path,
+                fingerprint,
+                JobState::Queued.as_str(),
+                now
+            ],
         )
         .map_err(|e| e.to_string())?;
         tx.execute("INSERT INTO job_transitions(job_id,from_state,to_state,timestamp_ms,detail) VALUES(?1,NULL,?2,?3,'Job accepted')",params![id,JobState::Queued.as_str(),now]).map_err(|e|e.to_string())?;
