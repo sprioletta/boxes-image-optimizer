@@ -38,9 +38,19 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let (attention_jobs_card, attention_jobs) =
         metric_card("dialog-warning-symbolic", "Jobs needing attention", "—");
 
-    // Keep the Overview content in one left-aligned column. The secondary
-    // metrics remain available below, without competing cards across the window.
-    page.append(&worker_card);
+    let primary_grid = gtk::Grid::builder()
+        .column_spacing(12)
+        .row_spacing(12)
+        .column_homogeneous(true)
+        .hexpand(true)
+        .build();
+    for (column, card) in [worker_card, machines_card, attention_jobs_card]
+        .into_iter()
+        .enumerate()
+    {
+        primary_grid.attach(&card, column as i32, 0, 1, 1);
+    }
+    page.append(&primary_grid);
 
     let (running_card, running) = metric_card("media-playback-start-symbolic", "Running", "—");
     let (verified_card, verified) = metric_card("emblem-ok-symbolic", "Verified GNOME Boxes", "—");
@@ -51,16 +61,17 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let (active_jobs_card, active_jobs) =
         metric_card("view-list-bullet-symbolic", "Active jobs", "—");
 
-    let inventory_grid = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    inventory_grid.set_hexpand(true);
-    for card in [
-        machines_card,
-        running_card,
-        verified_card,
-        candidates_card,
-        issues_card,
-    ] {
-        inventory_grid.append(&card);
+    let inventory_grid = gtk::Grid::builder()
+        .column_spacing(12)
+        .row_spacing(12)
+        .column_homogeneous(true)
+        .hexpand(true)
+        .build();
+    for (column, card) in [running_card, verified_card, candidates_card, issues_card]
+        .into_iter()
+        .enumerate()
+    {
+        inventory_grid.attach(&card, (column % 2) as i32, (column / 2) as i32, 1, 1);
     }
 
     let details = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -85,7 +96,6 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     jobs_heading.add_css_class("heading");
     jobs_section.append(&jobs_heading);
     jobs_section.append(&active_jobs_card);
-    jobs_section.append(&attention_jobs_card);
     secondary_content.append(&jobs_section);
 
     let secondary_expander = gtk::Expander::new(Some("More details"));
