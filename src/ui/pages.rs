@@ -314,7 +314,7 @@ fn job_state_css_class(state: &str) -> &'static str {
             "accent"
         }
         "queued" | "cancelled" => "dim-label",
-        _ => "dim-label",
+        _ => "warning",
     }
 }
 
@@ -683,10 +683,12 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
 
         for issue in &inventory.issues {
             let domain = issue.domain_name.as_deref().unwrap_or("Unknown domain");
-            issues.append(&list_row(
+            let row = list_row(
                 &format!("Discovery issue — {domain}"),
                 &issue.message,
-            ));
+            );
+            row.add_css_class("warning");
+            issues.append(&row);
         }
 
         let issues_section = gtk::Expander::new(Some(&format!(
@@ -882,7 +884,9 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
         other
     );
     status.set_text(&status_detail);
-    let status_tone = if errors > 0 {
+    let status_tone = if events.is_empty() {
+        "dim-label"
+    } else if errors > 0 {
         "error"
     } else if warnings > 0 || other > 0 {
         "warning"
@@ -996,13 +1000,25 @@ pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message
 }
 
 pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
+    let heartbeat = snapshot.heartbeat_status.as_deref().unwrap_or("unknown");
+    let tone = if matches!(heartbeat, "error" | "ownership_lost") {
+        "error"
+    } else if snapshot.status == "degraded" || snapshot.last_error.is_some() {
+        "warning"
+    } else if snapshot.status == "ready" && heartbeat == "healthy" {
+        "success"
+    } else {
+        "accent"
+    };
+
     let Some(inventory) = snapshot.inventory.as_ref() else {
         label.set_text(&format!(
             "Worker API {}: {} · Heartbeat: {} · Inventory is not available yet",
             snapshot.api_version,
             snapshot.status,
-            snapshot.heartbeat_status.as_deref().unwrap_or("unknown")
+            heartbeat
         ));
+        set_status_tone(label, tone);
         return;
     };
 
@@ -1033,18 +1049,20 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         "Worker API {}: {} · Heartbeat: {} · {} machine(s) discovered · {} verified GNOME Boxes machine(s) · {} declared QCOW2 candidate(s){}{}",
         snapshot.api_version,
         snapshot.status,
-        snapshot.heartbeat_status.as_deref().unwrap_or("unknown"),
+        heartbeat,
         discovered,
         verified,
         candidates,
         refresh,
         error
     ));
+    set_status_tone(label, tone);
 }
 
 pub fn update_inventory_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
     let Some(inventory) = snapshot.inventory.as_ref() else {
         label.set_text("Waiting for the worker to provide an inventory.");
+        set_status_tone(label, "warning");
         return;
     };
 
