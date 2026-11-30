@@ -291,10 +291,7 @@ impl WorkerRuntime {
         let mut live_inspections: HashMap<String, ArtifactInspectionReport> = HashMap::new();
 
         for job in jobs.iter().filter(|job| {
-            matches!(
-                job.state,
-                JobState::Interrupted | JobState::RecoveryRequired
-            )
+            job.state.requires_reconciliation()
         }) {
             let artifacts = self.job_store.list_artifacts(&job.id).map_err(|error| {
                 format!("cannot load artifact manifest for job {}: {error}", job.id)
