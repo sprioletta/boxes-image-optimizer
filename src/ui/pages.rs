@@ -4,52 +4,117 @@ use super::worker_client::{
     AuditEvent, JobRecord, JobTransition, MachineInventory, RecoveryPlan, WorkerSnapshot,
 };
 
-pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box) {
-    let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+pub struct OverviewMetrics {
+    machines: gtk::Label,
+    running: gtk::Label,
+    verified: gtk::Label,
+    candidates: gtk::Label,
+    active_jobs: gtk::Label,
+    attention_jobs: gtk::Label,
+}
+
+pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 18);
     page.set_margin_top(24);
     page.set_margin_bottom(24);
     page.set_margin_start(24);
     page.set_margin_end(24);
 
-    let heading = adw::StatusPage::builder()
-        .icon_name("computer-symbolic")
-        .title("GNOME Boxes inventory")
-        .description("Connects to the independent worker to discover your GNOME Boxes machines.")
-        .build();
-
-    let status = body_label("Connecting to the worker…");
-    let status_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    status_card.set_margin_top(8);
-    status_card.set_margin_bottom(8);
-    status_card.set_margin_start(4);
-    status_card.set_margin_end(4);
-    status_card.set_hexpand(true);
-    status_card.add_css_class("card");
-
-    let status_heading = gtk::Label::builder()
-        .label("Worker status")
+    let heading = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let title = gtk::Label::builder()
+        .label("System overview")
         .xalign(0.0)
         .build();
-    status_heading.add_css_class("heading");
-    status_heading.set_margin_top(14);
-    status_heading.set_margin_start(16);
-    status_heading.set_margin_end(16);
+    title.add_css_class("title-1");
+    let description = body_label("A live view of the worker, GNOME Boxes inventory, and background activity.");
+    description.add_css_class("dim-label");
+    heading.append(&title);
+    heading.append(&description);
+    page.append(&heading);
 
-    status.set_margin_bottom(14);
-    status.set_margin_start(16);
-    status.set_margin_end(16);
-    status_card.append(&status_heading);
-    status_card.append(&status);
+    let (worker_card, worker_status) = metric_card("Worker", "Connecting…");
+    let (machines_card, machines) = metric_card("Machines discovered", "—");
+    let (running_card, running) = metric_card("Running", "—");
+    let (verified_card, verified) = metric_card("Verified GNOME Boxes", "—");
+    let (candidates_card, candidates) = metric_card("QCOW2 candidates", "—");
+    let (active_jobs_card, active_jobs) = metric_card("Active jobs", "—");
+    let (attention_jobs_card, attention_jobs) = metric_card("Jobs needing attention", "—");
+
+    let grid = gtk::Grid::builder()
+        .column_spacing(12)
+        .row_spacing(12)
+        .column_homogeneous(true)
+        .hexpand(true)
+        .build();
+    for (column, card) in [
+        worker_card,
+        machines_card,
+        running_card,
+        verified_card,
+        candidates_card,
+        active_jobs_card,
+        attention_jobs_card,
+    ].into_iter().enumerate() {
+        grid.attach(&card, (column % 3) as i32, (column / 3) as i32, 1, 1);
+    }
+    page.append(&grid);
 
     let details = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    details.set_margin_start(16);
-    details.set_margin_end(16);
-    details.set_margin_bottom(16);
-    status_card.append(&details);
+    let details_expander = gtk::Expander::new(Some("Worker diagnostics"));
+    details_expander.set_expanded(false);
+    details_expander.set_child(Some(&details));
+    details_expander.add_css_class("card");
+    details_expander.set_margin_top(4);
+    details_expander.set_margin_bottom(4);
+    details_expander.set_margin_start(4);
+    details_expander.set_margin_end(4);
+    page.append(&details_expander);
 
-    page.append(&heading);
-    page.append(&status_card);
-    (page, status, details)
+    let metrics = OverviewMetrics {
+        machines,
+        running,
+        verified,
+        candidates,
+        active_jobs,
+        attention_jobs,
+    };
+    (page, worker_status, details, metrics)
+}
+
+fn metric_card(title: &str, initial_value: &str) -> (gtk::Box, gtk::Label) {
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    card.add_css_class("card");
+    card.set_hexpand(true);
+    card.set_margin_top(4);
+    card.set_margin_bottom(4);
+    card.set_margin_start(4);
+    card.set_margin_end(4);
+
+    let heading = gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    heading.add_css_class("caption");
+    heading.add_css_class("dim-label");
+    heading.set_margin_top(14);
+    heading.set_margin_start(16);
+    heading.set_margin_end(16);
+
+    let value = gtk::Label::builder()
+        .label(initial_value)
+        .xalign(0.0)
+        .wrap(true)
+        .selectable(true)
+        .build();
+    value.add_css_class("title-1");
+    value.set_margin_start(16);
+    value.set_margin_end(16);
+    value.set_margin_bottom(14);
+
+    card.append(&heading);
+    card.append(&value);
+    (card, value)
 }
 
 pub fn machines() -> (gtk::Box, gtk::Label, gtk::ListBox, gtk::Button) {
@@ -1103,56 +1168,83 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
         "accent"
     };
 
-    status.set_text(if snapshot.status == "ready" {
-        "Worker is connected"
-    } else if snapshot.status == "degraded" {
-        "Worker is connected with warnings"
+    let label = if snapshot.status == "ready" && heartbeat == "healthy" {
+        "Healthy"
+    } else if snapshot.status == "degraded" || snapshot.last_error.is_some() {
+        "Degraded"
+    } else if matches!(heartbeat, "error" | "ownership_lost") {
+        "Attention required"
     } else {
-        "Worker connection status"
-    });
+        "Connecting…"
+    };
+    status.set_text(label);
     set_status_tone(status, tone);
 
     append_status_section(details, "Worker service");
     append_status_detail(details, "API version", &snapshot.api_version.to_string());
     append_status_detail(details, "Service state", &snapshot.status);
-
     append_status_section(details, "Heartbeat");
     append_status_detail(details, "Health", heartbeat);
 
     append_status_section(details, "Inventory");
     if let Some(inventory) = snapshot.inventory.as_ref() {
         let discovered = inventory.machines.len();
-        let verified = inventory
-            .machines
-            .iter()
-            .filter(|machine| machine.trust == "BoxesCreated")
-            .count();
-        let candidates = inventory
-            .machines
-            .iter()
+        let verified = inventory.machines.iter()
+            .filter(|machine| machine.trust == "BoxesCreated").count();
+        let candidates = inventory.machines.iter()
             .flat_map(|machine| machine.disks.iter())
-            .filter(|disk| disk.declared_candidate)
-            .count();
+            .filter(|disk| disk.declared_candidate).count();
         append_status_detail(details, "Machines discovered", &discovered.to_string());
         append_status_detail(details, "Verified GNOME Boxes", &verified.to_string());
-        append_status_detail(
-            details,
-            "Declared QCOW2 candidates",
-            &candidates.to_string(),
-        );
+        append_status_detail(details, "Declared QCOW2 candidates", &candidates.to_string());
+        append_status_detail(details, "Discovery issues", &inventory.issues.len().to_string());
+        append_status_detail(details, "Libvirt connection", &inventory.connection_uri);
     } else {
         append_status_detail(details, "Availability", "Inventory is not available yet");
     }
 
     append_status_section(details, "Worker activity");
-    let refresh = snapshot
-        .last_refresh_unix_seconds
+    let refresh = snapshot.last_refresh_unix_seconds
         .map(format_unix_seconds)
         .unwrap_or_else(|| "Not reported".to_owned());
     append_status_detail(details, "Last refresh", &refresh);
     if let Some(message) = snapshot.last_error.as_deref() {
         append_status_detail(details, "Last error", message);
     }
+}
+
+pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &WorkerSnapshot) {
+    let Some(inventory) = snapshot.inventory.as_ref() else {
+        for label in [&metrics.machines, &metrics.running, &metrics.verified, &metrics.candidates] {
+            label.set_text("—");
+        }
+        return;
+    };
+    let discovered = inventory.machines.len();
+    let running = inventory.machines.iter().filter(|machine| machine.active).count();
+    let verified = inventory.machines.iter()
+        .filter(|machine| machine.trust == "BoxesCreated").count();
+    let candidates = inventory.machines.iter()
+        .flat_map(|machine| machine.disks.iter())
+        .filter(|disk| disk.declared_candidate).count();
+    metrics.machines.set_text(&discovered.to_string());
+    metrics.running.set_text(&running.to_string());
+    metrics.verified.set_text(&verified.to_string());
+    metrics.candidates.set_text(&candidates.to_string());
+}
+
+pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]) {
+    let active = jobs.iter().filter(|job| matches!(
+        job.state.as_str(),
+        "validating" | "preparing" | "backing_up" | "compressing" | "verifying" | "installing"
+    )).count();
+    let attention = jobs.iter().filter(|job| matches!(
+        job.state.as_str(),
+        "failed" | "interrupted" | "recovery_required" | "manual_intervention_required"
+    )).count();
+    metrics.active_jobs.set_text(&active.to_string());
+    metrics.attention_jobs.set_text(&attention.to_string());
+    set_status_tone(&metrics.attention_jobs, if attention > 0 { "warning" } else { "success" });
 }
 
 fn append_status_section(container: &gtk::Box, title: &str) {
