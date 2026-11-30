@@ -365,7 +365,7 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
 
     let refresh = snapshot
         .last_refresh_unix_seconds
-        .map(|timestamp| format!(" · Last refresh: {timestamp}"))
+        .map(|timestamp| format!(" · Last refresh: {}", format_unix_seconds(timestamp)))
         .unwrap_or_default();
     let error = snapshot
         .last_error
@@ -406,6 +406,16 @@ pub fn show_unavailable(
         .set_text("Inventory unavailable. The application will reconnect automatically.");
     clear_list(list);
     list.append(&list_row("Worker unavailable", message));
+}
+
+fn format_unix_seconds(timestamp_seconds: u64) -> String {
+    i64::try_from(timestamp_seconds)
+        .ok()
+        .and_then(|timestamp| gtk::glib::DateTime::from_unix_utc(timestamp).ok())
+        .and_then(|date_time| date_time.to_local().ok())
+        .and_then(|date_time| date_time.format("%Y-%m-%d %H:%M:%S %Z").ok())
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| format!("Unix timestamp: {timestamp_seconds} s"))
 }
 
 fn format_unix_millis(timestamp_ms: i64) -> String {
