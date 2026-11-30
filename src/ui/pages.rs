@@ -616,7 +616,11 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         let state_label = metadata_label(state);
         set_status_tone(
             &state_label,
-            if machine.active { "success" } else { "dim-label" },
+            if machine.active {
+                "success"
+            } else {
+                "dim-label"
+            },
         );
         heading.append(&name);
         heading.append(&state_label);
@@ -772,7 +776,11 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
     });
     set_status_tone(
         &access_label,
-        if attachment.read_only { "dim-label" } else { "warning" },
+        if attachment.read_only {
+            "dim-label"
+        } else {
+            "warning"
+        },
     );
     content.append(&access_label);
 
@@ -790,14 +798,12 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
         .wrap(true)
         .build();
     eligibility_label.add_css_class("caption");
-    let eligibility_tone = if disk.declared_candidate
-        || machine_active
-        || attachment.source.is_none()
-    {
-        "warning"
-    } else {
-        "dim-label"
-    };
+    let eligibility_tone =
+        if disk.declared_candidate || machine_active || attachment.source.is_none() {
+            "warning"
+        } else {
+            "dim-label"
+        };
     set_status_tone(&eligibility_label, eligibility_tone);
     content.append(&eligibility_label);
 
