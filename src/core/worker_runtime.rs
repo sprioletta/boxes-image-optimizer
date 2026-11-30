@@ -19,7 +19,7 @@ use super::job_store::{JobStore, JobTransition, WorkerHeartbeat};
 use super::jobs::JobState;
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
 use super::machine_inventory::{MachineInventory, MachineInventoryService};
-use super::recovery_coordinator::RecoveryCoordinator;
+use super::recovery_coordinator::{ArtifactInspectionState, RecoveryCoordinator};
 use super::worker_lease::WorkerLease;
 
 static INSPECTION_REPORT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
@@ -319,6 +319,48 @@ impl WorkerRuntime {
             &reports,
             &live_inspections,
         );
+
+        // Preserve the first observation of a changed artifact as immutable
+        // report history. The plan returned for this call still reflects the
+        // comparison against the previous durable report.
+        for entry in plan.entries.iter().filter(|entry| {
+            entry.artifact_inspection.state == ArtifactInspectionState::ChangedSinceInspection
+        }) {
+            let Some(live_report) = live_inspections.get(&entry.job_id) else {
+                continue;
+            };
+            let timestamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|error| error.to_string())?
+                .as_millis();
+            let report_id = format!(
+                "artifact-inspection-{timestamp}-{}-{}",
+                std::process::id(),
+                INSPECTION_REPORT_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+            );
+            let stored = self.job_store.append_artifact_inspection_report(
+                &report_id,
+                &entry.job_id,
+                live_report,
+            )?;
+
+            let mut event = NewAuditEvent::new(
+                "WARN",
+                "recovery",
+                "recovery.artifacts.changed_since_inspection",
+                "Artifact metadata changed since the previous durable inspection; a fresh metadata observation was recorded",
+            );
+            event.job_id = Some(entry.job_id.clone());
+            event.context = json!({
+                "previous_report_id": reports.get(&entry.job_id).map(|report| report.id.as_str()),
+                "new_report_id": stored.id,
+                "manifest_artifact_count": entry.artifact_inspection.manifest_artifact_count,
+                "previously_inspected_artifact_count": entry.artifact_inspection.inspected_artifact_count,
+                "reason": entry.artifact_inspection.reasons
+            });
+            append_event(&self.event_store, event);
+        }
+
         serde_json::to_string(&plan)
             .map_err(|error| format!("cannot serialize recovery plan: {error}"))
     }
