@@ -382,7 +382,6 @@ impl WorkerRuntime {
     }
 }
 
-
 /// Update the externally visible heartbeat health independently of inventory status.
 fn update_heartbeat_status(snapshot: &RwLock<WorkerSnapshot>, status: &'static str) {
     if let Ok(mut current) = snapshot.write() {
@@ -830,6 +829,17 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn heartbeat_status_updates_are_visible_and_recoverable() {
+        let snapshot = RwLock::new(WorkerSnapshot::default());
+        update_heartbeat_status(&snapshot, "ownership_lost");
+        assert_eq!(snapshot.read().unwrap().heartbeat_status, "ownership_lost");
+        update_heartbeat_status(&snapshot, "error");
+        assert_eq!(snapshot.read().unwrap().heartbeat_status, "error");
+        update_heartbeat_status(&snapshot, "healthy");
+        assert_eq!(snapshot.read().unwrap().heartbeat_status, "healthy");
     }
 
     #[test]
