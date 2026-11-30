@@ -556,7 +556,10 @@ mod tests {
         let directory = std::env::temp_dir().join(format!(
             "boxes-job-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir(&directory).unwrap();
         use std::os::unix::fs::PermissionsExt;
@@ -567,7 +570,9 @@ mod tests {
         let _ = std::fs::remove_file(p);
         let _ = std::fs::remove_file(p.with_extension("db-wal"));
         let _ = std::fs::remove_file(p.with_extension("db-shm"));
-        if let Some(parent) = p.parent() { let _ = std::fs::remove_dir_all(parent); }
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::remove_dir_all(parent);
+        }
     }
 
     #[test]

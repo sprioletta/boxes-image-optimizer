@@ -46,16 +46,25 @@ pub fn open_database(path: &Path) -> Result<(Connection, File), String> {
         )
     };
     if database_fd < 0 {
-        return Err(format!("cannot securely open database file: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "cannot securely open database file: {}",
+            io::Error::last_os_error()
+        ));
     }
     let database_file = unsafe { File::from_raw_fd(database_fd) };
     let mut before: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstat(database_fd, &mut before) } != 0 {
-        return Err(format!("cannot inspect database file: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "cannot inspect database file: {}",
+            io::Error::last_os_error()
+        ));
     }
     validate_database_stat(&before)?;
     if unsafe { libc::fchmod(database_fd, DATABASE_MODE) } != 0 {
-        return Err(format!("cannot secure database permissions: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "cannot secure database permissions: {}",
+            io::Error::last_os_error()
+        ));
     }
 
     // SQLite appends -wal and -shm to this pathname. Since the directory fd
@@ -63,8 +72,8 @@ pub fn open_database(path: &Path) -> Result<(Connection, File), String> {
     // exact directory even if an ancestor is renamed after this point.
     let mut sqlite_path = format!("/proc/self/fd/{directory_fd}/").into_bytes();
     sqlite_path.extend_from_slice(file_name.as_bytes());
-    let sqlite_path = CString::new(sqlite_path)
-        .map_err(|_| "database path contains a NUL byte".to_owned())?;
+    let sqlite_path =
+        CString::new(sqlite_path).map_err(|_| "database path contains a NUL byte".to_owned())?;
     let sqlite_path = Path::new(std::ffi::OsStr::from_bytes(sqlite_path.as_bytes()));
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_CREATE
@@ -82,7 +91,10 @@ pub fn open_database(path: &Path) -> Result<(Connection, File), String> {
         )
     } != 0
     {
-        return Err(format!("cannot revalidate database file: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "cannot revalidate database file: {}",
+            io::Error::last_os_error()
+        ));
     }
     validate_database_stat(&after)?;
     if before.st_dev != after.st_dev || before.st_ino != after.st_ino {
@@ -100,7 +112,10 @@ fn open_or_create_directory(path: &Path) -> Result<File, String> {
             libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
         );
         if fd < 0 {
-            return Err(format!("cannot open filesystem root: {}", io::Error::last_os_error()));
+            return Err(format!(
+                "cannot open filesystem root: {}",
+                io::Error::last_os_error()
+            ));
         }
         File::from_raw_fd(fd)
     };
@@ -141,21 +156,30 @@ fn open_or_create_directory(path: &Path) -> Result<File, String> {
             };
         }
         if next_fd < 0 {
-            return Err(format!("cannot securely traverse database directory: {}", io::Error::last_os_error()));
+            return Err(format!(
+                "cannot securely traverse database directory: {}",
+                io::Error::last_os_error()
+            ));
         }
         current = unsafe { File::from_raw_fd(next_fd) };
     }
 
     let mut metadata: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstat(current.as_raw_fd(), &mut metadata) } != 0 {
-        return Err(format!("cannot inspect database directory: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "cannot inspect database directory: {}",
+            io::Error::last_os_error()
+        ));
     }
     let uid = unsafe { libc::geteuid() };
     if metadata.st_uid != uid {
         return Err("database directory is not owned by the current user".to_owned());
     }
     if unsafe { libc::fchmod(current.as_raw_fd(), DIRECTORY_MODE) } != 0 {
-        return Err(format!("cannot secure database directory permissions: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "cannot secure database directory permissions: {}",
+            io::Error::last_os_error()
+        ));
     }
     Ok(current)
 }
@@ -180,8 +204,14 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn private_test_dir() -> PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("boxes-secure-sqlite-{}-{nonce}", std::process::id()));
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "boxes-secure-sqlite-{}-{nonce}",
+            std::process::id()
+        ));
         std::fs::create_dir(&path).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(DIRECTORY_MODE)).unwrap();
         path
@@ -192,11 +222,18 @@ mod tests {
         let directory = private_test_dir();
         let path = directory.join("audit.sqlite3");
         let (connection, pinned_directory) = open_database(&path).unwrap();
-        connection.pragma_update(None, "journal_mode", "WAL").unwrap();
-        connection.execute_batch("CREATE TABLE sample(value TEXT); INSERT INTO sample VALUES('durable');").unwrap();
+        connection
+            .pragma_update(None, "journal_mode", "WAL")
+            .unwrap();
+        connection
+            .execute_batch("CREATE TABLE sample(value TEXT); INSERT INTO sample VALUES('durable');")
+            .unwrap();
         assert!(directory.join("audit.sqlite3-wal").exists());
         assert!(directory.join("audit.sqlite3-shm").exists());
-        assert_eq!(pinned_directory.metadata().unwrap().permissions().mode() & 0o777, DIRECTORY_MODE);
+        assert_eq!(
+            pinned_directory.metadata().unwrap().permissions().mode() & 0o777,
+            DIRECTORY_MODE
+        );
         drop(connection);
         drop(pinned_directory);
         std::fs::remove_dir_all(directory).unwrap();
