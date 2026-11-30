@@ -442,8 +442,8 @@ impl JobStore {
             out.push(JobTransition {
                 sequence: a,
                 job_id: b,
-                from_state: c.map(|s| parse(&s)).transpose()?,
-                to_state: parse(&d)?,
+                from_state: c.map(|s| JobState::parse(&s)).transpose()?,
+                to_state: JobState::parse(&d)?,
                 timestamp_ms: e,
                 detail: f,
             });
@@ -456,7 +456,7 @@ fn read_job(c: &Connection, id: &str) -> Result<JobRecord, String> {
 }
 fn row_job(r: &rusqlite::Row<'_>) -> rusqlite::Result<JobRecord> {
     let s: String = r.get(5)?;
-    let state = parse(&s).map_err(|e| {
+    let state = JobState::parse(&s).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(
             5,
             rusqlite::types::Type::Text,
