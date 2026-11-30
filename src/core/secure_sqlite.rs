@@ -16,6 +16,9 @@ const DIRECTORY_MODE: libc::mode_t = 0o700;
 const DATABASE_MODE: libc::mode_t = 0o600;
 
 pub fn open_database(path: &Path) -> Result<(Connection, File), String> {
+    if !path.is_absolute() {
+        return Err("database path must be absolute".to_owned());
+    }
     let file_name = path
         .file_name()
         .ok_or_else(|| "database path has no file name".to_owned())?;
@@ -23,15 +26,10 @@ pub fn open_database(path: &Path) -> Result<(Connection, File), String> {
         return Err("database file name is invalid".to_owned());
     }
 
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let parent = if parent.is_absolute() {
-        parent.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .map_err(|error| format!("cannot resolve database directory: {error}"))?
-            .join(parent)
-    };
-    let directory = open_or_create_directory(&parent)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "database path has no parent directory".to_owned())?;
+    let directory = open_or_create_directory(parent)?;
     let directory_fd = directory.as_raw_fd();
     let name = CString::new(file_name.as_bytes())
         .map_err(|_| "database file name contains a NUL byte".to_owned())?;
@@ -276,6 +274,10 @@ mod tests {
             .unwrap();
         assert!(directory.join("audit.sqlite3-wal").exists());
         assert!(directory.join("audit.sqlite3-shm").exists());
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            DATABASE_MODE
+        );
         assert_eq!(
             pinned_directory.metadata().unwrap().permissions().mode() & 0o777,
             DIRECTORY_MODE
