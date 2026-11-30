@@ -32,9 +32,11 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
 
     // Keep the first view focused on the three questions users need answered:
     // is the worker ready, how many machines are available, and is attention needed?
-    let (worker_card, worker_status) = metric_card("system-run-symbolic", "Worker status", "Connecting…");
+    let (worker_card, worker_status) =
+        metric_card("system-run-symbolic", "Worker status", "Connecting…");
     let (machines_card, machines) = metric_card("computer-symbolic", "Machines found", "—");
-    let (attention_jobs_card, attention_jobs) = metric_card("dialog-warning-symbolic", "Jobs needing attention", "—");
+    let (attention_jobs_card, attention_jobs) =
+        metric_card("dialog-warning-symbolic", "Jobs needing attention", "—");
 
     let primary_grid = gtk::Grid::builder()
         .column_spacing(12)
@@ -52,9 +54,12 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
 
     let (running_card, running) = metric_card("media-playback-start-symbolic", "Running", "—");
     let (verified_card, verified) = metric_card("emblem-ok-symbolic", "Verified GNOME Boxes", "—");
-    let (candidates_card, candidates) = metric_card("drive-harddisk-symbolic", "QCOW2 candidates", "—");
-    let (issues_card, discovery_issues) = metric_card("dialog-warning-symbolic", "Discovery issues", "—");
-    let (active_jobs_card, active_jobs) = metric_card("view-list-bullet-symbolic", "Active jobs", "—");
+    let (candidates_card, candidates) =
+        metric_card("drive-harddisk-symbolic", "QCOW2 candidates", "—");
+    let (issues_card, discovery_issues) =
+        metric_card("dialog-warning-symbolic", "Discovery issues", "—");
+    let (active_jobs_card, active_jobs) =
+        metric_card("view-list-bullet-symbolic", "Active jobs", "—");
 
     let inventory_grid = gtk::Grid::builder()
         .column_spacing(12)
@@ -788,7 +793,11 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         name.add_css_class("title-4");
         let state_tag = status_tag(
             state,
-            if machine.active { "success" } else { "dim-label" },
+            if machine.active {
+                "success"
+            } else {
+                "dim-label"
+            },
         );
         heading.append(&name);
         heading.append(&state_tag);
@@ -806,7 +815,11 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         tags.set_homogeneous(false);
         tags.append(&status_tag(
             provenance,
-            if machine.trust == "BoxesCreated" { "success" } else { "warning" },
+            if machine.trust == "BoxesCreated" {
+                "success"
+            } else {
+                "warning"
+            },
         ));
         tags.append(&status_tag(persistence, persistence_tone));
         metadata.append(&tags);
@@ -1018,8 +1031,16 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
     content.append(&properties);
 
     let access_label = status_tag(
-        if attachment.read_only { "Read-only" } else { "Writable" },
-        if attachment.read_only { "dim-label" } else { "warning" },
+        if attachment.read_only {
+            "Read-only"
+        } else {
+            "Writable"
+        },
+        if attachment.read_only {
+            "dim-label"
+        } else {
+            "warning"
+        },
     );
     content.append(&access_label);
 
