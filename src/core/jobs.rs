@@ -166,6 +166,7 @@ impl JobState {
 
 #[cfg(test)]
 mod tests {
+    use super::JobState;
     use super::JobState::*;
 
     #[test]
