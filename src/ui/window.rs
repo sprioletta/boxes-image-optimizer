@@ -33,7 +33,6 @@ pub fn present(application: &adw::Application) {
     stack.add_titled(&machines_page, Some("machines"), "Machines");
     stack.add_titled(&jobs_page, Some("jobs"), "Jobs");
     stack.add_titled(&logs_page, Some("logs"), "Logs");
-    stack.add_titled(&pages::preferences(), Some("preferences"), "Preferences");
 
     let refresh_button = gtk::Button::builder()
         .icon_name("view-refresh-symbolic")
@@ -62,7 +61,6 @@ pub fn present(application: &adw::Application) {
         ("Machines", "computer-symbolic"),
         ("Jobs", "view-list-bullet-symbolic"),
         ("Logs", "utilities-terminal-symbolic"),
-        ("Preferences", "preferences-system-symbolic"),
     ];
 
     let mut overview_row = None;
@@ -143,7 +141,6 @@ pub fn present(application: &adw::Application) {
             1 => ("machines", "Machines"),
             2 => ("jobs", "Jobs"),
             3 => ("logs", "Logs"),
-            4 => ("preferences", "Preferences"),
             _ => return,
         };
 
