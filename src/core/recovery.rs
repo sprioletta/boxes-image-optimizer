@@ -102,6 +102,70 @@ pub enum RecoveryAssessment {
     EvidenceConsistentAwaitingCoordinator,
 }
 
+/// Collect the machine, disk and source-file identity evidence available
+/// from the latest read-only inventory snapshot. Unknown checks remain false:
+/// this function never infers that a file is unused, and never inspects backup
+/// or staging artifacts.
+pub fn collect_identity_evidence(
+    inventory: &super::machine_inventory::MachineInventory,
+    machine_uuid: &str,
+    disk_target: &str,
+    source_path: &str,
+    expected_fingerprint: &str,
+) -> RecoveryEvidence {
+    use super::machine_inventory::MachineTrust;
+
+    let mut evidence = RecoveryEvidence::default();
+
+    let Some(machine) = inventory
+        .machines
+        .iter()
+        .find(|machine| machine.id == machine_uuid)
+    else {
+        return evidence;
+    };
+
+    evidence.machine_uuid_matches = machine.id == machine_uuid;
+    evidence.machine_is_verified_boxes_domain = machine.trust == MachineTrust::BoxesCreated;
+    evidence.machine_is_inactive = !machine.active;
+    evidence.machine_persistence_confirmed = machine.persistent == Some(true);
+
+    let Some(disk) = machine.disks.iter().find(|disk| disk.id == disk_target) else {
+        return evidence;
+    };
+
+    evidence.disk_target_matches = disk
+        .attachment
+        .target_device
+        .as_deref()
+        == Some(disk_target);
+    evidence.disk_source_matches = disk.attachment.source.as_deref() == Some(source_path);
+    evidence.disk_is_declared_writable_qcow2 = disk.declared_candidate;
+
+    if evidence.disk_source_matches {
+        if let Ok(identity) = SourceFileIdentity::inspect(Path::new(source_path)) {
+            evidence.source_is_regular_file = true;
+            evidence.source_is_not_symlink = true;
+            evidence.source_fingerprint_matches = identity
+                .to_fingerprint()
+                .ok()
+                .is_some_and(|current| current == expected_fingerprint);
+        }
+    }
+
+    // There is not yet a race-safe external-process/open-handle inspector.
+    // Keep this false until the worker can prove it using OS-level checks.
+    evidence.source_has_no_external_open_handles = false;
+
+    // Artifact inspection is a separate future phase and must not be inferred
+    // from a valid source file or the presence of a backup filename.
+    evidence.staging_artifacts_inspected = false;
+    evidence.backup_integrity_verified = false;
+    evidence.staging_integrity_verified = false;
+
+    evidence
+}
+
 /// Assess recovery evidence without performing I/O or authorizing a mutation.
 pub fn assess_recovery(evidence: &RecoveryEvidence) -> RecoveryAssessment {
     let identity_checks = [
@@ -269,6 +333,90 @@ mod tests {
         assert!(SourceFileIdentity::inspect(&directory).is_err());
         assert!(SourceFileIdentity::matches_fingerprint(&directory, "legacy-fingerprint").is_err());
         std::fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn collected_evidence_matches_verified_inventory_and_source_metadata() {
+        use super::super::boxes_discovery::{
+            DiskAttachment, DiskDeviceType, DiskSourceType,
+        };
+        use super::super::machine_inventory::{Machine, MachineDisk, MachineInventory, MachineTrust};
+
+        let path = temporary_path("inventory-source");
+        std::fs::write(&path, b"source identity").unwrap();
+        let fingerprint = SourceFileIdentity::inspect(&path)
+            .unwrap()
+            .to_fingerprint()
+            .unwrap();
+        let path_text = path.to_string_lossy().into_owned();
+
+        let inventory = MachineInventory {
+            connection_uri: "qemu+unix:///session".to_owned(),
+            machines: vec![Machine {
+                id: "machine-uuid".to_owned(),
+                name: "test-machine".to_owned(),
+                active: false,
+                persistent: Some(true),
+                trust: MachineTrust::BoxesCreated,
+                disks: vec![MachineDisk {
+                    id: "vda".to_owned(),
+                    attachment: DiskAttachment {
+                        source_type: DiskSourceType::File,
+                        source: Some(path_text.clone()),
+                        device_type: DiskDeviceType::Disk,
+                        target_device: Some("vda".to_owned()),
+                        target_bus: Some("virtio".to_owned()),
+                        driver_format: Some("qcow2".to_owned()),
+                        read_only: false,
+                    },
+                    declared_candidate: true,
+                }],
+            }],
+            issues: Vec::new(),
+        };
+
+        let evidence = collect_identity_evidence(
+            &inventory,
+            "machine-uuid",
+            "vda",
+            &path_text,
+            &fingerprint,
+        );
+
+        assert!(evidence.machine_uuid_matches);
+        assert!(evidence.machine_is_verified_boxes_domain);
+        assert!(evidence.machine_is_inactive);
+        assert!(evidence.machine_persistence_confirmed);
+        assert!(evidence.disk_target_matches);
+        assert!(evidence.disk_source_matches);
+        assert!(evidence.disk_is_declared_writable_qcow2);
+        assert!(evidence.source_is_regular_file);
+        assert!(evidence.source_is_not_symlink);
+        assert!(evidence.source_fingerprint_matches);
+        assert!(!evidence.source_has_no_external_open_handles);
+        assert!(!evidence.staging_artifacts_inspected);
+
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn collected_evidence_fails_closed_for_wrong_machine_or_disk() {
+        use super::super::machine_inventory::{MachineInventory};
+        let inventory = MachineInventory {
+            connection_uri: "qemu+unix:///session".to_owned(),
+            machines: Vec::new(),
+            issues: Vec::new(),
+        };
+
+        let evidence = collect_identity_evidence(
+            &inventory,
+            "unknown-machine",
+            "vda",
+            "/nonexistent/source.qcow2",
+            "untrusted-fingerprint",
+        );
+
+        assert_eq!(evidence, RecoveryEvidence::default());
     }
 
     fn complete_evidence() -> RecoveryEvidence {
