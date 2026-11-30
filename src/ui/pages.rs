@@ -1462,14 +1462,6 @@ fn format_unix_millis(timestamp_ms: i64) -> String {
         .unwrap_or_else(|| format!("Unix timestamp: {timestamp_ms} ms"))
 }
 
-fn placeholder(icon: &str, title: &str, description: &str) -> adw::StatusPage {
-    adw::StatusPage::builder()
-        .icon_name(icon)
-        .title(title)
-        .description(description)
-        .build()
-}
-
 fn body_label(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
