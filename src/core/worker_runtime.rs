@@ -774,7 +774,10 @@ mod tests {
         assert_eq!(job_evidence["latest_transition"]["sequence"], 4);
 
         let report_evidence = &disposition_event.context["artifact_report_evidence"];
-        assert_eq!(report_evidence["baseline_report_id"], "report-before-change");
+        assert_eq!(
+            report_evidence["baseline_report_id"],
+            "report-before-change"
+        );
         assert_eq!(
             report_evidence["latest_persisted_report_id"],
             reports_after_change[0].id
