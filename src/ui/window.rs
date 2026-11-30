@@ -352,7 +352,7 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     }
                 }
                 Ok(ClientEvent::JobsUnavailable(message)) => {
-                    pages::update_overview_job_metrics(&overview_metrics, &[]);
+                    pages::reset_overview_job_metrics(&overview_metrics);
                     pages::show_jobs_unavailable(&jobs_status, &jobs_list, &message);
                 }
                 Ok(ClientEvent::RecoveryPlan(plan)) => {
