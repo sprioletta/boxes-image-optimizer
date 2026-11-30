@@ -89,14 +89,14 @@ impl JobState {
     }
 
     /// Stable SQLite values for states considered active across worker restarts.
-    pub fn active_state_names() -> &'static [&'static str] {
-        &[
-            "validating",
-            "preparing",
-            "backing_up",
-            "compressing",
-            "verifying",
-            "installing",
+    pub fn active_state_names() -> [&'static str; 6] {
+        [
+            Self::Validating.as_str(),
+            Self::Preparing.as_str(),
+            Self::BackingUp.as_str(),
+            Self::Compressing.as_str(),
+            Self::Verifying.as_str(),
+            Self::Installing.as_str(),
         ]
     }
 
