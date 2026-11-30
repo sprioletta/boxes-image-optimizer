@@ -786,6 +786,77 @@ mod tests {
     }
 
     #[test]
+    fn restart_reconciliation_is_durable_and_idempotent_after_reopen() {
+        let path = p();
+        {
+            let store = JobStore::open(&path).unwrap();
+            store
+                .create_queued("queued-after-restart", "m", "d", "/queued", "fp")
+                .unwrap();
+            store
+                .create_queued("active-before-restart", "m", "d", "/active", "fp")
+                .unwrap();
+            store
+                .transition("active-before-restart", JobState::Validating, None)
+                .unwrap();
+            store
+                .transition("active-before-restart", JobState::Preparing, None)
+                .unwrap();
+
+            assert_eq!(store.interrupt_active_jobs_after_restart().unwrap(), 1);
+            assert_eq!(
+                store.get("active-before-restart").unwrap().state,
+                JobState::Interrupted
+            );
+            assert_eq!(
+                store.get("queued-after-restart").unwrap().state,
+                JobState::Queued
+            );
+        }
+
+        {
+            let store = JobStore::open(&path).unwrap();
+            let interrupted = store.get("active-before-restart").unwrap();
+            let queued = store.get("queued-after-restart").unwrap();
+            let interrupted_history = store.transitions("active-before-restart").unwrap();
+            let queued_history = store.transitions("queued-after-restart").unwrap();
+
+            assert_eq!(interrupted.state, JobState::Interrupted);
+            assert_eq!(queued.state, JobState::Queued);
+            assert_eq!(interrupted_history.len(), 4);
+            assert_eq!(queued_history.len(), 1);
+            assert_eq!(
+                interrupted_history.last().unwrap().from_state,
+                Some(JobState::Preparing)
+            );
+            assert_eq!(
+                interrupted_history.last().unwrap().to_state,
+                JobState::Interrupted
+            );
+            assert_eq!(
+                interrupted_history
+                    .iter()
+                    .filter(|transition| transition.to_state == JobState::Interrupted)
+                    .count(),
+                1
+            );
+
+            // A second startup reconciliation must not append another transition.
+            assert_eq!(store.interrupt_active_jobs_after_restart().unwrap(), 0);
+            assert_eq!(
+                store.transitions("active-before-restart").unwrap().len(),
+                4
+            );
+            assert_eq!(
+                store.get("active-before-restart").unwrap().state,
+                JobState::Interrupted
+            );
+        }
+
+        cleanup(&path);
+    }
+
+    #[test]
     fn transition_history_rejects_direct_update_and_non_diagnostic_delete() {
         let p = p();
         let s = JobStore::open(&p).unwrap();
