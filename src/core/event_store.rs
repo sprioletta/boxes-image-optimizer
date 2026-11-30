@@ -430,6 +430,48 @@ mod tests {
     }
 
     #[test]
+    fn latest_context_is_scoped_to_job_and_event_code() {
+        let path = temporary_database_path();
+        let store = EventStore::open(&path).unwrap();
+        let mut first = sample_event("first decision");
+        first.job_id = Some("job-a".to_owned());
+        first.code = "recovery.disposition.changed".to_owned();
+        first.context = serde_json::json!({"disposition": "manual"});
+        store.append(first).unwrap();
+
+        let mut unrelated = sample_event("other job");
+        unrelated.job_id = Some("job-b".to_owned());
+        unrelated.code = "recovery.disposition.changed".to_owned();
+        unrelated.context = serde_json::json!({"disposition": "ready"});
+        store.append(unrelated).unwrap();
+
+        let mut second = sample_event("second decision");
+        second.job_id = Some("job-a".to_owned());
+        second.code = "recovery.disposition.changed".to_owned();
+        second.context = serde_json::json!({"disposition": "manual", "reason": "source changed"});
+        store.append(second).unwrap();
+
+        assert_eq!(
+            store
+                .latest_context_for_job_code("job-a", "recovery.disposition.changed")
+                .unwrap()
+                .unwrap()["reason"],
+            "source changed"
+        );
+        assert_eq!(
+            store
+                .latest_context_for_job_code("job-a", "another.code")
+                .unwrap(),
+            None
+        );
+
+        drop(store);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
     fn newest_events_are_returned_first_and_query_limit_is_bounded() {
         let path = temporary_database_path();
         let store = EventStore::open(&path).unwrap();
