@@ -1,10 +1,12 @@
 //! Read-only inspection primitives for explicitly recorded recovery artifacts.
 //!
 //! This phase inspects filesystem metadata only. It does not discover files by
-//! guessing names, follow symlinks, read image contents, hash large images,
-//! modify files, or authorize recovery. Artifact paths must come from a future
-//! durable worker-owned artifact manifest.
+//! guessing names, follow a final-component symlink, read image contents, hash
+//! large images, modify files, or authorize recovery. Artifact paths must come
+//! from the durable worker-owned artifact manifest. Parent path components are
+//! resolved by the operating system; this report is evidence, not authorization.
 
+use super::job_store::ArtifactRecord;
 use serde::Serialize;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -34,6 +36,19 @@ pub enum ArtifactStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArtifactInspectionReport {
+    pub api_version: u32,
+    pub job_id: String,
+    pub entries: Vec<ArtifactInspectionEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArtifactInspectionEntry {
+    pub artifact_id: String,
+    pub inspection: ArtifactInspection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ArtifactInspection {
     pub api_version: u32,
     pub path: PathBuf,
@@ -50,11 +65,50 @@ pub struct ArtifactInspection {
     pub reason: Option<String>,
 }
 
-/// Inspect one exact path supplied by a trusted durable artifact manifest.
-/// Uses symlink_metadata, so the final path component is never followed.
-/// A successful result proves metadata shape only, not content integrity.
-pub fn inspect_artifact(path: &Path, kind: ArtifactKind) -> ArtifactInspection {
-    let mut result = ArtifactInspection {
+/// Inspect only records belonging to the requested job. This function
+/// performs metadata-only filesystem queries and never changes artifact files.
+/// Records with a mismatched job ID are represented as failed evidence without
+/// touching their paths.
+pub fn inspect_manifest(
+    job_id: &str,
+    artifacts: &[ArtifactRecord],
+) -> ArtifactInspectionReport {
+    let entries = artifacts
+        .iter()
+        .map(|artifact| {
+            let inspection = if artifact.job_id != job_id {
+                let mut rejected = empty_inspection(
+                    Path::new(&artifact.path),
+                    artifact.kind,
+                );
+                rejected.reason = Some("artifact record belongs to a different job".to_owned());
+                rejected
+            } else if !Path::new(&artifact.path).is_absolute() {
+                let mut rejected = empty_inspection(
+                    Path::new(&artifact.path),
+                    artifact.kind,
+                );
+                rejected.reason = Some("manifest artifact path is not absolute".to_owned());
+                rejected
+            } else {
+                inspect_artifact(Path::new(&artifact.path), artifact.kind)
+            };
+            ArtifactInspectionEntry {
+                artifact_id: artifact.id.clone(),
+                inspection,
+            }
+        })
+        .collect();
+
+    ArtifactInspectionReport {
+        api_version: ARTIFACT_INSPECTION_API_VERSION,
+        job_id: job_id.to_owned(),
+        entries,
+    }
+}
+
+fn empty_inspection(path: &Path, kind: ArtifactKind) -> ArtifactInspection {
+    ArtifactInspection {
         api_version: ARTIFACT_INSPECTION_API_VERSION,
         path: path.to_path_buf(),
         kind,
@@ -68,7 +122,14 @@ pub fn inspect_artifact(path: &Path, kind: ArtifactKind) -> ArtifactInspection {
         changed_seconds: None,
         changed_nanoseconds: None,
         reason: None,
-    };
+    }
+}
+
+/// Inspect one exact path supplied by a trusted durable artifact manifest.
+/// Uses symlink_metadata, so the final path component is never followed.
+/// A successful result proves metadata shape only, not content integrity.
+pub fn inspect_artifact(path: &Path, kind: ArtifactKind) -> ArtifactInspection {
+    let mut result = empty_inspection(path, kind);
 
     let metadata = match std::fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
