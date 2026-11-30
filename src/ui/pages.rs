@@ -811,7 +811,7 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         "Worker API {}: {} · Heartbeat: {} · {} GNOME Boxes machine(s) · {} declared QCOW2 candidate(s){}{}",
         snapshot.api_version,
         snapshot.status,
-        snapshot.heartbeat_status,
+        snapshot.heartbeat_status.as_deref().unwrap_or("unknown"),
         verified,
         candidates,
         refresh,
