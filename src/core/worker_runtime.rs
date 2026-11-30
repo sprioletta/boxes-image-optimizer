@@ -433,15 +433,8 @@ fn persist_recovery_disposition_observations(
     Ok(())
 }
 
-        persist_changed_artifact_observations(
-            &self.job_store,
-            &self.event_store,
-            &plan,
-            &live_inspections,
-            &reports,
-        )?;
-
-        serde_json::to_string(&plan)
+fn refresh_inventory(
+    service: &MachineInventoryService<ReadOnlyLibvirtProvider>,
     snapshot: &RwLock<WorkerSnapshot>,
     event_store: &EventStore,
 ) {
