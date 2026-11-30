@@ -420,20 +420,20 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         uuid.add_css_class("dim-label");
         card.append(&uuid);
 
-        let disks_heading = gtk::Label::builder()
-            .label("Disk attachments")
-            .xalign(0.0)
-            .build();
-        disks_heading.add_css_class("heading");
-        card.append(&disks_heading);
-
+        let disks_content = gtk::Box::new(gtk::Orientation::Vertical, 8);
         if machine.disks.is_empty() {
-            card.append(&metadata_label("No disk attachments reported"));
+            disks_content.append(&metadata_label("No disk attachments reported"));
         } else {
             for disk in &machine.disks {
-                card.append(&disk_card(machine.active, disk));
+                disks_content.append(&disk_card(machine.active, disk));
             }
         }
+
+        let disks_section =
+            gtk::Expander::new(Some(&format!("Disk attachments · {}", machine.disks.len())));
+        disks_section.set_expanded(false);
+        disks_section.set_child(Some(&disks_content));
+        card.append(&disks_section);
 
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&card));
