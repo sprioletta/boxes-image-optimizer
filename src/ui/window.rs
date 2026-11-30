@@ -26,7 +26,7 @@ pub fn present(application: &adw::Application) {
         recovery_status,
         recovery_list,
     ) = pages::jobs();
-    let (logs_page, logs_status, logs_list) = pages::logs();
+    let (logs_page, logs_status, logs_list, logs_copy_button) = pages::logs();
 
     stack.add_titled(&overview_page, Some("overview"), "Overview");
     stack.add_titled(&machines_page, Some("machines"), "Machines");
@@ -108,6 +108,7 @@ pub fn present(application: &adw::Application) {
 
     let (events, commands) = worker_client::spawn_client();
     let jobs_state: Rc<RefCell<Vec<worker_client::JobRecord>>> = Rc::new(RefCell::new(Vec::new()));
+    let logs_copy_text = Rc::new(RefCell::new(String::new()));
     let _ = commands.send(ClientCommand::LoadEvents);
     let _ = commands.send(ClientCommand::LoadJobs);
     let _ = commands.send(ClientCommand::LoadRecoveryPlan);
@@ -180,6 +181,8 @@ pub fn present(application: &adw::Application) {
             machines_list,
             logs_status,
             logs_list,
+            logs_copy_button: logs_copy_button.clone(),
+            logs_copy_text: Rc::clone(&logs_copy_text),
             jobs_status,
             jobs_list,
             job_detail,
@@ -190,6 +193,7 @@ pub fn present(application: &adw::Application) {
         },
     );
     connect_refresh_button(&refresh_button, commands);
+    connect_copy_logs(&logs_copy_button, logs_copy_text);
 
     window.present();
 }
@@ -200,12 +204,22 @@ fn connect_refresh_button(button: &gtk::Button, commands: Sender<ClientCommand>)
     });
 }
 
+fn connect_copy_logs(button: &gtk::Button, text: Rc<RefCell<String>>) {
+    button.connect_clicked(move |_| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.clipboard().set_text(&text.borrow());
+        }
+    });
+}
+
 struct WorkerUpdateTargets {
     overview_status: gtk::Label,
     machines_status: gtk::Label,
     machines_list: gtk::ListBox,
     logs_status: gtk::Label,
     logs_list: gtk::ListBox,
+    logs_copy_button: gtk::Button,
+    logs_copy_text: Rc<RefCell<String>>,
     jobs_status: gtk::Label,
     jobs_list: gtk::ListBox,
     job_detail: gtk::Label,
@@ -222,6 +236,8 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
         machines_list,
         logs_status,
         logs_list,
+        logs_copy_button,
+        logs_copy_text,
         jobs_status,
         jobs_list,
         job_detail,
@@ -249,9 +265,13 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     }
                 }
                 Ok(ClientEvent::Events(audit_events)) => {
+                    *logs_copy_text.borrow_mut() = pages::events_as_text(&audit_events);
+                    logs_copy_button.set_sensitive(!audit_events.is_empty());
                     pages::render_events(&logs_status, &logs_list, &audit_events);
                 }
                 Ok(ClientEvent::EventsUnavailable(message)) => {
+                    logs_copy_text.borrow_mut().clear();
+                    logs_copy_button.set_sensitive(false);
                     pages::show_events_unavailable(&logs_status, &logs_list, &message);
                 }
                 Ok(ClientEvent::Jobs(jobs)) => {
