@@ -223,7 +223,7 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
         let provenance = if machine.trust == "BoxesCreated" {
             "GNOME Boxes machine"
         } else {
-            "Unverified origin — read-only"
+            "Unverified origin · read-only"
         };
         let persistence = match machine.persistent {
             Some(true) => "Persistent",
@@ -231,45 +231,61 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             None => "Persistence unknown",
         };
 
-        let mut details = vec![
-            format!("{state} · {provenance} · {persistence}"),
-            format!("UUID: {}", machine.id),
-        ];
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        card.set_margin_top(14);
+        card.set_margin_bottom(14);
+        card.set_margin_start(16);
+        card.set_margin_end(16);
+        card.add_css_class("card");
+
+        let heading = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let name = gtk::Label::builder()
+            .label(&machine.name)
+            .xalign(0.0)
+            .hexpand(true)
+            .wrap(true)
+            .build();
+        name.add_css_class("title-4");
+        let state_label = metadata_label(state);
+        heading.append(&name);
+        heading.append(&state_label);
+        card.append(&heading);
+
+        let metadata = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        metadata.set_homogeneous(false);
+        metadata.append(&metadata_label(provenance));
+        metadata.append(&metadata_label("·"));
+        metadata.append(&metadata_label(persistence));
+        card.append(&metadata);
+
+        let uuid = gtk::Label::builder()
+            .label(&format!("UUID: {}", machine.id))
+            .xalign(0.0)
+            .selectable(true)
+            .wrap(true)
+            .build();
+        uuid.add_css_class("caption");
+        uuid.add_css_class("dim-label");
+        card.append(&uuid);
+
+        let disks_heading = gtk::Label::builder()
+            .label("Disk attachments")
+            .xalign(0.0)
+            .build();
+        disks_heading.add_css_class("heading");
+        card.append(&disks_heading);
 
         if machine.disks.is_empty() {
-            details.push("No disk attachments reported".to_owned());
+            card.append(&metadata_label("No disk attachments reported"));
+        } else {
+            for disk in &machine.disks {
+                card.append(&disk_card(machine.active, disk));
+            }
         }
 
-        for disk in &machine.disks {
-            let attachment = &disk.attachment;
-            let target = attachment
-                .target_device
-                .as_deref()
-                .unwrap_or(disk.id.as_str());
-            let bus = attachment.target_bus.as_deref().unwrap_or("bus unknown");
-            let format = attachment
-                .driver_format
-                .as_deref()
-                .unwrap_or("format unknown");
-            let source = attachment.source.as_deref().unwrap_or("source unavailable");
-            let eligibility = if disk.declared_candidate {
-                "Declared QCOW2 candidate — safety checks still required"
-            } else if machine.active {
-                "Unavailable while machine is running"
-            } else if attachment.read_only {
-                "Read-only attachment"
-            } else if attachment.device_type != "Disk" {
-                "Not a hard disk"
-            } else {
-                "Not currently eligible"
-            };
-            details.push(format!(
-                "{target} · {bus} · {format} · {}\n{source}\n{eligibility}",
-                attachment.source_type
-            ));
-        }
-
-        list.append(&list_row(&machine.name, &details.join("\n")));
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&card));
+        list.append(&row);
     }
 
     for issue in &inventory.issues {
@@ -279,6 +295,107 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             &issue.message,
         ));
     }
+}
+
+fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> gtk::Frame {
+    let attachment = &disk.attachment;
+    let target = attachment
+        .target_device
+        .as_deref()
+        .unwrap_or(disk.id.as_str());
+    let bus = attachment.target_bus.as_deref().unwrap_or("bus unknown");
+    let format = attachment
+        .driver_format
+        .as_deref()
+        .unwrap_or("format unknown");
+    let source = attachment.source.as_deref().unwrap_or("Source unavailable");
+    let device = match attachment.device_type.as_str() {
+        "Disk" => "Hard disk",
+        "Cdrom" => "Optical drive",
+        "Floppy" => "Floppy drive",
+        _ => "Other device",
+    };
+
+    let eligibility = if disk.declared_candidate {
+        "Declared QCOW2 candidate · safety checks still required"
+    } else if machine_active {
+        "Unavailable while the machine is running"
+    } else if attachment.read_only {
+        "Read-only attachment"
+    } else if attachment.device_type != "Disk" {
+        "Not a hard disk"
+    } else if attachment.source.is_none() {
+        "Source unavailable"
+    } else {
+        "Not a declared QCOW2 candidate"
+    };
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.set_margin_top(10);
+    content.set_margin_bottom(10);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+
+    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let target_label = gtk::Label::builder()
+        .label(target)
+        .xalign(0.0)
+        .hexpand(true)
+        .build();
+    target_label.add_css_class("heading");
+    heading.append(&target_label);
+    heading.append(&metadata_label(device));
+    content.append(&heading);
+
+    let properties = gtk::Label::builder()
+        .label(&format!(
+            "{} · {} · {} · {}",
+            bus, format, attachment.source_type, 
+            if attachment.read_only { "Read-only" } else { "Writable" }
+        ))
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    properties.add_css_class("caption");
+    properties.add_css_class("dim-label");
+    content.append(&properties);
+
+    let source_label = gtk::Label::builder()
+        .label(source)
+        .xalign(0.0)
+        .wrap(true)
+        .selectable(true)
+        .build();
+    content.append(&source_label);
+
+    let eligibility_label = gtk::Label::builder()
+        .label(eligibility)
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    eligibility_label.add_css_class("caption");
+    if disk.declared_candidate {
+        eligibility_label.add_css_class("warning");
+    } else {
+        eligibility_label.add_css_class("dim-label");
+    }
+    content.append(&eligibility_label);
+
+    let frame = gtk::Frame::new(None);
+    frame.add_css_class("card");
+    frame.set_child(Some(&content));
+    frame
+}
+
+fn metadata_label(text: &str) -> gtk::Label {
+    let label = gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    label.add_css_class("caption");
+    label.add_css_class("dim-label");
+    label
 }
 
 pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEvent]) {
@@ -374,7 +491,7 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         .unwrap_or_default();
 
     label.set_text(&format!(
-        "Worker API {}: {} · {} verified machine(s) · {} declared QCOW2 candidate(s){}{}",
+        "Worker API {}: {} · {} GNOME Boxes machine(s) · {} declared QCOW2 candidate(s){}{}",
         snapshot.api_version, snapshot.status, verified, candidates, refresh, error
     ));
 }
