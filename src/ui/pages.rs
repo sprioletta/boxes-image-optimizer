@@ -578,8 +578,8 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             .map(|value| value.to_string())
             .unwrap_or_else(|| format!("Unix ms: {}", event.timestamp_unix_millis));
         let title = format!(
-            "#{} · {} · {} · {}",
-            event.sequence, event.severity, event.component, event.code
+            "#{} · {} · {}",
+            event.sequence, event.component, event.code
         );
         let mut details = vec![timestamp, event.message.clone()];
         if let Some(job_id) = event.job_id.as_deref() {
@@ -611,12 +611,23 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             content.set_margin_start(14);
             content.set_margin_end(14);
 
-            let heading = gtk::Label::builder()
+            let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let title_label = gtk::Label::builder()
                 .label(&title)
                 .xalign(0.0)
+                .hexpand(true)
                 .wrap(true)
                 .build();
-            heading.add_css_class("heading");
+            title_label.add_css_class("heading");
+
+            let severity_label = metadata_label(&event.severity);
+            match event.severity.as_str() {
+                "ERROR" => severity_label.add_css_class("error"),
+                "WARN" => severity_label.add_css_class("warning"),
+                _ => {}
+            }
+            heading.append(&title_label);
+            heading.append(&severity_label);
 
             let detail = gtk::Label::builder()
                 .label(details.join("\n"))
