@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 const DIRECTORY_MODE: libc::mode_t = 0o700;
 const DATABASE_MODE: libc::mode_t = 0o600;
@@ -65,6 +65,9 @@ pub fn open_database(path: &Path) -> Result<(Connection, File), String> {
             "cannot secure database permissions: {}",
             io::Error::last_os_error()
         ));
+    }
+    for suffix in ["-wal", "-shm", "-journal"] {
+        validate_sidecar(directory_fd, file_name.as_bytes(), suffix)?;
     }
 
     // SQLite appends -wal and -shm to this pathname. Since the directory fd
@@ -184,6 +187,37 @@ fn open_or_create_directory(path: &Path) -> Result<File, String> {
     Ok(current)
 }
 
+fn validate_sidecar(directory_fd: libc::c_int, database_name: &[u8], suffix: &str) -> Result<(), String> {
+    let mut name = database_name.to_vec();
+    name.extend_from_slice(suffix.as_bytes());
+    let name = CString::new(name).map_err(|_| "SQLite sidecar name contains a NUL byte".to_owned())?;
+    let fd = unsafe {
+        libc::openat(
+            directory_fd,
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        )
+    };
+    if fd < 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::NotFound {
+            return Ok(());
+        }
+        return Err(format!("cannot securely inspect SQLite sidecar: {error}"));
+    }
+    let sidecar = unsafe { File::from_raw_fd(fd) };
+    let mut metadata: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd, &mut metadata) } != 0 {
+        return Err(format!("cannot inspect SQLite sidecar: {}", io::Error::last_os_error()));
+    }
+    validate_database_stat(&metadata)?;
+    if unsafe { libc::fchmod(fd, DATABASE_MODE) } != 0 {
+        return Err(format!("cannot secure SQLite sidecar permissions: {}", io::Error::last_os_error()));
+    }
+    drop(sidecar);
+    Ok(())
+}
+
 fn validate_database_stat(metadata: &libc::stat) -> Result<(), String> {
     if (metadata.st_mode & libc::S_IFMT) != libc::S_IFREG {
         return Err("database path is not a regular file".to_owned());
@@ -200,6 +234,7 @@ fn validate_database_stat(metadata: &libc::stat) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -272,6 +307,20 @@ mod tests {
         let link = directory.join("link");
         symlink(&real, &link).unwrap();
         assert!(open_database(&link.join("database.sqlite3")).is_err());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn rejects_symlinked_sqlite_sidecars() {
+        let directory = private_test_dir();
+        let target = directory.join("outside");
+        let database = directory.join("audit.sqlite3");
+        let wal = directory.join("audit.sqlite3-wal");
+        std::fs::write(&target, b"do-not-touch").unwrap();
+        symlink(&target, &wal).unwrap();
+
+        assert!(open_database(&database).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"do-not-touch");
         std::fs::remove_dir_all(directory).unwrap();
     }
 
