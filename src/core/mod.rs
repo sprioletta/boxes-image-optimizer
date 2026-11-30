@@ -15,3 +15,4 @@ pub mod compression;
 pub mod optimizer;
 pub mod recovery;
 pub mod recovery_coordinator;
+pub mod secure_sqlite;
