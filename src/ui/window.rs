@@ -23,8 +23,6 @@ pub fn present(application: &adw::Application) {
         jobs_list,
         job_detail,
         job_history,
-        jobs_copy_button,
-        jobs_copy_text,
         recovery_status,
         recovery_list,
         jobs_copy_button,
