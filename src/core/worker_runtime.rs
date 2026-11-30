@@ -286,16 +286,20 @@ impl WorkerRuntime {
                 JobState::Interrupted | JobState::RecoveryRequired
             )
         }) {
-            let artifacts = self
-                .job_store
-                .list_artifacts(&job.id)
-                .map_err(|error| format!("cannot load artifact manifest for job {}: {error}", job.id))?;
+            let artifacts = self.job_store.list_artifacts(&job.id).map_err(|error| {
+                format!("cannot load artifact manifest for job {}: {error}", job.id)
+            })?;
             manifests.insert(job.id.clone(), artifacts);
 
             let latest_report = self
                 .job_store
                 .list_artifact_inspection_reports(&job.id, 1)
-                .map_err(|error| format!("cannot load artifact inspection history for job {}: {error}", job.id))?
+                .map_err(|error| {
+                    format!(
+                        "cannot load artifact inspection history for job {}: {error}",
+                        job.id
+                    )
+                })?
                 .into_iter()
                 .next();
             if let Some(report) = latest_report {
@@ -303,12 +307,7 @@ impl WorkerRuntime {
             }
         }
 
-        let plan = RecoveryCoordinator::build(
-            &jobs,
-            inventory.as_ref(),
-            &manifests,
-            &reports,
-        );
+        let plan = RecoveryCoordinator::build(&jobs, inventory.as_ref(), &manifests, &reports);
         serde_json::to_string(&plan)
             .map_err(|error| format!("cannot serialize recovery plan: {error}"))
     }

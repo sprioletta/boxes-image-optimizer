@@ -84,11 +84,8 @@ impl RecoveryCoordinator {
             })
             .map(|job| {
                 let manifest = manifests.get(&job.id).map(Vec::as_slice).unwrap_or(&[]);
-                let artifact_inspection = assess_artifact_inspection(
-                    &job.id,
-                    manifest,
-                    reports.get(&job.id),
-                );
+                let artifact_inspection =
+                    assess_artifact_inspection(&job.id, manifest, reports.get(&job.id));
 
                 let Some(inventory) = inventory else {
                     return RecoveryPlanEntry {
@@ -170,7 +167,9 @@ fn assess_artifact_inspection(
                 manifest_artifact_count: manifest.len(),
                 inspected_artifact_count: 0,
                 inspected_at_ms: Some(record.inspected_at_ms),
-                reasons: vec![format!("latest artifact inspection report is invalid: {error}")],
+                reasons: vec![format!(
+                    "latest artifact inspection report is invalid: {error}"
+                )],
             };
         }
     };
@@ -378,7 +377,10 @@ mod tests {
     fn latest_empty_manifest_report_is_distinguished_from_no_report() {
         let jobs = vec![job("interrupted", JobState::Interrupted)];
         let mut reports = HashMap::new();
-        reports.insert("interrupted".to_owned(), empty_report("interrupted", "report-1"));
+        reports.insert(
+            "interrupted".to_owned(),
+            empty_report("interrupted", "report-1"),
+        );
 
         let plan = RecoveryCoordinator::build(&jobs, None, &HashMap::new(), &reports);
 
@@ -386,7 +388,10 @@ mod tests {
             plan.entries[0].artifact_inspection.state,
             ArtifactInspectionState::ManifestEmpty
         );
-        assert_eq!(plan.entries[0].artifact_inspection.inspected_at_ms, Some(123));
+        assert_eq!(
+            plan.entries[0].artifact_inspection.inspected_at_ms,
+            Some(123)
+        );
     }
 
     #[test]
@@ -402,7 +407,10 @@ mod tests {
         let mut manifests = HashMap::new();
         manifests.insert("interrupted".to_owned(), vec![artifact]);
         let mut reports = HashMap::new();
-        reports.insert("interrupted".to_owned(), empty_report("interrupted", "report-old"));
+        reports.insert(
+            "interrupted".to_owned(),
+            empty_report("interrupted", "report-old"),
+        );
 
         let plan = RecoveryCoordinator::build(&jobs, None, &manifests, &reports);
 
@@ -462,7 +470,8 @@ mod tests {
             ArtifactInspectionState::MetadataOnly
         );
         assert!(
-            plan.entries[0].artifact_inspection.reasons[0].contains("integrity have not been verified")
+            plan.entries[0].artifact_inspection.reasons[0]
+                .contains("integrity have not been verified")
         );
         assert_ne!(
             plan.entries[0].disposition,
