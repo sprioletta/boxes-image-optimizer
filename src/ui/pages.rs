@@ -169,10 +169,6 @@ fn info_menu_button(tooltip: &str, popover: &gtk::Popover) -> gtk::MenuButton {
     button
 }
 
-fn return_with_issue_count(count: usize) -> String {
-    format!("{count} discovery issues")
-}
-
 fn overview_caption(text: &str) -> gtk::Label {
     let label = gtk::Label::builder()
         .label(text)
@@ -1539,13 +1535,12 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
         .inventory_freshness
         .set_text(&format!("Last scan: {freshness}"));
     let issue_count = inventory.issues.len();
-    metrics.inventory_health.set_text(if issue_count == 0 {
-        "No discovery issues"
-    } else if issue_count == 1 {
-        "1 discovery issue"
-    } else {
-        return_with_issue_count(issue_count)
-    });
+    let health_text = match issue_count {
+        0 => "No discovery issues".to_owned(),
+        1 => "1 discovery issue".to_owned(),
+        count => format!("{count} discovery issues"),
+    };
+    metrics.inventory_health.set_text(&health_text);
     set_status_tone(
         &metrics.inventory_health,
         if issue_count == 0 { "success" } else { "warning" },
