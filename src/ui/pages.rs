@@ -55,6 +55,7 @@ pub fn jobs() -> (
     gtk::ListBox,
     gtk::Label,
     gtk::ListBox,
+    gtk::Button,
 ) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
     page.set_margin_top(18);
@@ -274,15 +275,15 @@ pub fn render_job_detail(
 
 pub fn job_as_text(job: &JobRecord, transitions: &[JobTransition]) -> String {
     let mut output = format!(
-        "Job report\\n\\
-         ID: {}\\n\\
-         State: {}\\n\\
-         Machine: {}\\n\\
-         Disk: {}\\n\\
-         Source path: {}\\n\\
-         Fingerprint: {}\\n\\
-         Created: {}\\n\\
-         Last updated: {}\\n",
+        "Job report\n\
+         ID: {}\n\
+         State: {}\n\
+         Machine: {}\n\
+         Disk: {}\n\
+         Source path: {}\n\
+         Fingerprint: {}\n\
+         Created: {}\n\
+         Last updated: {}\n",
         job.id,
         format_job_state(&job.state),
         job.machine_id,
@@ -293,11 +294,11 @@ pub fn job_as_text(job: &JobRecord, transitions: &[JobTransition]) -> String {
         format_unix_millis(job.updated_at_ms)
     );
     if let Some(error) = job.error.as_deref() {
-        output.push_str(&format!("\\nReported error: {error}\\n"));
+        output.push_str(&format!("\nReported error: {error}\n"));
     }
-    output.push_str("\\nTransition history\\n");
+    output.push_str("\nTransition history\n");
     if transitions.is_empty() {
-        output.push_str("No transitions recorded.\\n");
+        output.push_str("No transitions recorded.\n");
     } else {
         for transition in transitions {
             let from = transition
@@ -305,12 +306,9 @@ pub fn job_as_text(job: &JobRecord, transitions: &[JobTransition]) -> String {
                 .as_deref()
                 .map(format_job_state)
                 .unwrap_or_else(|| "Initial state".to_owned());
-            let detail = transition
-                .detail
-                .as_deref()
-                .unwrap_or("No additional details");
+            let detail = transition.detail.as_deref().unwrap_or("No additional details");
             output.push_str(&format!(
-                "#{} · {} → {} · {} · {}\\n",
+                "#{} · {} → {} · {} · {}\n",
                 transition.sequence,
                 from,
                 format_job_state(&transition.to_state),
