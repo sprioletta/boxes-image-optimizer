@@ -110,6 +110,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     eprintln!("Boxes Image Optimizer worker is shutting down cleanly.");
     drop(_connection);
-    drop(api);
     Ok(())
 }
