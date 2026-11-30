@@ -44,7 +44,9 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         .column_homogeneous(true)
         .hexpand(true)
         .build();
-    for (column, card) in [worker_card, machines_card, attention_jobs_card]
+    // GTK widgets are reference-counted; retain our handle to worker_card
+    // so the diagnostics menu can be added after the card enters the grid.
+    for (column, card) in [worker_card.clone(), machines_card, attention_jobs_card]
         .into_iter()
         .enumerate()
     {
