@@ -633,7 +633,11 @@ mod tests {
                 "disposition": "manual_intervention_required",
                 "token": "first-secret"
             });
-            assert!(store.append_if_context_changed_for_job_code(first).unwrap());
+            assert!(
+                store
+                    .append_if_context_changed_for_job_code(first)
+                    .unwrap()
+            );
 
             let mut redacted_equivalent = NewAuditEvent::new(
                 "WARN",
