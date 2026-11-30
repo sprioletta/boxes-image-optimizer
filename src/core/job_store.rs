@@ -162,7 +162,8 @@ impl JobStore {
                     Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
                 })
                 .map_err(|e| e.to_string())?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?
         };
 
         for (id, state_text) in &active {
@@ -375,8 +376,10 @@ mod tests {
     fn restart_marks_active_jobs_interrupted_but_preserves_queued_jobs() {
         let p = p();
         let s = JobStore::open(&p).unwrap();
-        s.create_queued("queued", "m", "d", "/queued", "fp").unwrap();
-        s.create_queued("active", "m", "d", "/active", "fp").unwrap();
+        s.create_queued("queued", "m", "d", "/queued", "fp")
+            .unwrap();
+        s.create_queued("active", "m", "d", "/active", "fp")
+            .unwrap();
         s.transition("active", JobState::Validating, None).unwrap();
         s.transition("active", JobState::Preparing, None).unwrap();
 
@@ -386,9 +389,20 @@ mod tests {
 
         let history = s.transitions("active").unwrap();
         assert_eq!(history.len(), 4);
-        assert_eq!(history.last().unwrap().from_state, Some(JobState::Preparing));
+        assert_eq!(
+            history.last().unwrap().from_state,
+            Some(JobState::Preparing)
+        );
         assert_eq!(history.last().unwrap().to_state, JobState::Interrupted);
-        assert!(history.last().unwrap().detail.as_deref().unwrap().contains("reconciliation"));
+        assert!(
+            history
+                .last()
+                .unwrap()
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("reconciliation")
+        );
 
         assert_eq!(s.interrupt_active_jobs_after_restart().unwrap(), 0);
         drop(s);
