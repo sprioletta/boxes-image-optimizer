@@ -81,10 +81,8 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     let (issues_card, discovery_issues) =
         metric_card("dialog-warning-symbolic", "Discovery issues", "—");
     let (queued_card, queued_jobs) = metric_card("view-list-bullet-symbolic", "Queued", "—");
-    let (completed_card, completed_jobs) =
-        metric_card("emblem-ok-symbolic", "Completed", "—");
-    let (cancelled_card, cancelled_jobs) =
-        metric_card("process-stop-symbolic", "Cancelled", "—");
+    let (completed_card, completed_jobs) = metric_card("emblem-ok-symbolic", "Completed", "—");
+    let (cancelled_card, cancelled_jobs) = metric_card("process-stop-symbolic", "Cancelled", "—");
     let (failed_card, failed_jobs) = metric_card("dialog-error-symbolic", "Failed", "—");
     let (interrupted_card, interrupted_jobs) =
         metric_card("media-playback-pause-symbolic", "Interrupted", "—");
@@ -1535,19 +1533,35 @@ pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]
     let count = |state: &str| jobs.iter().filter(|job| job.state == state).count();
     let completed = jobs
         .iter()
-        .filter(|job| matches!(job.state.as_str(), "completed" | "recovered" | "rolled_back"))
+        .filter(|job| {
+            matches!(
+                job.state.as_str(),
+                "completed" | "recovered" | "rolled_back"
+            )
+        })
         .count();
     let recovery = jobs
         .iter()
-        .filter(|job| matches!(job.state.as_str(), "recovery_required" | "manual_intervention_required"))
+        .filter(|job| {
+            matches!(
+                job.state.as_str(),
+                "recovery_required" | "manual_intervention_required"
+            )
+        })
         .count();
     metrics.active_jobs.set_text(&format!("{active} active"));
-    metrics.attention_jobs.set_text(&format!("{attention} jobs needing attention"));
+    metrics
+        .attention_jobs
+        .set_text(&format!("{attention} jobs needing attention"));
     metrics.queued_jobs.set_text(&count("queued").to_string());
     metrics.completed_jobs.set_text(&completed.to_string());
-    metrics.cancelled_jobs.set_text(&count("cancelled").to_string());
+    metrics
+        .cancelled_jobs
+        .set_text(&count("cancelled").to_string());
     metrics.failed_jobs.set_text(&count("failed").to_string());
-    metrics.interrupted_jobs.set_text(&count("interrupted").to_string());
+    metrics
+        .interrupted_jobs
+        .set_text(&count("interrupted").to_string());
     metrics.recovery_jobs.set_text(&recovery.to_string());
     set_status_tone(
         &metrics.attention_jobs,
