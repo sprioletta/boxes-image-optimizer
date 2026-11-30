@@ -161,8 +161,8 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         .unwrap_or_default();
 
     label.set_text(&format!(
-        "Worker: {} · {} verified machine(s) · {} declared QCOW2 candidate(s){}{}",
-        snapshot.status, verified, candidates, refresh, error
+        "Worker API {}: {} · {} verified machine(s) · {} declared QCOW2 candidate(s){}{}",
+        snapshot.api_version, snapshot.status, verified, candidates, refresh, error
     ));
 }
 
