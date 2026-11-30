@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::json;
 
-use super::artifact_inspection::inspect_manifest;
+use super::artifact_inspection::{ArtifactInspectionReport, inspect_manifest};
 use super::event_store::{EventStore, NewAuditEvent};
 use super::job_store::{JobStore, JobTransition, WorkerHeartbeat};
 use super::jobs::JobState;
@@ -279,6 +279,7 @@ impl WorkerRuntime {
         let jobs = self.job_store.list(200)?;
         let mut manifests = HashMap::new();
         let mut reports = HashMap::new();
+        let mut live_inspections: HashMap<String, ArtifactInspectionReport> = HashMap::new();
 
         for job in jobs.iter().filter(|job| {
             matches!(
@@ -289,6 +290,8 @@ impl WorkerRuntime {
             let artifacts = self.job_store.list_artifacts(&job.id).map_err(|error| {
                 format!("cannot load artifact manifest for job {}: {error}", job.id)
             })?;
+            let live_inspection = inspect_manifest(&job.id, &artifacts);
+            live_inspections.insert(job.id.clone(), live_inspection);
             manifests.insert(job.id.clone(), artifacts);
 
             let latest_report = self
@@ -307,7 +310,13 @@ impl WorkerRuntime {
             }
         }
 
-        let plan = RecoveryCoordinator::build(&jobs, inventory.as_ref(), &manifests, &reports);
+        let plan = RecoveryCoordinator::build_with_live_inspections(
+            &jobs,
+            inventory.as_ref(),
+            &manifests,
+            &reports,
+            &live_inspections,
+        );
         serde_json::to_string(&plan)
             .map_err(|error| format!("cannot serialize recovery plan: {error}"))
     }
