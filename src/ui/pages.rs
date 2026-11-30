@@ -85,8 +85,7 @@ pub fn jobs() -> (
     copy_job_button.set_sensitive(false);
     detail_heading.append(&detail_title);
     detail_heading.append(&copy_job_button);
-    let detail =
-        body_label("Select a job to view its authoritative state and metadata.");
+    let detail = body_label("Select a job to view its authoritative state and metadata.");
     let history_heading = gtk::Label::builder()
         .label("Transition history")
         .xalign(0.0)
@@ -306,7 +305,10 @@ pub fn job_as_text(job: &JobRecord, transitions: &[JobTransition]) -> String {
                 .as_deref()
                 .map(format_job_state)
                 .unwrap_or_else(|| "Initial state".to_owned());
-            let detail = transition.detail.as_deref().unwrap_or("No additional details");
+            let detail = transition
+                .detail
+                .as_deref()
+                .unwrap_or("No additional details");
             output.push_str(&format!(
                 "#{} · {} → {} · {} · {}\\n",
                 transition.sequence,
