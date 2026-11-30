@@ -13,3 +13,4 @@ pub mod worker_runtime;
 pub mod compression;
 pub mod optimizer;
 pub mod recovery;
+pub mod recovery_coordinator;
