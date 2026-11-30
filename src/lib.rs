@@ -4,3 +4,4 @@
 //! without starting the GTK application.
 
 pub mod core;
+pub mod ui;
