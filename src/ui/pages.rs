@@ -34,7 +34,7 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     // is the worker ready, how many machines are available, and is attention needed?
     let (worker_card, worker_status) = metric_card("Worker status", "Connecting…");
     let (machines_card, machines) = metric_card("Machines", "—");
-    let (attention_jobs_card, attention_jobs) = metric_card("Needs attention", "—");
+    let (attention_jobs_card, attention_jobs) = metric_card("Jobs needing attention", "—");
 
     let primary_grid = gtk::Grid::builder()
         .column_spacing(12)
@@ -93,18 +93,15 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     jobs_section.append(&active_jobs_card);
     secondary_content.append(&jobs_section);
 
-    let diagnostics_heading = gtk::Label::builder()
-        .label("Diagnostics")
-        .xalign(0.0)
-        .build();
-    diagnostics_heading.add_css_class("heading");
-    secondary_content.append(&diagnostics_heading);
-    secondary_content.append(&diagnostics_expander);
     let secondary_expander = gtk::Expander::new(Some("More details"));
     secondary_expander.set_expanded(false);
     secondary_expander.set_child(Some(&secondary_content));
     secondary_expander.set_margin_top(4);
     page.append(&secondary_expander);
+
+    // Technical diagnostics are a separate, optional level—not nested inside
+    // the operational details section.
+    page.append(&diagnostics_expander);
 
     let metrics = OverviewMetrics {
         machines,
@@ -1238,61 +1235,21 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
     let heartbeat_section = append_status_section(details, "Heartbeat");
     append_status_detail(&heartbeat_section, "Health", &format_job_state(heartbeat));
 
-    let inventory_section = append_status_section(details, "Inventory");
+    let runtime = append_status_section(details, "Runtime");
     if let Some(inventory) = snapshot.inventory.as_ref() {
-        let discovered = inventory.machines.len();
-        let verified = inventory
-            .machines
-            .iter()
-            .filter(|machine| machine.trust == "BoxesCreated")
-            .count();
-        let candidates = inventory
-            .machines
-            .iter()
-            .flat_map(|machine| machine.disks.iter())
-            .filter(|disk| disk.declared_candidate)
-            .count();
-        append_status_detail(
-            &inventory_section,
-            "Machines discovered",
-            &discovered.to_string(),
-        );
-        append_status_detail(
-            &inventory_section,
-            "Verified GNOME Boxes",
-            &verified.to_string(),
-        );
-        append_status_detail(
-            &inventory_section,
-            "Declared QCOW2 candidates",
-            &candidates.to_string(),
-        );
-        append_status_detail(
-            &inventory_section,
-            "Discovery issues",
-            &inventory.issues.len().to_string(),
-        );
-        append_status_detail(
-            &inventory_section,
-            "Libvirt connection",
-            &inventory.connection_uri,
-        );
+        append_status_detail(&runtime, "Libvirt connection", &inventory.connection_uri);
     } else {
-        append_status_detail(
-            &inventory_section,
-            "Availability",
-            "Inventory is not available yet",
-        );
+        append_status_detail(&runtime, "Libvirt connection", "Not available");
     }
-
-    let activity = append_status_section(details, "Worker activity");
     let refresh = snapshot
         .last_refresh_unix_seconds
         .map(format_unix_seconds)
         .unwrap_or_else(|| "Not reported".to_owned());
-    append_status_detail(&activity, "Last refresh", &refresh);
+    append_status_detail(&runtime, "Last inventory refresh", &refresh);
+
     if let Some(message) = snapshot.last_error.as_deref() {
-        append_status_detail(&activity, "Last error", message);
+        let issue = append_status_section(details, "Last reported error");
+        append_status_detail(&issue, "Message", message);
     }
 }
 
