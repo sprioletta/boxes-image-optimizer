@@ -1835,7 +1835,11 @@ mod tests {
         );
 
         let error = result.expect_err("installation and restoration must fail");
-        assert!(error.contains("automatic restoration failed"));
+        assert!(
+            error.contains("automatic restoration failed"),
+            "unexpected error: {error}; rename attempts: {}",
+            rename_calls.load(Ordering::SeqCst)
+        );
         assert!(
             !image.exists(),
             "original path must not contain compressed output"
