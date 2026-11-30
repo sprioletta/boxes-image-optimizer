@@ -261,6 +261,73 @@ mod tests {
     }
 
     #[test]
+    fn exhaustive_transition_matrix_rejects_every_unlisted_transition() {
+        let states = [
+            Queued,
+            Validating,
+            Preparing,
+            BackingUp,
+            Compressing,
+            Verifying,
+            Installing,
+            Completed,
+            Failed,
+            Cancelled,
+            Interrupted,
+            RecoveryRequired,
+            Recovered,
+            RolledBack,
+            ManualInterventionRequired,
+        ];
+        let allowed = [
+            (Queued, Validating),
+            (Queued, Cancelled),
+            (Queued, Failed),
+            (Validating, Preparing),
+            (Validating, Failed),
+            (Validating, Cancelled),
+            (Validating, Interrupted),
+            (Validating, RecoveryRequired),
+            (Preparing, BackingUp),
+            (Preparing, Failed),
+            (Preparing, Cancelled),
+            (Preparing, Interrupted),
+            (Preparing, RecoveryRequired),
+            (BackingUp, Compressing),
+            (BackingUp, Failed),
+            (BackingUp, Cancelled),
+            (BackingUp, Interrupted),
+            (BackingUp, RecoveryRequired),
+            (Compressing, Verifying),
+            (Compressing, Failed),
+            (Compressing, Cancelled),
+            (Compressing, Interrupted),
+            (Compressing, RecoveryRequired),
+            (Verifying, Installing),
+            (Verifying, Failed),
+            (Verifying, Interrupted),
+            (Verifying, RecoveryRequired),
+            (Installing, Completed),
+            (Installing, Failed),
+            (Installing, Interrupted),
+            (Installing, RecoveryRequired),
+            (Interrupted, RecoveryRequired),
+            (Interrupted, ManualInterventionRequired),
+            (RecoveryRequired, ManualInterventionRequired),
+        ];
+
+        for from in states {
+            for to in states {
+                assert_eq!(
+                    from.allows(to),
+                    allowed.contains(&(from, to)),
+                    "unexpected transition policy for {from:?} -> {to:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn cancellation_is_restricted_to_pre_install_states() {
         assert!(Queued.cancellation_allowed());
         assert!(Validating.cancellation_allowed());
