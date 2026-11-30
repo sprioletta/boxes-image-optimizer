@@ -1,0 +1,121 @@
+//! Persistent-job domain primitives and transition policy.
+//!
+//! This module intentionally contains no filesystem mutation, libvirt, QEMU,
+//! SQLite or GTK code. It defines the state vocabulary and validates transitions
+//! before the worker persistence layer is implemented.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    Queued,
+    Validating,
+    Preparing,
+    BackingUp,
+    Compressing,
+    Verifying,
+    Installing,
+    Completed,
+    Failed,
+    Cancelled,
+    Interrupted,
+    RecoveryRequired,
+    Recovered,
+    RolledBack,
+    ManualInterventionRequired,
+}
+
+impl JobState {
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            Self::Completed
+                | Self::Failed
+                | Self::Cancelled
+                | Self::Recovered
+                | Self::RolledBack
+                | Self::ManualInterventionRequired
+        )
+    }
+
+    /// Whether cancellation can be accepted without crossing the installation
+    /// boundary. Installation and recovery states cannot be cancelled.
+    pub fn cancellation_allowed(self) -> bool {
+        matches!(
+            self,
+            Self::Queued | Self::Validating | Self::Preparing | Self::BackingUp | Self::Compressing
+        )
+    }
+
+    /// Validate one state transition. Recovery transitions are intentionally
+    /// explicit; an interrupted job must not be resumed by guessing.
+    pub fn allows(self, next: Self) -> bool {
+        use JobState::*;
+        match self {
+            Queued => matches!(next, Validating | Cancelled | Failed | Interrupted),
+            Validating => matches!(next, Preparing | Failed | Cancelled | Interrupted | RecoveryRequired),
+            Preparing => matches!(next, BackingUp | Failed | Cancelled | Interrupted | RecoveryRequired),
+            BackingUp => matches!(next, Compressing | Failed | Cancelled | Interrupted | RecoveryRequired),
+            Compressing => matches!(next, Verifying | Failed | Cancelled | Interrupted | RecoveryRequired),
+            Verifying => matches!(next, Installing | Failed | Interrupted | RecoveryRequired),
+            Installing => matches!(next, Completed | Failed | Interrupted | RecoveryRequired),
+            Interrupted => matches!(next, Validating | RecoveryRequired | Recovered | RolledBack | ManualInterventionRequired),
+            RecoveryRequired => matches!(next, Recovered | RolledBack | ManualInterventionRequired),
+            Failed | Cancelled | Completed | Recovered | RolledBack | ManualInterventionRequired => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JobState::*;
+
+    #[test]
+    fn accepts_only_forward_workflow_transitions() {
+        assert!(Queued.allows(Validating));
+        assert!(Validating.allows(Preparing));
+        assert!(Preparing.allows(BackingUp));
+        assert!(BackingUp.allows(Compressing));
+        assert!(Compressing.allows(Verifying));
+        assert!(Verifying.allows(Installing));
+        assert!(Installing.allows(Completed));
+        assert!(!Completed.allows(Validating));
+        assert!(!Compressing.allows(Preparing));
+        assert!(!Queued.allows(Completed));
+    }
+
+    #[test]
+    fn cancellation_is_restricted_to_pre_install_states() {
+        assert!(Queued.cancellation_allowed());
+        assert!(Validating.cancellation_allowed());
+        assert!(Preparing.cancellation_allowed());
+        assert!(BackingUp.cancellation_allowed());
+        assert!(Compressing.cancellation_allowed());
+        assert!(!Verifying.cancellation_allowed());
+        assert!(!Installing.cancellation_allowed());
+        assert!(!RecoveryRequired.cancellation_allowed());
+    }
+
+    #[test]
+    fn interruption_requires_explicit_recovery_or_safe_terminal_resolution() {
+        assert!(Interrupted.allows(RecoveryRequired));
+        assert!(Interrupted.allows(Recovered));
+        assert!(Interrupted.allows(RolledBack));
+        assert!(Interrupted.allows(ManualInterventionRequired));
+        assert!(!Interrupted.allows(Completed));
+        assert!(RecoveryRequired.allows(RolledBack));
+        assert!(!RecoveryRequired.allows(Compressing));
+    }
+
+    #[test]
+    fn terminal_states_are_immutable() {
+        for state in [Completed, Failed, Cancelled, Recovered, RolledBack, ManualInterventionRequired] {
+            assert!(state.is_terminal());
+            assert!(!state.allows(Validating));
+        }
+        assert!(!Queued.is_terminal());
+        assert!(!Interrupted.is_terminal());
+        assert!(!RecoveryRequired.is_terminal());
+    }
+}
