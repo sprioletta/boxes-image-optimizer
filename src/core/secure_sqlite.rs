@@ -187,10 +187,15 @@ fn open_or_create_directory(path: &Path) -> Result<File, String> {
     Ok(current)
 }
 
-fn validate_sidecar(directory_fd: libc::c_int, database_name: &[u8], suffix: &str) -> Result<(), String> {
+fn validate_sidecar(
+    directory_fd: libc::c_int,
+    database_name: &[u8],
+    suffix: &str,
+) -> Result<(), String> {
     let mut name = database_name.to_vec();
     name.extend_from_slice(suffix.as_bytes());
-    let name = CString::new(name).map_err(|_| "SQLite sidecar name contains a NUL byte".to_owned())?;
+    let name =
+        CString::new(name).map_err(|_| "SQLite sidecar name contains a NUL byte".to_owned())?;
     let fd = unsafe {
         libc::openat(
             directory_fd,
@@ -208,11 +213,17 @@ fn validate_sidecar(directory_fd: libc::c_int, database_name: &[u8], suffix: &st
     let sidecar = unsafe { File::from_raw_fd(fd) };
     let mut metadata: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstat(fd, &mut metadata) } != 0 {
-        return Err(format!("cannot inspect SQLite sidecar: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "cannot inspect SQLite sidecar: {}",
+            io::Error::last_os_error()
+        ));
     }
     validate_database_stat(&metadata)?;
     if unsafe { libc::fchmod(fd, DATABASE_MODE) } != 0 {
-        return Err(format!("cannot secure SQLite sidecar permissions: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "cannot secure SQLite sidecar permissions: {}",
+            io::Error::last_os_error()
+        ));
     }
     drop(sidecar);
     Ok(())
@@ -234,8 +245,8 @@ fn validate_database_stat(metadata: &libc::stat) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn private_test_dir() -> PathBuf {
