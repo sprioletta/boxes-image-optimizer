@@ -216,6 +216,29 @@ mod tests {
     }
 
     #[test]
+    fn rejects_symlink_in_ancestor_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "boxes-worker-ancestor-symlink-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let target = root.join("target");
+        let parent = root.join("parent");
+        std::fs::create_dir_all(&target).unwrap();
+        std::os::unix::fs::symlink(&target, &parent).unwrap();
+
+        assert!(WorkerLease::acquire_at(&parent.join("nested/worker.lock")).is_err());
+        assert!(!target.join("nested").exists());
+
+        std::fs::remove_file(&parent).unwrap();
+        std::fs::remove_dir(&target).unwrap();
+        std::fs::remove_dir(&root).unwrap();
+    }
+
+    #[test]
     fn rejected_hard_link_does_not_change_target_permissions() {
         use std::os::unix::fs::PermissionsExt;
 
