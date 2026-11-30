@@ -207,6 +207,86 @@ mod tests {
         ))
     }
 
+
+    #[test]
+    fn inspects_only_artifacts_bound_to_the_requested_job() {
+        let path = temp_path("manifest-backup");
+        std::fs::write(&path, b"manifest-artifact").unwrap();
+        let record = ArtifactRecord {
+            id: "artifact-1".to_owned(),
+            job_id: "job-1".to_owned(),
+            kind: ArtifactKind::Backup,
+            path: path.to_string_lossy().into_owned(),
+            recorded_at_ms: 1,
+        };
+
+        let report = inspect_manifest("job-1", std::slice::from_ref(&record));
+
+        assert_eq!(report.api_version, ARTIFACT_INSPECTION_API_VERSION);
+        assert_eq!(report.job_id, "job-1");
+        assert_eq!(report.entries.len(), 1);
+        assert_eq!(report.entries[0].artifact_id, "artifact-1");
+        assert_eq!(
+            report.entries[0].inspection.status,
+            ArtifactStatus::VerifiedRegularFileMetadata
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn rejects_manifest_entries_from_another_job_without_touching_the_path() {
+        let path = temp_path("wrong-job");
+        let record = ArtifactRecord {
+            id: "artifact-foreign".to_owned(),
+            job_id: "job-other".to_owned(),
+            kind: ArtifactKind::Backup,
+            path: path.to_string_lossy().into_owned(),
+            recorded_at_ms: 1,
+        };
+
+        let report = inspect_manifest("job-requested", &[record]);
+
+        assert_eq!(
+            report.entries[0].inspection.status,
+            ArtifactStatus::InspectionFailed
+        );
+        assert!(
+            report.entries[0]
+                .inspection
+                .reason
+                .as_deref()
+                .unwrap()
+                .contains("different job")
+        );
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn rejects_relative_paths_in_manifest_without_resolving_them() {
+        let record = ArtifactRecord {
+            id: "artifact-relative".to_owned(),
+            job_id: "job-1".to_owned(),
+            kind: ArtifactKind::Backup,
+            path: "relative/backup.qcow2".to_owned(),
+            recorded_at_ms: 1,
+        };
+
+        let report = inspect_manifest("job-1", &[record]);
+
+        assert_eq!(
+            report.entries[0].inspection.status,
+            ArtifactStatus::InspectionFailed
+        );
+        assert!(
+            report.entries[0]
+                .inspection
+                .reason
+                .as_deref()
+                .unwrap()
+                .contains("not absolute")
+        );
+    }
+
     #[test]
     fn inspects_regular_backup_metadata_without_reading_contents() {
         let path = temp_path("backup");
