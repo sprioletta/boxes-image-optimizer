@@ -597,7 +597,8 @@ mod tests {
 
         let inserted_count = workers
             .into_iter()
-            .filter(|worker| worker.join().unwrap())
+            .map(|worker| worker.join().unwrap())
+            .filter(|inserted| *inserted)
             .count();
         assert_eq!(inserted_count, 1);
         let events = store.list_recent(20).unwrap();
