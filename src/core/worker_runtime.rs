@@ -1,20 +1,23 @@
 //! Long-lived, UI-independent worker runtime.
 //!
-//! The worker owns discovery refreshes. D-Bus methods only read a cached
-//! snapshot or enqueue a refresh request; they never perform libvirt I/O on
-//! the D-Bus dispatch path.
+//! The worker owns discovery refreshes and durable event history. D-Bus
+//! methods only read cached state or enqueue work; they never perform libvirt
+//! I/O or block on inventory refreshes.
 
 use std::sync::{Arc, RwLock, mpsc};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+use serde_json::json;
 
-use super::machine_inventory::{MachineInventory, MachineInventoryService};
+use super::event_store::{EventStore, NewAuditEvent};
 use super::libvirt_provider::ReadOnlyLibvirtProvider;
+use super::machine_inventory::{MachineInventory, MachineInventoryService};
 
 pub const WORKER_API_VERSION: u32 = 1;
 pub const INVENTORY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+const EVENT_HISTORY_LIMIT: usize = 200;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkerSnapshot {
@@ -41,15 +44,28 @@ impl Default for WorkerSnapshot {
 pub struct WorkerRuntime {
     snapshot: Arc<RwLock<WorkerSnapshot>>,
     refresh_sender: mpsc::SyncSender<()>,
+    event_store: Arc<EventStore>,
 }
 
 impl WorkerRuntime {
     /// Start the background discovery loop using the native GNOME Boxes
-    /// per-user libvirt session. The first refresh is requested immediately.
+    /// per-user libvirt session and a durable per-user event database.
     pub fn start() -> Result<Arc<Self>, String> {
+        let event_store = Arc::new(EventStore::open_default()?);
+        append_event(
+            &event_store,
+            NewAuditEvent::new(
+                "INFO",
+                "worker",
+                "worker.started",
+                "Worker started and persistent event storage is available",
+            ),
+        );
+
         let snapshot = Arc::new(RwLock::new(WorkerSnapshot::default()));
         let (refresh_sender, refresh_receiver) = mpsc::sync_channel(1);
         let worker_snapshot = Arc::clone(&snapshot);
+        let worker_event_store = Arc::clone(&event_store);
 
         thread::Builder::new()
             .name("boxes-inventory-refresh".to_owned())
@@ -58,7 +74,7 @@ impl WorkerRuntime {
                     MachineInventoryService::new(ReadOnlyLibvirtProvider::gnome_boxes_session());
 
                 loop {
-                    refresh_inventory(&service, &worker_snapshot);
+                    refresh_inventory(&service, &worker_snapshot, &worker_event_store);
 
                     match refresh_receiver.recv_timeout(INVENTORY_REFRESH_INTERVAL) {
                         Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -71,6 +87,7 @@ impl WorkerRuntime {
         Ok(Arc::new(Self {
             snapshot,
             refresh_sender,
+            event_store,
         }))
     }
 
@@ -82,6 +99,12 @@ impl WorkerRuntime {
             .map_err(|_| "worker snapshot lock is poisoned".to_owned())?;
         serde_json::to_string(&*snapshot)
             .map_err(|error| format!("cannot serialize worker snapshot: {error}"))
+    }
+
+    /// Return recent durable events. The result is bounded to avoid large IPC
+    /// responses and SQLite work on the GTK main thread.
+    pub fn recent_events_json(&self, limit: usize) -> Result<String, String> {
+        self.event_store.recent_json(limit.min(EVENT_HISTORY_LIMIT))
     }
 
     /// Queue an asynchronous inventory refresh.
@@ -98,6 +121,7 @@ impl WorkerRuntime {
 fn refresh_inventory(
     service: &MachineInventoryService<ReadOnlyLibvirtProvider>,
     snapshot: &RwLock<WorkerSnapshot>,
+    event_store: &EventStore,
 ) {
     let result = service.refresh();
     let refreshed_at = SystemTime::now()
@@ -105,23 +129,75 @@ fn refresh_inventory(
         .ok()
         .map(|duration| duration.as_secs());
 
-    if let Ok(mut current) = snapshot.write() {
-        current.last_refresh_unix_seconds = refreshed_at;
-        match result {
-            Ok(inventory) => {
+    match result {
+        Ok(inventory) => {
+            let machine_count = inventory.machines.len();
+            let candidate_count = inventory
+                .machines
+                .iter()
+                .flat_map(|machine| machine.disks.iter())
+                .filter(|disk| disk.declared_candidate)
+                .count();
+            let issue_count = inventory.issues.len();
+
+            if let Ok(mut current) = snapshot.write() {
+                current.last_refresh_unix_seconds = refreshed_at;
                 current.status = "ready";
                 current.inventory = Some(inventory);
                 current.last_error = None;
             }
-            Err(error) => {
+
+            let mut event = NewAuditEvent::new(
+                "INFO",
+                "discovery",
+                "inventory.refresh.succeeded",
+                "GNOME Boxes inventory refresh completed",
+            );
+            event.context = json!({
+                "machine_count": machine_count,
+                "declared_qcow2_candidate_count": candidate_count,
+                "discovery_issue_count": issue_count
+            });
+            append_event(event_store, event);
+        }
+        Err(error) => {
+            if let Ok(mut current) = snapshot.write() {
+                current.last_refresh_unix_seconds = refreshed_at;
                 current.status = "degraded";
-                current.last_error = Some(error);
+                current.last_error = Some(error.clone());
                 // Preserve the last known good inventory on transient failures.
             }
+
+            let mut event = NewAuditEvent::new(
+                "WARN",
+                "discovery",
+                "inventory.refresh.failed",
+                "GNOME Boxes inventory refresh failed; last known inventory was preserved",
+            );
+            event.context = json!({
+                "error": truncate(&error, 2048)
+            });
+            append_event(event_store, event);
         }
     }
 }
 
+fn append_event(event_store: &EventStore, event: NewAuditEvent) {
+    if let Err(error) = event_store.append(event) {
+        eprintln!("Boxes Image Optimizer could not persist an audit event: {error}");
+    }
+}
+
+fn truncate(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_owned();
+    }
+    let mut end = max_bytes;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &value[..end])
+}
 
 #[cfg(test)]
 mod tests {
@@ -136,5 +212,13 @@ mod tests {
         assert_eq!(json["status"], "starting");
         assert!(json["inventory"].is_null());
         assert!(json["last_error"].is_null());
+    }
+
+    #[test]
+    fn truncate_preserves_utf8_boundaries() {
+        let value = "é".repeat(8);
+        let truncated = truncate(&value, 5);
+        assert!(truncated.len() <= 8);
+        assert!(truncated.ends_with('…'));
     }
 }
