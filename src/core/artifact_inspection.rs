@@ -1,15 +1,21 @@
 //! Read-only inspection primitives for explicitly recorded recovery artifacts.
 //!
 //! This phase inspects filesystem metadata only. It does not discover files by
-//! guessing names, follow a final-component symlink, read image contents, hash
-//! large images, modify files, or authorize recovery. Artifact paths must come
-//! from the durable worker-owned artifact manifest. Parent path components are
-//! resolved by the operating system; this report is evidence, not authorization.
+//! guessing names, follow symlinks, read image contents, hash large images,
+//! modify files, or authorize recovery. Artifact paths must come from the
+//! durable worker-owned artifact manifest. Every path component is opened
+//! relative to a directory descriptor with O_NOFOLLOW; this report is evidence,
+//! not authorization.
 
 use super::job_store::ArtifactRecord;
 use serde::Serialize;
+use std::ffi::CString;
+use std::fs::File;
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub const ARTIFACT_INSPECTION_API_VERSION: u32 = 1;
 
@@ -116,30 +122,125 @@ fn empty_inspection(path: &Path, kind: ArtifactKind) -> ArtifactInspection {
     }
 }
 
+enum SafeOpenError {
+    Io(io::Error),
+    Symlink,
+    ParentNotDirectory,
+    InvalidPath(&'static str),
+}
+
+/// Open an absolute path one component at a time. O_PATH avoids blocking on
+/// special files, O_NOFOLLOW prevents symlink traversal, and retaining each
+/// directory descriptor prevents a path-component swap from redirecting a
+/// later lookup. The returned descriptor refers to the exact inspected inode.
+fn open_path_without_symlinks(path: &Path) -> Result<File, SafeOpenError> {
+    if !path.is_absolute() {
+        return Err(SafeOpenError::InvalidPath("artifact path is not absolute"));
+    }
+
+    let mut components = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::RootDir | Component::CurDir => {}
+            Component::Normal(name) => components.push(name),
+            Component::ParentDir => {
+                return Err(SafeOpenError::InvalidPath(
+                    "artifact path contains a parent-directory component",
+                ));
+            }
+            Component::Prefix(_) => {
+                return Err(SafeOpenError::InvalidPath(
+                    "artifact path contains an unsupported prefix",
+                ));
+            }
+        }
+    }
+
+    if components.is_empty() {
+        return Err(SafeOpenError::InvalidPath(
+            "artifact path does not identify a filesystem entry",
+        ));
+    }
+
+    let mut directory = File::open("/").map_err(SafeOpenError::Io)?;
+
+    for (index, component) in components.iter().enumerate() {
+        let name = CString::new(component.as_bytes()).map_err(|_| {
+            SafeOpenError::InvalidPath("artifact path component contains a NUL byte")
+        })?;
+        let descriptor = unsafe {
+            libc::openat(
+                directory.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if descriptor < 0 {
+            return Err(SafeOpenError::Io(io::Error::last_os_error()));
+        }
+
+        let opened = unsafe { File::from_raw_fd(descriptor) };
+        let metadata = opened.metadata().map_err(SafeOpenError::Io)?;
+        if metadata.file_type().is_symlink() {
+            return Err(SafeOpenError::Symlink);
+        }
+
+        let is_final_component = index + 1 == components.len();
+        if !is_final_component && !metadata.is_dir() {
+            return Err(SafeOpenError::ParentNotDirectory);
+        }
+
+        if is_final_component {
+            return Ok(opened);
+        }
+        directory = opened;
+    }
+
+    Err(SafeOpenError::InvalidPath(
+        "artifact path does not identify a filesystem entry",
+    ))
+}
+
 /// Inspect one exact path supplied by a trusted durable artifact manifest.
-/// Uses symlink_metadata, so the final path component is never followed.
-/// A successful result proves metadata shape only, not content integrity.
+/// All components are opened without following symlinks. A successful result
+/// proves metadata shape only, not content integrity.
 pub fn inspect_artifact(path: &Path, kind: ArtifactKind) -> ArtifactInspection {
     let mut result = empty_inspection(path, kind);
 
-    let metadata = match std::fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+    let file = match open_path_without_symlinks(path) {
+        Ok(file) => file,
+        Err(SafeOpenError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
             result.status = ArtifactStatus::Missing;
             result.reason = Some("artifact path does not exist".to_owned());
             return result;
         }
-        Err(error) => {
-            result.reason = Some(format!("cannot inspect artifact metadata: {error}"));
+        Err(SafeOpenError::Symlink) => {
+            result.status = ArtifactStatus::SymlinkRejected;
+            result.reason =
+                Some("artifact path contains a symbolic link; it was not followed".to_owned());
+            return result;
+        }
+        Err(SafeOpenError::ParentNotDirectory) => {
+            result.reason = Some("an artifact parent path component is not a directory".to_owned());
+            return result;
+        }
+        Err(SafeOpenError::InvalidPath(reason)) => {
+            result.reason = Some(reason.to_owned());
+            return result;
+        }
+        Err(SafeOpenError::Io(error)) => {
+            result.reason = Some(format!("cannot safely open artifact metadata: {error}"));
             return result;
         }
     };
 
-    if metadata.file_type().is_symlink() {
-        result.status = ArtifactStatus::SymlinkRejected;
-        result.reason = Some("artifact path is a symbolic link; it was not followed".to_owned());
-        return result;
-    }
+    let metadata = match file.metadata() {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            result.reason = Some(format!("cannot inspect opened artifact metadata: {error}"));
+            return result;
+        }
+    };
 
     match kind {
         ArtifactKind::TemporaryDirectory => {
@@ -304,6 +405,42 @@ mod tests {
         assert!(report.inode.is_none());
         std::fs::remove_file(link).unwrap();
         std::fs::remove_file(target).unwrap();
+    }
+
+    #[test]
+    fn rejects_symlink_in_parent_component_without_following_it() {
+        let target_directory = temp_path("parent-target");
+        let symlink_directory = temp_path("parent-link");
+        std::fs::create_dir(&target_directory).unwrap();
+        std::fs::write(target_directory.join("backup.qcow2"), b"opaque").unwrap();
+        std::os::unix::fs::symlink(&target_directory, &symlink_directory).unwrap();
+
+        let report = inspect_artifact(
+            &symlink_directory.join("backup.qcow2"),
+            ArtifactKind::Backup,
+        );
+
+        assert_eq!(report.status, ArtifactStatus::SymlinkRejected);
+        assert!(report.inode.is_none());
+        std::fs::remove_file(&symlink_directory).unwrap();
+        std::fs::remove_file(target_directory.join("backup.qcow2")).unwrap();
+        std::fs::remove_dir(target_directory).unwrap();
+    }
+
+    #[test]
+    fn rejects_parent_components_in_artifact_paths() {
+        let path = PathBuf::from("/tmp/../etc/passwd");
+
+        let report = inspect_artifact(&path, ArtifactKind::Backup);
+
+        assert_eq!(report.status, ArtifactStatus::InspectionFailed);
+        assert!(
+            report
+                .reason
+                .as_deref()
+                .unwrap()
+                .contains("parent-directory")
+        );
     }
 
     #[test]
