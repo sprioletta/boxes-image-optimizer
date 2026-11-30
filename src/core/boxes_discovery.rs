@@ -107,10 +107,16 @@ impl BoxesDomainRecord {
         self.provenance.is_verified()
     }
 
-    /// Inventory candidates only; this does not authorize disk mutation.
+    /// Return inactive, declared QCOW2 candidates only.
+    ///
+    /// Active-domain disks remain visible in `disks`, but are deliberately
+    /// excluded from this candidate iterator. This is still only an inventory
+    /// gate; the worker must independently verify locks and file identity.
     pub fn declared_qcow2_candidates(&self) -> impl Iterator<Item = &DiskAttachment> {
         self.disks.iter().filter(|disk| {
-            self.is_boxes_created() && disk.support() == DiskSupport::DeclaredQcow2Candidate
+            self.is_boxes_created()
+                && !self.is_active
+                && disk.support() == DiskSupport::DeclaredQcow2Candidate
         })
     }
 }
@@ -357,6 +363,14 @@ mod tests {
             domain.disks[1].support(),
             DiskSupport::FormatNotDeclaredQcow2
         );
+        assert_eq!(domain.declared_qcow2_candidates().count(), 0);
+    }
+
+    #[test]
+    fn active_domain_has_no_optimization_candidates() {
+        let domain = parse_domain_xml(DOMAIN_PREFIXED, true).unwrap();
+        assert!(domain.is_active);
+        assert_eq!(domain.disks.len(), 2);
         assert_eq!(domain.declared_qcow2_candidates().count(), 0);
     }
 
