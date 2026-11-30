@@ -286,6 +286,50 @@ mod tests {
         </domain>
     "#;
 
+    // Regression fixture based on a real GNOME Boxes domain XML snapshot.
+    // The disk filename intentionally has no extension, and the empty CD-ROM
+    // attachment must not be mistaken for an optimizable disk.
+    #[test]
+    fn recognizes_real_gnome_boxes_domain_with_extensionless_qcow2_disk() {
+        let xml = r#"
+            <domain type='kvm'>
+              <name>alpinelinux3</name>
+              <uuid>c9069cf9-16ac-4319-8c57-6b9f78d97a17</uuid>
+              <metadata>
+                <boxes:gnome-boxes xmlns:boxes="https://wiki.gnome.org/Apps/Boxes">
+                  <os-state>installed</os-state>
+                  <media-id>http://alpinelinux.org/alpinelinux/3.23:12</media-id>
+                </boxes:gnome-boxes>
+              </metadata>
+              <devices>
+                <disk type='file' device='disk'>
+                  <driver name='qemu' type='qcow2' cache='writeback'/>
+                  <source file='/home/test/.local/share/gnome-boxes/images/alpinelinux3'/>
+                  <target dev='vda' bus='virtio'/>
+                </disk>
+                <disk type='file' device='cdrom'>
+                  <driver name='qemu' type='raw'/>
+                  <target dev='hdc' bus='sata'/>
+                  <readonly/>
+                </disk>
+              </devices>
+            </domain>
+        "#;
+
+        let domain = parse_domain_xml(xml, false).unwrap();
+        assert_eq!(domain.name, "alpinelinux3");
+        assert_eq!(domain.provenance, BoxesProvenance::CurrentNamespace);
+        assert_eq!(domain.disks.len(), 2);
+
+        let candidates: Vec<_> = domain.declared_qcow2_candidates().collect();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].source.as_deref(), Some(
+            "/home/test/.local/share/gnome-boxes/images/alpinelinux3"
+        ));
+        assert_eq!(candidates[0].driver_format.as_deref(), Some("qcow2"));
+        assert_eq!(domain.disks[1].support(), DiskSupport::NotADisk);
+    }
+
     #[test]
     fn identifies_current_namespace_independent_of_prefix() {
         let domain = parse_domain_xml(DOMAIN_PREFIXED, false).unwrap();
