@@ -214,7 +214,8 @@ fn read_snapshot(proxy: &Proxy<'_>) -> Result<WorkerSnapshot, String> {
 /// Wait before retrying. A refresh command also wakes the retry loop.
 fn wait_or_refresh(commands: &Receiver<ClientCommand>, duration: Duration) -> bool {
     match commands.recv_timeout(duration) {
-        Ok(ClientCommand::Refresh) | Err(mpsc::RecvTimeoutError::Timeout) => true,
+        Ok(ClientCommand::Refresh) | Ok(ClientCommand::LoadEvents)
+        | Err(mpsc::RecvTimeoutError::Timeout) => true,
         Err(mpsc::RecvTimeoutError::Disconnected) => false,
     }
 }
