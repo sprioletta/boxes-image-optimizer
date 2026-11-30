@@ -302,7 +302,8 @@ fn format_job_state(state: &str) -> String {
 }
 
 pub fn render_job_detail(
-    detail: &gtk::Label,    history: &gtk::ListBox,
+    detail: &gtk::Label,
+    history: &gtk::ListBox,
     job: &JobRecord,
     transitions: &[JobTransition],
 ) {
@@ -611,7 +612,8 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
 
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&card));
-        list.append(&row);    }
+        list.append(&row);
+    }
 
     if !inventory.issues.is_empty() {
         let issues = gtk::ListBox::builder()
@@ -921,7 +923,8 @@ pub fn update_worker_status(label: &gtk::Label, snapshot: &WorkerSnapshot) {
         .iter()
         .filter(|machine| machine.trust == "BoxesCreated")
         .count();
-    let candidates = inventory        .machines
+    let candidates = inventory
+        .machines
         .iter()
         .flat_map(|machine| machine.disks.iter())
         .filter(|disk| disk.declared_candidate)
