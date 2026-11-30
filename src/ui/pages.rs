@@ -278,7 +278,6 @@ pub fn jobs() -> (
 
     status_card.set_margin_start(4);
     status_card.set_margin_end(4);
-    page.append(&section_heading("Recorded jobs"));
 
     let detail_heading = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let detail_title = gtk::Label::builder()
@@ -293,6 +292,8 @@ pub fn jobs() -> (
     detail_heading.append(&copy_job_button);
     let detail = body_label("Select a job to view its authoritative state and metadata.");
     let detail_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    detail_card.set_margin_start(4);
+    detail_card.set_margin_end(4);
     detail_card.add_css_class("card");
     detail_heading.set_margin_top(14);
     detail_heading.set_margin_start(16);
@@ -320,10 +321,15 @@ pub fn jobs() -> (
         .build();
 
     page.append(&status_card);
+    page.append(&section_heading("Recorded jobs"));
     page.append(&list_scroller);
     page.append(&detail_card);
 
     let history_content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    history_content.set_margin_top(8);
+    history_content.set_margin_bottom(4);
+    history_content.set_margin_start(4);
+    history_content.set_margin_end(4);
     history_content.append(&history_heading);
     history_content.append(&history_scroller);
     let history_section = gtk::Expander::new(Some("Transition history"));
@@ -342,6 +348,10 @@ pub fn jobs() -> (
         .child(&recovery_list)
         .build();
     let recovery_content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    recovery_content.set_margin_top(8);
+    recovery_content.set_margin_bottom(4);
+    recovery_content.set_margin_start(4);
+    recovery_content.set_margin_end(4);
     recovery_content.append(&recovery_status);
     recovery_content.append(&recovery_scroller);
     let recovery_section = gtk::Expander::new(Some("Recovery plan · read-only"));
