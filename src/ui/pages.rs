@@ -32,9 +32,9 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
 
     // Keep the first view focused on the three questions users need answered:
     // is the worker ready, how many machines are available, and is attention needed?
-    let (worker_card, worker_status) = metric_card("Worker status", "Connecting…");
-    let (machines_card, machines) = metric_card("Machines found", "—");
-    let (attention_jobs_card, attention_jobs) = metric_card("Jobs needing attention", "—");
+    let (worker_card, worker_status) = metric_card("system-run-symbolic", "Worker status", "Connecting…");
+    let (machines_card, machines) = metric_card("computer-symbolic", "Machines found", "—");
+    let (attention_jobs_card, attention_jobs) = metric_card("dialog-warning-symbolic", "Jobs needing attention", "—");
 
     let primary_grid = gtk::Grid::builder()
         .column_spacing(12)
@@ -50,11 +50,11 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     }
     page.append(&primary_grid);
 
-    let (running_card, running) = metric_card("Running", "—");
-    let (verified_card, verified) = metric_card("Verified GNOME Boxes", "—");
-    let (candidates_card, candidates) = metric_card("QCOW2 candidates", "—");
-    let (issues_card, discovery_issues) = metric_card("Discovery issues", "—");
-    let (active_jobs_card, active_jobs) = metric_card("Active jobs", "—");
+    let (running_card, running) = metric_card("media-playback-start-symbolic", "Running", "—");
+    let (verified_card, verified) = metric_card("emblem-ok-symbolic", "Verified GNOME Boxes", "—");
+    let (candidates_card, candidates) = metric_card("drive-harddisk-symbolic", "QCOW2 candidates", "—");
+    let (issues_card, discovery_issues) = metric_card("dialog-warning-symbolic", "Discovery issues", "—");
+    let (active_jobs_card, active_jobs) = metric_card("view-list-bullet-symbolic", "Active jobs", "—");
 
     let inventory_grid = gtk::Grid::builder()
         .column_spacing(12)
@@ -134,7 +134,7 @@ fn page_heading(title: &str, description: &str) -> gtk::Box {
     heading
 }
 
-fn metric_card(title: &str, initial_value: &str) -> (gtk::Box, gtk::Label) {
+fn metric_card(icon_name: &str, title: &str, initial_value: &str) -> (gtk::Box, gtk::Label) {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
     card.add_css_class("card");
     card.set_hexpand(true);
@@ -143,16 +143,23 @@ fn metric_card(title: &str, initial_value: &str) -> (gtk::Box, gtk::Label) {
     card.set_margin_start(4);
     card.set_margin_end(4);
 
-    let heading = gtk::Label::builder()
-        .label(title)
-        .xalign(0.0)
-        .wrap(true)
-        .build();
-    heading.add_css_class("caption");
-    heading.add_css_class("dim-label");
+    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     heading.set_margin_top(14);
     heading.set_margin_start(16);
     heading.set_margin_end(16);
+    let icon = gtk::Image::from_icon_name(icon_name);
+    icon.set_pixel_size(16);
+    icon.add_css_class("dim-label");
+    let title_label = gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .hexpand(true)
+        .wrap(true)
+        .build();
+    title_label.add_css_class("caption");
+    title_label.add_css_class("dim-label");
+    heading.append(&icon);
+    heading.append(&title_label);
 
     let value = gtk::Label::builder()
         .label(initial_value)
@@ -454,12 +461,12 @@ pub fn render_jobs(status: &gtk::Label, list: &gtk::ListBox, jobs: &[JobRecord])
             format_unix_millis(job.updated_at_ms),
             error
         );
-        let row = list_row(&state, &description);
-        row.add_css_class(job_state_css_class(&job.state));
-        if job.error.is_some() {
-            row.add_css_class("error");
-        }
-        list.append(&row);
+        let tone = if job.error.is_some() {
+            "error"
+        } else {
+            job_state_css_class(&job.state)
+        };
+        list.append(&list_row_with_tag(&state, &description, &state, tone));
     }
 }
 
@@ -647,20 +654,18 @@ pub fn render_recovery_plan(status: &gtk::Label, list: &gtk::ListBox, plan: &Rec
             reasons,
             inspection_reasons
         );
-        let row = list_row(
-            &format!(
-                "{} · {}",
-                format_job_state(&entry.disposition),
-                entry.job_id
-            ),
-            &description,
-        );
-        row.add_css_class(match entry.disposition.as_str() {
+        let disposition = format_job_state(&entry.disposition);
+        let tone = match entry.disposition.as_str() {
             "evidence_consistent_awaiting_coordinator" => "success",
             "manual_intervention_required" => "error",
             _ => "warning",
-        });
-        list.append(&row);
+        };
+        list.append(&list_row_with_tag(
+            &entry.job_id,
+            &description,
+            &disposition,
+            tone,
+        ));
     }
 }
 
@@ -776,17 +781,12 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             .selectable(true)
             .build();
         name.add_css_class("title-4");
-        let state_label = metadata_label(state);
-        set_status_tone(
-            &state_label,
-            if machine.active {
-                "success"
-            } else {
-                "dim-label"
-            },
+        let state_tag = status_tag(
+            state,
+            if machine.active { "success" } else { "dim-label" },
         );
         heading.append(&name);
-        heading.append(&state_label);
+        heading.append(&state_tag);
         card.append(&heading);
 
         let metadata = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -797,19 +797,14 @@ pub fn render_inventory(list: &gtk::ListBox, inventory: &MachineInventory) {
             .iter()
             .filter(|disk| disk.declared_candidate)
             .count();
-        let provenance_label = metadata_label(provenance);
-        set_status_tone(
-            &provenance_label,
-            if machine.trust == "BoxesCreated" {
-                "success"
-            } else {
-                "warning"
-            },
-        );
-        metadata.append(&provenance_label);
-        let persistence_label = metadata_label(persistence);
-        set_status_tone(&persistence_label, persistence_tone);
-        metadata.append(&persistence_label);
+        let tags = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        tags.set_homogeneous(false);
+        tags.append(&status_tag(
+            provenance,
+            if machine.trust == "BoxesCreated" { "success" } else { "warning" },
+        ));
+        tags.append(&status_tag(persistence, persistence_tone));
+        metadata.append(&tags);
         let disk_word = if disk_count == 1 { "disk" } else { "disks" };
         let candidate_word = if candidate_count == 1 {
             "declared QCOW2 candidate"
@@ -1017,18 +1012,9 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
     properties.add_css_class("dim-label");
     content.append(&properties);
 
-    let access_label = metadata_label(if attachment.read_only {
-        "Read-only attachment"
-    } else {
-        "Writable attachment"
-    });
-    set_status_tone(
-        &access_label,
-        if attachment.read_only {
-            "dim-label"
-        } else {
-            "warning"
-        },
+    let access_label = status_tag(
+        if attachment.read_only { "Read-only" } else { "Writable" },
+        if attachment.read_only { "dim-label" } else { "warning" },
     );
     content.append(&access_label);
 
@@ -1040,20 +1026,13 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
         .build();
     content.append(&source_label);
 
-    let eligibility_label = gtk::Label::builder()
-        .label(eligibility)
-        .xalign(0.0)
-        .wrap(true)
-        .build();
-    eligibility_label.add_css_class("caption");
     let eligibility_tone =
         if disk.declared_candidate || machine_active || attachment.source.is_none() {
             "warning"
         } else {
             "dim-label"
         };
-    set_status_tone(&eligibility_label, eligibility_tone);
-    content.append(&eligibility_label);
+    content.append(&status_tag(eligibility, eligibility_tone));
 
     let frame = gtk::Frame::new(None);
     frame.add_css_class("card");
@@ -1066,6 +1045,47 @@ fn set_status_tone(label: &gtk::Label, tone: &str) {
         label.remove_css_class(class);
     }
     label.add_css_class(tone);
+}
+
+fn status_tag(text: &str, tone: &str) -> gtk::Label {
+    let tag = gtk::Label::builder().label(text).xalign(0.5).build();
+    tag.add_css_class("caption");
+    tag.add_css_class("pill");
+    set_status_tone(&tag, tone);
+    tag
+}
+
+fn list_row_with_tag(title: &str, description: &str, tag: &str, tone: &str) -> gtk::ListBoxRow {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(14);
+    content.set_margin_end(14);
+
+    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let title_label = gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .hexpand(true)
+        .wrap(true)
+        .build();
+    title_label.add_css_class("heading");
+    heading.append(&title_label);
+    heading.append(&status_tag(tag, tone));
+
+    let detail = gtk::Label::builder()
+        .label(description)
+        .xalign(0.0)
+        .wrap(true)
+        .selectable(true)
+        .build();
+    detail.add_css_class("dim-label");
+    content.append(&heading);
+    content.append(&detail);
+
+    let row = gtk::ListBoxRow::new();
+    row.set_child(Some(&content));
+    row
 }
 
 fn metadata_label(text: &str) -> gtk::Label {
@@ -1205,12 +1225,6 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             .build();
         title_label.add_css_class("heading");
 
-        let severity_label = gtk::Label::builder()
-            .label(&event.severity)
-            .xalign(1.0)
-            .build();
-        severity_label.add_css_class("caption");
-        severity_label.add_css_class("pill");
         let severity_class = match event.severity.as_str() {
             "ERROR" => "error",
             "WARN" => "warning",
@@ -1218,7 +1232,7 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
             "DEBUG" => "dim-label",
             _ => "warning",
         };
-        severity_label.add_css_class(severity_class);
+        let severity_label = status_tag(&event.severity, severity_class);
         heading.append(&title_label);
         heading.append(&severity_label);
 
