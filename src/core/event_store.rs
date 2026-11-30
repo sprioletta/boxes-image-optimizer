@@ -72,71 +72,16 @@ pub struct AuditEvent {
 /// callers never share a raw SQLite connection with the GUI or D-Bus layer.
 pub struct EventStore {
     connection: Mutex<Connection>,
+    _directory: std::fs::File,
 }
-/// Reject database paths that could redirect permission changes or writes.
-fn validate_database_file(path: &Path) -> Result<(), String> {
-    match std::fs::symlink_metadata(path) {
-        Ok(metadata) => {
-            if metadata.file_type().is_symlink() || !metadata.is_file() {
-                return Err("database path is not a regular non-symlink file".to_owned());
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                if metadata.nlink() != 1 {
-                    return Err("database file has multiple hard links".to_owned());
-                }
-            }
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("cannot inspect database file: {error}")),
-    }
-    Ok(())
-}
-
-fn open_database_connection(path: &Path) -> Result<Connection, String> {
-    validate_database_file(path)?;
-    #[cfg(unix)]
-    {
-        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
-            | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
-            | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW;
-        let connection = Connection::open_with_flags(path, flags)
-            .map_err(|error| format!("cannot open database without following symlinks: {error}"))?;
-        validate_database_file(path)?;
-        Ok(connection)
-    }
-    #[cfg(not(unix))]
-    {
-        Connection::open(path).map_err(|error| format!("cannot open database: {error}"))
-    }
-}
-
 impl EventStore {
     pub fn open_default() -> Result<Self, String> {
         let path = default_database_path()?;
-        let parent = path
-            .parent()
-            .ok_or_else(|| "event database path has no parent directory".to_owned())?;
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot create event database directory: {error}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
-                .map_err(|error| format!("cannot secure event database directory: {error}"))?;
-        }
         Self::open(&path)
     }
 
     pub fn open(path: &Path) -> Result<Self, String> {
-        let parent = path
-            .parent()
-            .ok_or_else(|| "event database path has no parent directory".to_owned())?;
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot create event database directory: {error}"))?;
-
-        let connection = open_database_connection(path)?;
+        let (connection, directory) = super::secure_sqlite::open_database(path)?;
         connection
             .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|error| format!("cannot configure event database timeout: {error}"))?;
@@ -187,16 +132,9 @@ impl EventStore {
             )
             .map_err(|error| format!("cannot initialize event database schema: {error}"))?;
 
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            validate_database_file(path)?;
-            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-                .map_err(|error| format!("cannot secure event database file: {error}"))?;
-        }
-
         Ok(Self {
             connection: Mutex::new(connection),
+            _directory: directory,
         })
     }
 
@@ -529,10 +467,14 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!(
-            "boxes-image-optimizer-events-{}-{nonce}.sqlite3",
+        let directory = std::env::temp_dir().join(format!(
+            "boxes-image-optimizer-events-{}-{nonce}",
             std::process::id()
-        ))
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+        directory.join("events.sqlite3")
     }
 
     fn sample_event(message: &str) -> NewAuditEvent {
@@ -778,11 +720,11 @@ mod tests {
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
 
         symlink(&target, &link).unwrap();
-        assert!(open_database_connection(&link).is_err());
+        assert!(super::secure_sqlite::open_database(&link).is_err());
         std::fs::remove_file(&link).unwrap();
 
         std::fs::hard_link(&target, &hardlink).unwrap();
-        assert!(open_database_connection(&hardlink).is_err());
+        assert!(super::secure_sqlite::open_database(&hardlink).is_err());
         assert_eq!(
             std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
             0o644
