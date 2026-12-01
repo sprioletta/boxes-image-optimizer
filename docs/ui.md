@@ -1,61 +1,62 @@
 # User interface
 
-The application uses GTK 4 and libadwaita and follows GNOME interaction conventions. The interface is organized around two primary destinations: **Dashboard** and **Images**.
+The 0.5.0 application is a GTK 4/libadwaita desktop client for the independent per-user worker. Its primary navigation contains four destinations: Overview, Machines, Jobs, and Logs.
 
-## Dashboard
+The UI presents worker-owned state. It does not perform GNOME Boxes discovery or own persistent job and event storage.
 
-The Dashboard provides an at-a-glance view of the discovered image inventory:
+## Overview
 
-- Number of recognized virtual disk images.
-- Combined current file size.
-- Estimated savings across images with supported native compression.
-- Progress and completion status while the shared estimator processes eligible images.
+Overview provides a concise status view of:
 
-The image inventory is discovered automatically when the application starts. The Dashboard distinguishes estimated savings from measured results and explains that sampling cannot guarantee the outcome of a later optimization.
+- Worker readiness and heartbeat health.
+- Machine inventory size and freshness.
+- Verified GNOME Boxes machines and declared QCOW2 candidates.
+- Discovery issues and inventory health.
+- Job activity, including queued, completed, cancelled, failed, interrupted, and recovery-related counts.
 
-## Images
+Additional worker diagnostics are available from the information control on the Worker status card. Job-state detail is available from the Job activity information control.
 
-The Images page is the primary workspace for inspecting and optimizing virtual disks.
+## Machines
 
-The page uses a compact activity strip, a dedicated inventory toolbar, a secondary scan-status line, and a resizable split view. The inventory and selected-image panel use native GNOME typography and spacing rather than application-wide font-size overrides. The selected-image metrics emphasize values while keeping explanatory text secondary.
+Machines displays the current inventory reported by the worker.
 
-### Inventory
+The page summarizes discovered machines and disk declarations, including verified provenance, machine state, attachment details, and declared-candidate status. Discovery issues are presented so incomplete or unverified results remain visible.
 
-Each row presents the filename, parent folder, detected format, file size, and diagnostic status. The search field filters by filename, location, or format. The refresh control reruns discovery and diagnostics.
+A declared QCOW2 candidate is an inventory classification only. The page does not offer an optimization action and does not imply that a candidate has passed file-level safety checks.
 
-Critical images remain selectable for diagnostics but are not eligible for optimization. The diagnostic status is intentionally conservative: a clean result means only that the available checks did not report an issue.
+The refresh control requests a worker-side inventory refresh. The request is asynchronous; the UI reads the new snapshot after the worker completes it.
 
-### Selected-image details
+## Jobs
 
-The detail panel prioritizes the health summary and useful capacity metrics. The compression estimate is presented as a primary result. Advanced information is grouped into collapsed sections:
+Jobs presents persisted job records and their current states. Selecting a job loads its transition history and related diagnostic details.
 
-- Integrity and diagnostics.
-- Compression options.
-- Image configuration.
-- Backing chain.
-- Internal snapshots.
-- Allocation map.
+The page also presents the worker's read-only recovery assessment. Recovery information is intended to explain what evidence is available and what attention may be required.
 
-Technical sections show only information reported by QEMU. Missing fields remain unspecified rather than being filled with assumed values.
+The current 0.5.0 interface does not create, start, cancel, resume, or recover optimization jobs. Displayed lifecycle states and persistent records are part of the job-management foundation, not proof of a connected execution pipeline.
 
-### Optimization
+## Logs
 
-The selected-image panel contains an **Optimize image** button directly below the compression estimate. The button is disabled when the image does not meet the safety requirements. Starting it opens an explicit confirmation dialog reminding the user to shut down the VM and ensure that no other process is writing to the image.
+Logs displays recent persisted worker events, including severity, component, event code, timestamp, and available structured context.
 
-Images currently open by another process are labeled **In use**. Their full diagnostics and compression estimates are skipped, and optimization is disabled. **In use** is an availability state, not a health result; it must never be presented as **No issue reported**.
+The worker bounds event-list responses to the most recent 200 records. The page provides a **Copy loaded events** action for the entries currently displayed. The database retains the persistent event history independently of the currently loaded UI list.
 
-The **Preferences** window contains the **Keep a backup of the original image** setting. It is enabled by default and saved between application sessions. When enabled, a separate .bak copy is created before replacement; existing backups are never overwritten.
+## Navigation and layout
 
-During optimization, the Images page reports progress and the current operation state. On success, the final file size and measured space change are emphasized in the selected-image panel. The compression method, original size, estimate comparison, and backup path are available in the collapsed **Technical details** section.
+The application uses a GNOME-style navigation sidebar and a responsive split view. The main destinations are:
 
-## Terminology and presentation rules
+- **Overview** — worker and inventory status.
+- **Machines** — discovered GNOME Boxes machines and disk declarations.
+- **Jobs** — persisted job state, transitions, and recovery diagnostics.
+- **Logs** — recent worker event history.
 
-- Use **image** for a virtual disk image and **virtual machine** for the VM that uses it.
-- Use **file size** for bytes occupied by the image file and **virtual capacity** for the guest-visible disk capacity.
-- Use **allocated on disk** only for the size reported by QEMU; do not imply that it is necessarily reclaimable.
-- Use **estimate** for sampled predictions and **actual result** for measured post-optimization values.
-- Use **optimize** for the modifying workflow and **inspect**, **analyze**, or **refresh** for read-only operations.
-- Use **No issue reported** rather than an unqualified **Healthy** status.
-- Keep advanced diagnostics in expandable sections and reserve prominent visual emphasis for primary actions and user-relevant results.
+Preferences and image-optimization controls are not part of the current 0.5.0 navigation.
 
-The application does not currently expose task scheduling or a persistent operation-history view. Navigation should show only workflows that are available in the shipped interface.
+## Terminology
+
+- Use **machine** for a libvirt domain represented in the GNOME Boxes inventory.
+- Use **disk** for a disk attachment declared by a machine.
+- Use **provenance** for the evidence that a domain was created by GNOME Boxes.
+- Use **declared candidate** for a disk that meets the inventory classification rules; never use it as a synonym for safe or authorized.
+- Use **job state** for the persisted lifecycle value; do not imply that a worker is actively executing that state unless execution is actually connected.
+- Use **recovery assessment** for diagnostic evidence; it is not an automatic recovery action.
+- Use **event** for a persisted worker record and **loaded events** for the bounded list currently displayed.
