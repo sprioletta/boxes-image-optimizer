@@ -1643,11 +1643,12 @@ pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]
         "{active} active {}",
         if active == 1 { "job" } else { "jobs" }
     ));
-    metrics.attention_jobs.set_text(match attention {
+    let attention_text = match attention {
         0 => "No jobs need attention".to_owned(),
         1 => "1 job needs attention".to_owned(),
         count => format!("{count} jobs need attention"),
-    });
+    };
+    metrics.attention_jobs.set_text(&attention_text);
     metrics.queued_jobs.set_text(&count("queued").to_string());
     metrics.completed_jobs.set_text(&completed.to_string());
     metrics
