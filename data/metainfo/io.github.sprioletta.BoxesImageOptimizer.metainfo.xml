@@ -8,6 +8,6 @@
   <description>
     <p>A native GNOME application for discovering, analyzing and safely optimizing virtual disk images.</p>
   </description>
-  <developer_name>Boxes Image Optimizer contributors</developer_name>
+  <developer_name>Stéphane Prioletta</developer_name>
   <launchable type="desktop-id">io.github.sprioletta.BoxesImageOptimizer.desktop</launchable>
 </component>
