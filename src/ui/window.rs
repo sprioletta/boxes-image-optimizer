@@ -264,12 +264,12 @@ fn connect_window_actions(window: &adw::ApplicationWindow) {
             .application_icon("io.github.sprioletta.BoxesImageOptimizer")
             .developer_name("Stéphane Prioletta")
             .version(env!("CARGO_PKG_VERSION"))
-            .developers(vec!["Stéphane Prioletta"])
+            .developers(vec![String::from("Stéphane Prioletta")])
             .copyright("© 2026 Stéphane Prioletta")
             .license_type(gtk::License::Mit)
             .website("https://github.com/sprioletta/boxes-image-optimizer")
             .issue_url("https://github.com/sprioletta/boxes-image-optimizer/issues")
-            .comments("A native GNOME application for analyzing and safely optimizing virtual disk images.")
+            .comments("A native GNOME application for analyzing and safely optimizing virtual disk images.\n\nDevelopment assistance: ChatGPT (OpenAI).")
             .build();
         dialog.present(Some(&parent));
     });
