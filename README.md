@@ -1,10 +1,10 @@
 # Boxes Image Optimizer
 
-Boxes Image Optimizer is a native GNOME desktop application backed by an independent per-user worker. Version 0.1.0 establishes the project's starting baseline: GNOME Boxes machine discovery through the session libvirt connection, persistent job and event records, worker health reporting, and conservative recovery diagnostics.
+Boxes Image Optimizer is a native GNOME desktop application backed by an independent per-user worker. **Version 0.1.0 is the project's new baseline**, representing the current implemented architecture and interface.
 
 The desktop client is built with GTK 4 and libadwaita. The worker exposes its state through the session D-Bus and stores operational history in SQLite.
 
-> **Current scope:** machine inventory, persistent state inspection, and read-only recovery diagnostics. It does not yet expose an end-to-end image compression or optimization workflow through the worker or UI. Earlier image-analysis and optimizer modules remain in the source tree but are not connected to this workflow.
+> **Current scope:** machine inventory, persistent state inspection, and read-only recovery diagnostics. The application does not yet expose an end-to-end image compression or optimization workflow through the worker or UI. Earlier image-analysis and optimizer modules remain in the source tree but are not connected to this workflow.
 
 ## Current capabilities
 
