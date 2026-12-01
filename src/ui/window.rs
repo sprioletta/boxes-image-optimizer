@@ -267,7 +267,7 @@ fn connect_window_actions(window: &adw::ApplicationWindow) {
             .application_name("Boxes Image Optimizer")
             .application_icon("io.github.sprioletta.BoxesImageOptimizer")
             .developer_name("Stéphane Prioletta")
-            .version(&format!(
+            .version(format!(
                 "{} (Build {})",
                 env!("CARGO_PKG_VERSION"),
                 env!("BUILD_NUMBER")
