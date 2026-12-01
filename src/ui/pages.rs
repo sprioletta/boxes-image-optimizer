@@ -1498,6 +1498,7 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
             &metrics.running,
             &metrics.verified,
             &metrics.candidates,
+            &metrics.discovery_issues,
         ] {
             label.set_text("—");
         }
