@@ -300,7 +300,11 @@ fn metric_card(icon_name: &str, title: &str, initial_value: &str) -> (gtk::Box, 
         .xalign(0.0)
         .wrap(true)
         .selectable(true)
+        .valign(gtk::Align::Center)
         .build();
+    // Reserve the same metric area in all three Overview cards so their
+    // secondary status details start on one shared horizontal baseline.
+    value.set_size_request(-1, 48);
     value.add_css_class("title-1");
     value.set_margin_start(16);
     value.set_margin_end(16);
