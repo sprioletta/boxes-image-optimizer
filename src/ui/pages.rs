@@ -52,7 +52,6 @@ pub fn overview() -> (
     let worker_summary = overview_caption("Heartbeat: waiting for worker");
     worker_card.append(&worker_summary);
     let (machines_card, machines) = metric_card("computer-symbolic", "Machine inventory", "—");
-    machines.set_margin_bottom(4);
     let inventory_freshness = overview_caption("Last scan: waiting for first refresh");
     let inventory_health = overview_caption("Discovery status unavailable");
     machines_card.append(&inventory_health);
