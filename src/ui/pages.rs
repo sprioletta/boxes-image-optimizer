@@ -1536,12 +1536,12 @@ pub fn update_worker_status(
     };
     status.set_text(label);
     let heartbeat_summary = match heartbeat {
-        "healthy" => "Heartbeat: healthy",
-        "error" | "ownership_lost" => "Heartbeat: attention required",
-        "not reported" => "Heartbeat: not reported by worker",
-        other => &format!("Heartbeat: {}", format_job_state(other)),
+        "healthy" => "Heartbeat: healthy".to_owned(),
+        "error" | "ownership_lost" => "Heartbeat: attention required".to_owned(),
+        "not reported" => "Heartbeat: not reported by worker".to_owned(),
+        other => format!("Heartbeat: {}", format_job_state(other)),
     };
-    summary.set_text(heartbeat_summary);
+    summary.set_text(&heartbeat_summary);
     set_status_tone(summary, tone);
     status.add_css_class("pill");
     set_status_tone(status, tone);
