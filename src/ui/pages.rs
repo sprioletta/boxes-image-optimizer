@@ -12,6 +12,9 @@ pub struct OverviewMetrics {
     discovery_issues: gtk::Label,
     inventory_freshness: gtk::Label,
     inventory_health: gtk::Label,
+    inventory_summary: gtk::Label,
+    worker_summary: gtk::Label,
+    job_summary: gtk::Label,
     active_jobs: gtk::Label,
     attention_jobs: gtk::Label,
     queued_jobs: gtk::Label,
@@ -22,7 +25,7 @@ pub struct OverviewMetrics {
     recovery_jobs: gtk::Label,
 }
 
-pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
+pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics, gtk::ListBox) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
     page.set_margin_top(18);
     page.set_margin_bottom(18);
@@ -42,12 +45,16 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     // is the worker ready, how many machines are available, and is attention needed?
     let (worker_card, worker_status) =
         metric_card("system-run-symbolic", "Worker status", "Connecting…");
+    let worker_summary = overview_caption("Heartbeat: waiting for worker");
+    worker_card.append(&worker_summary);
     let (machines_card, machines) = metric_card("computer-symbolic", "Machine inventory", "—");
     machines.set_margin_bottom(4);
     let inventory_freshness = overview_caption("Last scan: waiting for first refresh");
     let inventory_health = overview_caption("Discovery status unavailable");
+    let inventory_summary = overview_caption("Running — · Verified — · QCOW2 candidates —");
     machines_card.append(&inventory_freshness);
     machines_card.append(&inventory_health);
+    machines_card.append(&inventory_summary);
     let (job_activity_card, active_jobs) = metric_card(
         "view-list-bullet-symbolic",
         "Job activity",
@@ -63,6 +70,8 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
     attention_jobs.set_margin_end(16);
     attention_jobs.set_margin_bottom(14);
     job_activity_card.append(&attention_jobs);
+    let job_summary = overview_caption("Queued — · Completed — · Cancelled —");
+    job_activity_card.append(&job_summary);
 
     let primary_grid = gtk::Grid::builder()
         .column_spacing(12)
@@ -149,6 +158,9 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         discovery_issues,
         inventory_freshness,
         inventory_health,
+        inventory_summary,
+        worker_summary,
+        job_summary,
         active_jobs,
         attention_jobs,
         queued_jobs,
@@ -158,7 +170,26 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics) {
         interrupted_jobs,
         recovery_jobs,
     };
-    (page, worker_status, details, metrics)
+    let recent_heading = gtk::Box::new(gtk::Orientation::Vertical, 3);
+    recent_heading.append(&section_heading("Recent activity"));
+    let recent_description = overview_caption("The latest worker events, with warnings and errors highlighted.");
+    recent_heading.append(&recent_description);
+    page.append(&recent_heading);
+
+    let recent_events = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .build();
+    recent_events.add_css_class("boxed-list");
+    let recent_scroller = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .min_content_height(180)
+        .max_content_height(280)
+        .child(&recent_events)
+        .build();
+    page.append(&recent_scroller);
+    render_recent_events(&recent_events, &[]);
+
+    (page, worker_status, details, metrics, recent_events)
 }
 
 fn info_menu_button(tooltip: &str, popover: &gtk::Popover) -> gtk::MenuButton {
@@ -1419,6 +1450,42 @@ pub fn render_events(status: &gtk::Label, list: &gtk::ListBox, events: &[AuditEv
     }
 }
 
+pub fn render_recent_events(list: &gtk::ListBox, events: &[AuditEvent]) {
+    clear_list(list);
+    if events.is_empty() {
+        list.append(&list_row(
+            "No recent activity",
+            "Worker lifecycle, discovery, and job events will appear here.",
+        ));
+        return;
+    }
+
+    for event in events.iter().take(5) {
+        let tone = match event.severity.as_str() {
+            "ERROR" => "error",
+            "WARN" => "warning",
+            "INFO" => "accent",
+            "DEBUG" => "dim-label",
+            _ => "warning",
+        };
+        let title = format!("{} · {}", event.component, event.code);
+        let description = format!(
+            "{} · {}",
+            format_unix_millis(event.timestamp_unix_millis),
+            event.message
+        );
+        list.append(&list_row_with_tag(&title, &description, &event.severity, tone));
+    }
+}
+
+pub fn show_recent_events_unavailable(list: &gtk::ListBox, message: &str) {
+    clear_list(list);
+    list.append(&list_row(
+        "Recent activity unavailable",
+        &format!("The worker event history could not be loaded: {message}"),
+    ));
+}
+
 pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message: &str) {
     status.set_text("Persistent event history is temporarily unavailable.");
     set_status_tone(status, "warning");
@@ -1426,7 +1493,12 @@ pub fn show_events_unavailable(status: &gtk::Label, list: &gtk::ListBox, message
     list.append(&list_row("Could not load event history", message));
 }
 
-pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &WorkerSnapshot) {
+pub fn update_worker_status(
+    status: &gtk::Label,
+    summary: &gtk::Label,
+    details: &gtk::Box,
+    snapshot: &WorkerSnapshot,
+) {
     clear_box(details);
     details.set_spacing(10);
     // Older installed workers may omit heartbeat_status from GetSnapshot.
@@ -1463,6 +1535,14 @@ pub fn update_worker_status(status: &gtk::Label, details: &gtk::Box, snapshot: &
         "Connecting…"
     };
     status.set_text(label);
+    let heartbeat_summary = match heartbeat {
+        "healthy" => "Heartbeat: healthy",
+        "error" | "ownership_lost" => "Heartbeat: attention required",
+        "not reported" => "Heartbeat: not reported by worker",
+        other => &format!("Heartbeat: {}", format_job_state(other)),
+    };
+    summary.set_text(heartbeat_summary);
+    set_status_tone(summary, tone);
     status.add_css_class("pill");
     set_status_tone(status, tone);
 
@@ -1508,6 +1588,7 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
         metrics
             .inventory_health
             .set_text("Discovery status unavailable");
+        metrics.inventory_summary.set_text("Running — · Verified — · QCOW2 candidates —");
         set_status_tone(&metrics.inventory_health, "warning");
         return;
     };
@@ -1535,6 +1616,9 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
     metrics
         .discovery_issues
         .set_text(&inventory.issues.len().to_string());
+    metrics.inventory_summary.set_text(&format!(
+        "Running {running} · Verified {verified} · QCOW2 candidates {candidates}"
+    ));
     let freshness = snapshot
         .last_refresh_unix_seconds
         .map(format_unix_seconds)
@@ -1566,6 +1650,7 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
     metrics
         .inventory_health
         .set_text("Discovery status unavailable");
+    metrics.inventory_summary.set_text("Running — · Verified — · QCOW2 candidates —");
     set_status_tone(&metrics.inventory_health, "warning");
     for label in [
         &metrics.machines,
@@ -1580,6 +1665,7 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
 
 pub fn reset_overview_job_metrics(metrics: &OverviewMetrics) {
     metrics.active_jobs.set_text("Job activity unavailable");
+    metrics.job_summary.set_text("Queued — · Completed — · Cancelled —");
     metrics
         .attention_jobs
         .set_text("Job attention status unavailable");
@@ -1654,6 +1740,11 @@ pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]
     metrics
         .cancelled_jobs
         .set_text(&count("cancelled").to_string());
+    metrics.job_summary.set_text(&format!(
+        "Queued {} · Completed {completed} · Cancelled {}",
+        count("queued"),
+        count("cancelled")
+    ));
     metrics.failed_jobs.set_text(&count("failed").to_string());
     metrics
         .interrupted_jobs
