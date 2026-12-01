@@ -13,7 +13,7 @@ pub struct OverviewMetrics {
     inventory_freshness: gtk::Label,
     inventory_health: gtk::Label,
     inventory_summary: gtk::Label,
-    worker_summary: gtk::Label,
+    pub(super) worker_summary: gtk::Label,
     job_summary: gtk::Label,
     active_jobs: gtk::Label,
     attention_jobs: gtk::Label,
