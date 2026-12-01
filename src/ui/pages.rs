@@ -271,8 +271,6 @@ fn metric_card(icon_name: &str, title: &str, initial_value: &str) -> (gtk::Box, 
     let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
     card.add_css_class("card");
     card.set_hexpand(true);
-    card.set_margin_top(4);
-    card.set_margin_bottom(4);
     card.set_margin_start(4);
     card.set_margin_end(4);
 
@@ -289,8 +287,7 @@ fn metric_card(icon_name: &str, title: &str, initial_value: &str) -> (gtk::Box, 
         .hexpand(true)
         .wrap(true)
         .build();
-    title_label.add_css_class("caption");
-    title_label.add_css_class("dim-label");
+    title_label.add_css_class("heading");
     heading.append(&icon);
     heading.append(&title_label);
 
