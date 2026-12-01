@@ -1143,7 +1143,11 @@ fn disk_card(machine_active: bool, disk: &super::worker_client::MachineDisk) -> 
         "Not a hard disk"
     } else if attachment.source.is_none() {
         "Source unavailable"
-    } else if attachment.source.as_deref().is_some_and(|source| !std::path::Path::new(source).is_absolute()) {
+    } else if attachment
+        .source
+        .as_deref()
+        .is_some_and(|source| !std::path::Path::new(source).is_absolute())
+    {
         "Source path is not absolute"
     } else {
         "Not a declared QCOW2 candidate"
