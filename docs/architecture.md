@@ -1,8 +1,8 @@
 # Architecture
 
-Boxes Image Optimizer 0.6.0 is a native GTK 4/libadwaita desktop client backed by an independent per-user D-Bus worker. The desktop process presents persisted worker state; the worker owns GNOME Boxes discovery, SQLite state, and its background refresh and heartbeat loops.
+Boxes Image Optimizer 0.1.0 is a native GTK 4/libadwaita desktop client backed by an independent per-user D-Bus worker. The desktop process presents persisted worker state; the worker owns GNOME Boxes discovery, SQLite state, and its background refresh and heartbeat loops.
 
-This document describes the implementation in the 0.6.0 codebase. It distinguishes infrastructure that exists from image-optimization workflows that are not yet connected to the worker.
+This document describes the implementation in the 0.1.0 codebase. It distinguishes infrastructure that exists from image-optimization workflows that are not yet connected to the worker.
 
 ## Process boundaries
 
@@ -63,7 +63,7 @@ SQLite access is serialized inside each store. Database files are opened through
 
 The job model defines lifecycle states such as `Queued`, `Validating`, `Preparing`, `BackingUp`, `Compressing`, `Verifying`, `Installing`, `Completed`, `Failed`, `Cancelled`, and recovery-related states.
 
-The presence of these states and their persistent storage does not mean that a complete optimization executor is currently connected. The 0.6.0 worker API does not expose a method to create, start, cancel, or resume an optimization job. The UI currently presents stored job state and history.
+The presence of these states and their persistent storage does not mean that a complete optimization executor is currently connected. The 0.1.0 worker API does not expose a method to create, start, cancel, or resume an optimization job. The UI currently presents stored job state and history.
 
 Recovery is deliberately conservative:
 
@@ -85,7 +85,7 @@ Discovery and inventory modules are designed to report uncertainty rather than i
 
 ## Existing but disconnected modules
 
-The crate still contains earlier image-analysis and optimization modules, including `src/core/discovery.rs`, `src/core/compression.rs`, and `src/core/optimizer.rs`. Their presence in the source tree must not be interpreted as proof that the 0.6.0 worker or its current UI invokes them. The current worker D-Bus surface is inventory, persistence, job-state inspection, heartbeat, and recovery diagnostics.
+The crate still contains earlier image-analysis and optimization modules, including `src/core/discovery.rs`, `src/core/compression.rs`, and `src/core/optimizer.rs`. Their presence in the source tree must not be interpreted as proof that the 0.1.0 worker or its current UI invokes them. The current worker D-Bus surface is inventory, persistence, job-state inspection, heartbeat, and recovery diagnostics.
 
 Connecting an image-modification workflow to the worker requires a separate, explicit implementation and validation effort.
 
