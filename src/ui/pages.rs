@@ -55,8 +55,8 @@ pub fn overview() -> (
     machines.set_margin_bottom(4);
     let inventory_freshness = overview_caption("Last scan: waiting for first refresh");
     let inventory_health = overview_caption("Discovery status unavailable");
-    machines_card.append(&inventory_freshness);
     machines_card.append(&inventory_health);
+    machines_card.append(&inventory_freshness);
     let (job_activity_card, active_jobs) = metric_card(
         "view-list-bullet-symbolic",
         "Job activity",
