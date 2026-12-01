@@ -433,7 +433,6 @@ mod tests {
         assert_eq!(domain.declared_qcow2_candidates().count(), 0);
     }
 
-
     #[test]
     fn blank_file_source_is_treated_as_missing() {
         let xml = DOMAIN_PREFIXED.replace(
@@ -482,7 +481,10 @@ mod tests {
         let xml = DOMAIN_PREFIXED.replace("type=\"qcow2\"", "type=\"   \"");
         let domain = parse_domain_xml(&xml, false).unwrap();
         assert_eq!(domain.disks[0].driver_format, None);
-        assert_eq!(domain.disks[0].support(), DiskSupport::FormatNotDeclaredQcow2);
+        assert_eq!(
+            domain.disks[0].support(),
+            DiskSupport::FormatNotDeclaredQcow2
+        );
     }
 
     #[test]
