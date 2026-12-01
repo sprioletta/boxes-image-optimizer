@@ -1,11 +1,10 @@
 # Product roadmap
 
-This roadmap describes the current 0.1.0 baseline and the restart of the next development milestone. It separates implemented infrastructure from workflows that are not yet connected end to end.
+This roadmap describes the 0.1.0 baseline and the 0.2.0 design-and-refinement milestone.
 
 ## 0.1.0 — Current baseline
 
 ### Desktop application
-
 - Native GTK 4/libadwaita application.
 - Four destinations: Overview, Machines, Jobs, and Logs.
 - Worker status and heartbeat presentation.
@@ -16,7 +15,6 @@ This roadmap describes the current 0.1.0 baseline and the restart of the next de
 - Application version and local build number displayed in the interface.
 
 ### Worker and persistence
-
 - Independent per-user D-Bus worker process.
 - Read-only discovery through the GNOME Boxes per-user libvirt session.
 - Current and legacy GNOME Boxes metadata namespace handling.
@@ -30,7 +28,6 @@ This roadmap describes the current 0.1.0 baseline and the restart of the next de
 ## Explicit limitations in 0.1.0
 
 The following are not complete user-facing workflows:
-
 - Creating or submitting optimization jobs from the UI.
 - Executing the queued job lifecycle through the worker.
 - Connecting the previous compression and optimizer implementation to the worker.
@@ -40,28 +37,50 @@ The following are not complete user-facing workflows:
 
 The source tree still contains earlier discovery, compression, and optimizer modules. Their presence does not mean they are invoked by the current worker workflow.
 
-## 0.2.0 — Development milestone restarted
+## 0.2.0 — Interface design, refinement and architectural consolidation
 
-The 0.2.0 milestone is being restarted from the 0.1.0 baseline. Earlier 0.2.0 plans, partial changes, and assumptions are not treated as requirements or completed work.
+### Primary objective
 
-Before implementation, this milestone will establish:
-- A clearly bounded user-facing objective.
-- Explicit functional requirements and acceptance criteria.
-- A prioritized implementation sequence.
-- UI behavior aligned with capabilities that are actually implemented.
-- Documentation and tests updated with each accepted behavior.
+Bring the user interface and experience to approximately 90% design maturity: polished, cohesive, consistent, ergonomic, and close to its intended final design. Use and improve the existing real capabilities exposed by the worker D-Bus contract and persistent stores instead of building a disconnected mock interface or duplicating working functionality.
 
-No image optimization execution is authorized or implied by this milestone reset. Connecting the historical compression engine to the worker requires a separately defined and validated design.
+### Priorities
+1. Refine the application shell, navigation, layout, visual identity, typography, spacing, icons, and reusable UI components.
+2. Polish Overview using actual worker snapshots, inventory, job activity, and events.
+3. Refine Machines and machine-detail presentation using the existing inventory and discovery data.
+4. Refine Jobs and job-detail presentation using persistent job records, transitions, and existing recovery assessments.
+5. Improve the presentation and usability of recovery diagnostics and metadata-only artifact inspection.
+6. Refine Logs and event presentation, filtering or navigation where supported, and copying/exporting where feasible.
+7. Harmonize loading, empty, error, unavailable, interrupted, and other relevant states; improve window-size adaptation and GNOME/libadwaita conventions.
+8. Exploit the existing D-Bus APIs and persistent infrastructure efficiently, improve responsiveness and avoid unnecessary duplication.
+9. Identify, correct and validate architectural problems when required for reliability, maintainability, modularity, performance, or future evolution. Avoid unnecessary rewrites or theoretical refactoring.
+10. Document and prioritize prospective functionality and technical needs for later milestones.
+
+### Architectural consolidation
+
+Architecture review is a transversal activity during this milestone, not a separate speculative audit. When an actual issue or necessary limitation is identified, make an appropriately scoped correction, add or adjust tests, and document consequential decisions. Consider UI/core separation, worker responsibilities and lifecycle, D-Bus contracts, persistence, job state consistency, error handling, and module boundaries as relevant to the work. Do not resume a separate security audit unless explicitly requested.
+
+### Completion criteria
+
+The milestone is considered complete when:
+- The interface is approximately 90% mature in design and structure, with principal pages and interactions substantially stabilized.
+- Existing worker/D-Bus capabilities are used effectively and represented honestly.
+- Visual and interaction conventions are consistent across pages and states.
+- Necessary architectural issues identified during the work have been corrected and validated, or clearly documented with rationale.
+- Tests and local validation remain passing.
+- Documentation accurately describes the actual behavior and limitations.
+- A prioritized list and direction for future functionality is established.
+
+### Out of scope
+
+0.2.0 is not intended to deliver a real image-compression or destructive optimization workflow. Connecting image-modifying operations, automatic restoration, or the historical compression engine is not implied by interface work or architectural consolidation and requires a separately scoped design and validation.
 
 ## Development principles
 
-1. Keep the D-Bus contract, worker lifecycle, and persistent state model explicit and versioned.
+1. Keep D-Bus contracts, worker lifecycle, and persistent state explicit.
 2. Keep GNOME-specific discovery behind provider boundaries and preserve distribution-independent core boundaries.
-3. Define job submission and execution contracts before exposing operation controls.
-4. Specify safety preconditions, artifact lifecycle, cancellation semantics, and crash behavior before integrating image modification.
+3. Keep UI actions aligned with operations that the worker actually supports.
+4. Distinguish implemented behavior from planned behavior in all documentation.
 5. Make recovery decisions evidence-based and explicit; diagnostic consistency is not authorization.
-6. Expand tests for worker restart, concurrent instances, persistence failures, and recovery boundaries.
-7. Keep UI actions aligned with operations that the worker actually supports.
-8. Distinguish implemented behavior from planned behavior in all documentation.
-9. Preserve original data until every required verification step has succeeded.
-10. Never resume interrupted work solely because it was previously active.
+6. Preserve original data until required verification has succeeded, when image-modifying workflows are eventually introduced.
+7. Avoid unnecessary rewrites; architectural corrections should have a clear reason and tests.
+8. Use coherent development batches and validate locally before continuing.
