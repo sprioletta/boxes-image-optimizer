@@ -1,6 +1,6 @@
 [package]
 name = "boxes-image-optimizer"
-version = "0.5.0"
+version = "0.6.0"
 default-run = "boxes-image-optimizer"
 edition = "2024"
 rust-version = "1.85"
