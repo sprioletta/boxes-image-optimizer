@@ -1,6 +1,6 @@
 # GNOME Boxes discovery and machine inventory
 
-This guide describes the discovery workflow implemented by the 0.5.0 worker. It replaces the earlier direct image-folder scanning guide, which described the previous application architecture.
+This guide describes the discovery workflow implemented by the 0.6.0 worker. It replaces the earlier direct image-folder scanning guide, which described the previous application architecture.
 
 ## Discovery source
 
@@ -73,4 +73,4 @@ The current worker discovery path does not:
 - Run QCOW2 consistency checks or allocation-map analysis as part of the machine inventory.
 - Estimate compression or modify disk images.
 
-Earlier image discovery and optimization modules remain in the repository but are not the discovery workflow used by the 0.5.0 Machines page.
+Earlier image discovery and optimization modules remain in the repository but are not the discovery workflow used by the 0.6.0 Machines page.
