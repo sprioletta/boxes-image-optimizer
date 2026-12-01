@@ -45,9 +45,21 @@ pub fn present(application: &adw::Application) {
         .tooltip_text("Refresh GNOME Boxes inventory")
         .build();
 
+    let menu = gtk::gio::Menu::new();
+    menu.append(Some("Help"), Some("win.help"));
+    menu.append(Some("Documentation"), Some("win.documentation"));
+    menu.append(Some("About"), Some("win.about"));
+
+    let menu_button = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .tooltip_text("Main Menu")
+        .menu_model(&menu)
+        .build();
+
     let content_toolbar = adw::ToolbarView::new();
     let content_header = adw::HeaderBar::new();
     content_header.pack_end(&refresh_button);
+    content_header.pack_end(&menu_button);
     content_toolbar.add_top_bar(&content_header);
     content_toolbar.set_content(Some(&stack));
 
@@ -217,11 +229,51 @@ pub fn present(application: &adw::Application) {
         },
     );
     connect_refresh_button(&refresh_button, commands);
+    connect_window_actions(&window);
     connect_copy_machines(&machines_copy_button, machines_copy_text);
     connect_copy_logs(&logs_copy_button, logs_copy_text);
     connect_copy_job(&jobs_copy_button, jobs_copy_text);
 
     window.present();
+}
+
+fn connect_window_actions(window: &adw::ApplicationWindow) {
+    let help_action = gtk::gio::SimpleAction::new("help", None);
+    help_action.connect_activate(|_, _| {
+        let _ = gtk::gio::AppInfo::launch_default_for_uri(
+            "https://github.com/sprioletta/boxes-image-optimizer",
+            None::<&gtk::gio::AppLaunchContext>,
+        );
+    });
+    window.add_action(&help_action);
+
+    let documentation_action = gtk::gio::SimpleAction::new("documentation", None);
+    documentation_action.connect_activate(|_, _| {
+        let _ = gtk::gio::AppInfo::launch_default_for_uri(
+            "https://github.com/sprioletta/boxes-image-optimizer/tree/main/docs",
+            None::<&gtk::gio::AppLaunchContext>,
+        );
+    });
+    window.add_action(&documentation_action);
+
+    let about_action = gtk::gio::SimpleAction::new("about", None);
+    let parent = window.clone();
+    about_action.connect_activate(move |_, _| {
+        let dialog = adw::AboutDialog::builder()
+            .application_name("Boxes Image Optimizer")
+            .application_icon("io.github.sprioletta.BoxesImageOptimizer")
+            .developer_name("Stéphane Prioletta")
+            .version(env!("CARGO_PKG_VERSION"))
+            .developers(vec!["Stéphane Prioletta"])
+            .copyright("© 2026 Stéphane Prioletta")
+            .license_type(gtk::License::Mit)
+            .website("https://github.com/sprioletta/boxes-image-optimizer")
+            .issue_url("https://github.com/sprioletta/boxes-image-optimizer/issues")
+            .comments("A native GNOME application for analyzing and safely optimizing virtual disk images.")
+            .build();
+        dialog.present(Some(&parent));
+    });
+    window.add_action(&about_action);
 }
 
 fn connect_refresh_button(button: &gtk::Button, commands: Sender<ClientCommand>) {
