@@ -1,6 +1,6 @@
 # User interface
 
-The 0.6.0 application is a GTK 4/libadwaita desktop client for the independent per-user worker. Its primary navigation contains four destinations: Overview, Machines, Jobs, and Logs.
+The 0.1.0 application is a GTK 4/libadwaita desktop client for the independent per-user worker. Its primary navigation contains four destinations: Overview, Machines, Jobs, and Logs.
 
 The UI presents worker-owned state. It does not perform GNOME Boxes discovery or own persistent job and event storage.
 
@@ -32,7 +32,7 @@ Jobs presents persisted job records and their current states. Selecting a job lo
 
 The page also presents the worker's read-only recovery assessment. Recovery information is intended to explain what evidence is available and what attention may be required.
 
-The current 0.6.0 interface does not create, start, cancel, resume, or recover optimization jobs. Displayed lifecycle states and persistent records are part of the job-management foundation, not proof of a connected execution pipeline.
+The current 0.1.0 interface does not create, start, cancel, resume, or recover optimization jobs. Displayed lifecycle states and persistent records are part of the job-management foundation, not proof of a connected execution pipeline.
 
 ## Logs
 
@@ -49,7 +49,7 @@ The application uses a GNOME-style navigation sidebar and a responsive split vie
 - **Jobs** — persisted job state, transitions, and recovery diagnostics.
 - **Logs** — recent worker event history.
 
-Preferences and image-optimization controls are not part of the current 0.6.0 navigation.
+Preferences and image-optimization controls are not part of the current 0.1.0 navigation.
 
 ## Terminology
 
