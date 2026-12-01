@@ -104,14 +104,14 @@ pub fn overview() -> (
     let recovery_jobs = detail_value();
 
     // Detail popovers use compact rows, not nested status cards.
-    let inventory_details = detail_list("Machine inventory details");
+    let inventory_details = detail_list("Machine inventory");
     append_metric_row(&inventory_details, "Running", &running);
     append_metric_row(&inventory_details, "Verified GNOME Boxes", &verified);
     append_metric_row(&inventory_details, "QCOW2 candidates", &candidates);
     append_metric_row(&inventory_details, "Discovery issues", &discovery_issues);
     let inventory_popover = gtk::Popover::new();
     inventory_popover.set_child(Some(&inventory_details));
-    let inventory_button = info_menu_button("Machine inventory details", &inventory_popover);
+    let inventory_button = info_menu_button("Show machine inventory details", &inventory_popover);
     let inventory_heading = machines_card
         .first_child()
         .and_downcast::<gtk::Box>()
@@ -124,7 +124,7 @@ pub fn overview() -> (
 
     // Technical diagnostics are available from the Worker status card,
     // without adding another section to the Overview page.
-    let diagnostics_button = info_menu_button("Technical worker details", &diagnostics_popover);
+    let diagnostics_button = info_menu_button("Show worker technical details", &diagnostics_popover);
     let worker_heading = worker_card
         .first_child()
         .and_downcast::<gtk::Box>()
@@ -133,7 +133,7 @@ pub fn overview() -> (
 
     // Job activity remains visible in the primary row. Detailed state counts
     // are available from its information menu without duplicating sections.
-    let job_details = detail_list("Job activity details");
+    let job_details = detail_list("Job activity");
     append_metric_row(&job_details, "Queued", &queued_jobs);
     append_metric_row(&job_details, "Completed", &completed_jobs);
     append_metric_row(&job_details, "Cancelled", &cancelled_jobs);
@@ -142,7 +142,7 @@ pub fn overview() -> (
     append_metric_row(&job_details, "Recovery required", &recovery_jobs);
     let job_popover = gtk::Popover::new();
     job_popover.set_child(Some(&job_details));
-    let job_button = info_menu_button("Job activity details", &job_popover);
+    let job_button = info_menu_button("Show job activity details", &job_popover);
     let job_heading = job_activity_card
         .first_child()
         .and_downcast::<gtk::Box>()
@@ -223,14 +223,22 @@ fn detail_value() -> gtk::Label {
 
 fn detail_list(title: &str) -> gtk::Box {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    initialize_detail_panel(&content, title);
+    content
+}
+
+fn initialize_detail_panel(content: &gtk::Box, title: &str) {
     content.set_margin_top(12);
     content.set_margin_bottom(12);
     content.set_margin_start(14);
     content.set_margin_end(14);
-    let heading = gtk::Label::builder().label(title).xalign(0.0).build();
+    content.set_spacing(8);
+    let heading = gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .build();
     heading.add_css_class("heading");
     content.append(&heading);
-    content
 }
 
 fn append_metric_row(container: &gtk::Box, title: &str, value: &gtk::Label) {
@@ -1543,6 +1551,7 @@ pub fn update_worker_status(
     snapshot: &WorkerSnapshot,
 ) {
     clear_box(details);
+    initialize_detail_panel(details, "Worker technical details");
     details.set_spacing(10);
     // Older installed workers may omit heartbeat_status from GetSnapshot.
     // A ready service with no reported error is still Ready; do not leave the
