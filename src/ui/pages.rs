@@ -25,7 +25,13 @@ pub struct OverviewMetrics {
     recovery_jobs: gtk::Label,
 }
 
-pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics, gtk::ListBox) {
+pub fn overview() -> (
+    gtk::Box,
+    gtk::Label,
+    gtk::Box,
+    OverviewMetrics,
+    gtk::ListBox,
+) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
     page.set_margin_top(18);
     page.set_margin_bottom(18);
@@ -172,7 +178,8 @@ pub fn overview() -> (gtk::Box, gtk::Label, gtk::Box, OverviewMetrics, gtk::List
     };
     let recent_heading = gtk::Box::new(gtk::Orientation::Vertical, 3);
     recent_heading.append(&section_heading("Recent activity"));
-    let recent_description = overview_caption("The latest worker events, with warnings and errors highlighted.");
+    let recent_description =
+        overview_caption("The latest worker events, with warnings and errors highlighted.");
     recent_heading.append(&recent_description);
     page.append(&recent_heading);
 
@@ -1474,7 +1481,12 @@ pub fn render_recent_events(list: &gtk::ListBox, events: &[AuditEvent]) {
             format_unix_millis(event.timestamp_unix_millis),
             event.message
         );
-        list.append(&list_row_with_tag(&title, &description, &event.severity, tone));
+        list.append(&list_row_with_tag(
+            &title,
+            &description,
+            &event.severity,
+            tone,
+        ));
     }
 }
 
@@ -1588,7 +1600,9 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
         metrics
             .inventory_health
             .set_text("Discovery status unavailable");
-        metrics.inventory_summary.set_text("Running — · Verified — · QCOW2 candidates —");
+        metrics
+            .inventory_summary
+            .set_text("Running — · Verified — · QCOW2 candidates —");
         set_status_tone(&metrics.inventory_health, "warning");
         return;
     };
@@ -1650,7 +1664,9 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
     metrics
         .inventory_health
         .set_text("Discovery status unavailable");
-    metrics.inventory_summary.set_text("Running — · Verified — · QCOW2 candidates —");
+    metrics
+        .inventory_summary
+        .set_text("Running — · Verified — · QCOW2 candidates —");
     set_status_tone(&metrics.inventory_health, "warning");
     for label in [
         &metrics.machines,
@@ -1665,7 +1681,9 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
 
 pub fn reset_overview_job_metrics(metrics: &OverviewMetrics) {
     metrics.active_jobs.set_text("Job activity unavailable");
-    metrics.job_summary.set_text("Queued — · Completed — · Cancelled —");
+    metrics
+        .job_summary
+        .set_text("Queued — · Completed — · Cancelled —");
     metrics
         .attention_jobs
         .set_text("Job attention status unavailable");
