@@ -1,41 +1,100 @@
 # Architecture
 
-Boxes Image Optimizer is a native GTK 4/libadwaita application. The implementation keeps image inspection and optimization logic independent from the GTK presentation layer wherever practical.
+Boxes Image Optimizer 0.5.0 is a native GTK 4/libadwaita desktop client backed by an independent per-user D-Bus worker. The desktop process presents persisted worker state; the worker owns GNOME Boxes discovery, SQLite state, and its background refresh and heartbeat loops.
 
-## Application structure
+This document describes the implementation in the 0.5.0 codebase. It distinguishes infrastructure that exists from image-optimization workflows that are not yet connected to the worker.
 
-- **Application entry point — `src/main.rs`:** creates the Adwaita application, window, navigation, Dashboard and Images pages; coordinates discovery, estimation, and optimization; presents operation status and results.
-- **Core discovery — `src/core/discovery.rs`:** enumerates configured roots, invokes QEMU metadata commands, classifies supported formats, and collects image diagnostics.
-- **Core compression — `src/core/compression.rs`:** describes format capabilities and calculates read-only sampled estimates.
-- **Core optimizer — `src/core/optimizer.rs`:** performs guarded in-place optimization through a temporary output, validation, backup handling, and replacement.
-- **Library boundary — `src/lib.rs`:** exposes the UI-independent core modules so their domain behavior can be tested without starting GTK.
+## Process boundaries
 
-## Runtime workflow
+### Desktop application
 
-1. The application starts and presents the Dashboard and Images views.
-2. Discovery runs asynchronously against the standard native and Flatpak GNOME Boxes image directories.
-3. QEMU metadata and read-only diagnostics are collected for recognized images.
-4. A shared estimate manager schedules compression estimates. It processes one job at a time, coalesces requests for the same path, prioritizes a selected image over queued Dashboard work, and caches successful results using file size and modification time.
-5. When the user explicitly starts optimization, the core optimizer creates a temporary output and validates it before replacing the source image.
+- `src/main.rs` delegates to `src/ui::run`.
+- `src/ui/app.rs` creates the Adwaita application.
+- `src/ui/window.rs` builds the Overview, Machines, Jobs, and Logs destinations and communicates with the worker over the session bus.
+- `src/ui/pages.rs` contains the GTK page composition and presentation logic.
 
-GTK objects remain on the main context. Filesystem discovery, QEMU inspection, estimation, and conversion work are dispatched through GIO's blocking worker pool so long-running commands do not block normal UI interaction.
+The UI is a client of worker state. It is not the owner of discovery, persistent job history, or the worker heartbeat.
 
-## External process execution
+### Independent worker
 
-QEMU and compression utilities are invoked as child processes with individual arguments rather than through a shell command string. Standard output, standard error, and exit status are interpreted according to the operation. Errors are returned to the application and surfaced to the user.
+- `src/bin/worker.rs` is the D-Bus process entry point.
+- `src/core/worker_runtime.rs` starts the runtime, owns the worker lease and stores, maintains the cached snapshot, and runs background heartbeat and inventory-refresh threads.
+- `src/core/libvirt_provider.rs` reads the per-user libvirt session at `qemu+unix:///session`.
+- `src/core/boxes_discovery.rs` parses domain XML and evaluates GNOME Boxes provenance and disk declarations.
+- `src/core/machine_inventory.rs` maps provider snapshots into the machine inventory exposed to the UI.
 
-## Data and state
+The worker is registered as:
 
-- The image inventory is held in application memory and refreshed by discovery.
-- Compression estimates are cached in memory for the lifetime of the application. A changed file size or modification time invalidates the corresponding cached result.
-- The application does not maintain a persistent task database or operation history.
-- The application does not manage libvirt domains, VM power state, snapshots, or backing-chain mutations.
+| D-Bus property | Value |
+|---|---|
+| Bus name | `io.github.sprioletta.BoxesImageOptimizer.Worker` |
+| Object path | `/io/github/sprioletta/BoxesImageOptimizer/Worker` |
+| Interface | `io.github.sprioletta.BoxesImageOptimizer.Worker1` |
+| Packaged executable | `/usr/libexec/boxes-image-optimizer-worker` |
 
-## Design constraints
+The D-Bus activation file is `data/dbus-1/services/io.github.sprioletta.BoxesImageOptimizer.Worker.service`.
 
-- Discovery and analysis must remain read-only.
-- Missing optional QEMU metadata must remain unknown; it must not be silently interpreted as zero or healthy.
-- Guest-visible allocation-map data must not be described as host filesystem allocation or guaranteed reclaimable space.
-- Optimization must use a temporary output and complete validation before source replacement.
-- Destructive operations require explicit user action and clear recovery information.
-- UI wording must distinguish a diagnostic result, an estimate, and a measured optimization result.
+## Runtime lifecycle
+
+1. The worker acquires a per-user singleton lease. A second instance must not take ownership of the same worker state.
+2. It opens the event and job stores in the per-user state directory and registers an instance-scoped heartbeat.
+3. Jobs that were active when the previous worker stopped are transitioned to `Interrupted`. Queued jobs are not silently started.
+4. The worker records its startup event and starts a heartbeat loop (five-second interval).
+5. A background inventory loop reads the GNOME Boxes libvirt session and refreshes the cached machine snapshot (30-second interval, or on request).
+6. The D-Bus interface serves bounded snapshots, events, jobs, transitions, recovery assessments, and artifact-inspection reports.
+7. On shutdown, background threads are joined, the heartbeat registration is cleared for that instance, and the singleton lease is released.
+
+The inventory snapshot is cached in memory between refreshes. Persistent job and event records remain in SQLite across GUI and worker restarts.
+
+## Persistence
+
+Both stores use the per-user state database:
+
+- `$XDG_STATE_HOME/boxes-image-optimizer/events.sqlite3`, when `XDG_STATE_HOME` is set.
+- Otherwise, `~/.local/state/boxes-image-optimizer/events.sqlite3`.
+
+`src/core/event_store.rs` stores timestamped events with severity, component, code, optional job/machine/disk identifiers, stage, duration, and structured context. The worker API limits event responses to the most recent 200 entries.
+
+`src/core/job_store.rs` stores job records, state transitions, worker heartbeat ownership, artifact manifests, and artifact-inspection reports. Transition history and artifact-inspection reports are protected against updates and deletion by SQLite triggers.
+
+SQLite access is serialized inside each store. Database files are opened through `src/core/secure_sqlite.rs`, which applies the application's private state-directory and file-handling safeguards.
+
+## Jobs and recovery boundary
+
+The job model defines lifecycle states such as `Queued`, `Validating`, `Preparing`, `BackingUp`, `Compressing`, `Verifying`, `Installing`, `Completed`, `Failed`, `Cancelled`, and recovery-related states.
+
+The presence of these states and their persistent storage does not mean that a complete optimization executor is currently connected. The 0.5.0 worker API does not expose a method to create, start, cancel, or resume an optimization job. The UI currently presents stored job state and history.
+
+Recovery is deliberately conservative:
+
+- An active job found after restart is marked `Interrupted`.
+- A queued job remains queued.
+- Recovery assessment can require manual intervention or artifact inspection.
+- Even consistent evidence is reported as awaiting a coordinator; it is not permission to resume or modify an image.
+- Artifact inspection reads metadata for registered artifacts and persists an immutable report. It does not alter those artifacts.
+
+The D-Bus recovery and inspection methods are diagnostic operations, not recovery execution commands.
+
+## Discovery model
+
+The current provider reads the GNOME Boxes per-user libvirt session. It does not scan arbitrary folders or all system-wide libvirt connections.
+
+A disk is represented as a declared QCOW2 candidate only when the parsed domain metadata establishes the expected GNOME Boxes provenance and the disk declaration meets the supported file-backed, disk-device, QCOW2, writable, and inactive-machine conditions. A candidate is an inventory classification, not authorization to optimize the file.
+
+Discovery and inventory modules are designed to report uncertainty rather than infer missing metadata.
+
+## Existing but disconnected modules
+
+The crate still contains earlier image-analysis and optimization modules, including `src/core/discovery.rs`, `src/core/compression.rs`, and `src/core/optimizer.rs`. Their presence in the source tree must not be interpreted as proof that the 0.5.0 worker or its current UI invokes them. The current worker D-Bus surface is inventory, persistence, job-state inspection, heartbeat, and recovery diagnostics.
+
+Connecting an image-modification workflow to the worker requires a separate, explicit implementation and validation effort.
+
+## Design principles
+
+- Keep GTK presentation separate from worker lifecycle and persistent state.
+- Treat libvirt discovery as read-only.
+- Preserve provenance and uncertainty in the inventory.
+- Persist state transitions and operational events.
+- Never resume interrupted work implicitly.
+- Keep artifact inspection separate from artifact modification.
+- Do not describe a declared candidate, a recovery assessment, or an inspection report as authorization to optimize or recover an image.
