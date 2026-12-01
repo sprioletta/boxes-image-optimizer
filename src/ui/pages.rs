@@ -31,6 +31,8 @@ pub fn overview() -> (
     gtk::ListBox,
 ) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    page.set_hexpand(true);
+    page.set_halign(gtk::Align::Fill);
     page.set_margin_top(18);
     page.set_margin_bottom(18);
     page.set_margin_start(18);
@@ -177,15 +179,18 @@ pub fn overview() -> (
 
     let recent_events = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
+        .hexpand(true)
         .build();
     recent_events.add_css_class("boxed-list");
     let recent_scroller = gtk::ScrolledWindow::builder()
         .hexpand(true)
+        .halign(gtk::Align::Fill)
         .vexpand(false)
-        .height_request(280)
-        .min_content_height(180)
-        .max_content_height(320)
-        .propagate_natural_height(false)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .min_content_height(120)
+        .max_content_height(420)
+        .propagate_natural_height(true)
+        .propagate_natural_width(false)
         .child(&recent_events)
         .build();
     page.append(&recent_scroller);
