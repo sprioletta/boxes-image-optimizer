@@ -1,8 +1,8 @@
 # Product roadmap
 
-This roadmap describes the 0.6.0 application as it exists in the repository. It separates implemented infrastructure from workflows that are represented by data models but are not yet connected end to end.
+This roadmap describes the 0.1.0 application as it exists in the repository. It separates implemented infrastructure from workflows that are represented by data models but are not yet connected end to end.
 
-## 0.6.0 starting baseline
+## 0.1.0 starting baseline
 
 ### Desktop application
 
@@ -28,7 +28,7 @@ This roadmap describes the 0.6.0 application as it exists in the repository. It 
 
 ## Explicit current limitations
 
-The following are not complete user-facing workflows in 0.6.0:
+The following are not complete user-facing workflows in 0.1.0:
 
 - Creating or submitting optimization jobs from the UI.
 - Executing the queued job lifecycle through the worker.
