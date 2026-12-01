@@ -181,9 +181,11 @@ pub fn overview() -> (
     recent_events.add_css_class("boxed-list");
     let recent_scroller = gtk::ScrolledWindow::builder()
         .hexpand(true)
-        .vexpand(true)
-        .min_content_height(300)
-        .max_content_height(420)
+        .vexpand(false)
+        .height_request(280)
+        .min_content_height(180)
+        .max_content_height(320)
+        .propagate_natural_height(false)
         .child(&recent_events)
         .build();
     page.append(&recent_scroller);
