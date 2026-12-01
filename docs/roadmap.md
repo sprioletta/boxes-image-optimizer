@@ -1,8 +1,8 @@
 # Product roadmap
 
-This roadmap describes the 0.1.0 application as it exists in the repository. It separates implemented infrastructure from workflows that are represented by data models but are not yet connected end to end.
+This roadmap describes the current 0.1.0 baseline and the restart of the next development milestone. It separates implemented infrastructure from workflows that are not yet connected end to end.
 
-## 0.1.0 starting baseline
+## 0.1.0 — Current baseline
 
 ### Desktop application
 
@@ -13,6 +13,7 @@ This roadmap describes the 0.1.0 application as it exists in the repository. It 
 - Persistent job summaries and transition history.
 - Recent worker event history with copyable loaded entries.
 - Read-only recovery-plan and artifact-inspection diagnostics.
+- Application version and local build number displayed in the interface.
 
 ### Worker and persistence
 
@@ -26,9 +27,9 @@ This roadmap describes the 0.1.0 application as it exists in the repository. It 
 - Conservative recovery assessment that does not resume jobs implicitly.
 - Metadata-only artifact inspection with immutable stored reports.
 
-## Explicit current limitations
+## Explicit limitations in 0.1.0
 
-The following are not complete user-facing workflows in 0.1.0:
+The following are not complete user-facing workflows:
 
 - Creating or submitting optimization jobs from the UI.
 - Executing the queued job lifecycle through the worker.
@@ -39,32 +40,28 @@ The following are not complete user-facing workflows in 0.1.0:
 
 The source tree still contains earlier discovery, compression, and optimizer modules. Their presence does not mean they are invoked by the current worker workflow.
 
-## Current development milestone
+## 0.2.0 — Development milestone restarted
 
-The architecture baseline is established in 0.1.0. The active development focus is interface refinement and completion, with 0.2.0 as the next planned milestone. This target does not imply that the interface or optimization workflow is already complete.
+The 0.2.0 milestone is being restarted from the 0.1.0 baseline. Earlier 0.2.0 plans, partial changes, and assumptions are not treated as requirements or completed work.
 
-## Development priorities
+Before implementation, this milestone will establish:
+- A clearly bounded user-facing objective.
+- Explicit functional requirements and acceptance criteria.
+- A prioritized implementation sequence.
+- UI behavior aligned with capabilities that are actually implemented.
+- Documentation and tests updated with each accepted behavior.
 
-Future work should proceed in coherent, independently validated stages:
+No image optimization execution is authorized or implied by this milestone reset. Connecting the historical compression engine to the worker requires a separately defined and validated design.
+
+## Development principles
 
 1. Keep the D-Bus contract, worker lifecycle, and persistent state model explicit and versioned.
-2. Complete machine and disk inventory behavior, including useful provenance and discovery diagnostics.
-3. Define a job-submission contract and validate its inputs before adding execution.
-4. Design an explicit worker-owned execution coordinator and state-transition policy.
-5. Integrate image operations only after their safety preconditions, artifact lifecycle, cancellation semantics, and crash behavior are specified.
-6. Make recovery decisions evidence-based and explicit; do not turn diagnostic consistency into automatic authorization.
-7. Expand tests for worker restart, concurrent instances, persistence failures, and recovery boundaries.
-8. Keep UI actions aligned with operations that the worker actually supports.
-9. Maintain distribution-independent core boundaries while keeping GNOME-specific discovery behind providers.
-10. Update architecture, API, safety, and user documentation with every material behavior change.
-
-## Release-quality principles
-
-- Distinguish implemented behavior from planned behavior.
-- Never present a declared candidate as an optimization authorization.
-- Never describe an estimate as a guaranteed result.
-- Keep read-only inspection separate from image modification.
-- Persist meaningful state transitions and operational events.
-- Preserve original data until every required verification step has succeeded.
-- Never resume interrupted work solely because it was previously active.
-- Explain unavailable operations and the conditions required before enabling them.
+2. Keep GNOME-specific discovery behind provider boundaries and preserve distribution-independent core boundaries.
+3. Define job submission and execution contracts before exposing operation controls.
+4. Specify safety preconditions, artifact lifecycle, cancellation semantics, and crash behavior before integrating image modification.
+5. Make recovery decisions evidence-based and explicit; diagnostic consistency is not authorization.
+6. Expand tests for worker restart, concurrent instances, persistence failures, and recovery boundaries.
+7. Keep UI actions aligned with operations that the worker actually supports.
+8. Distinguish implemented behavior from planned behavior in all documentation.
+9. Preserve original data until every required verification step has succeeded.
+10. Never resume interrupted work solely because it was previously active.
