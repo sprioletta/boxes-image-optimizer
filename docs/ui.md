@@ -51,6 +51,19 @@ The application uses a GNOME-style navigation sidebar and a responsive split vie
 
 Preferences and image-optimization controls are not part of the current 0.1.0 navigation.
 
+## Application menu and About dialog
+
+The main header bar provides the standard GNOME application menu:
+
+- **Help** opens the project home page.
+- **Documentation** opens the project documentation directory.
+- **About** opens the native libadwaita About dialog.
+
+The About dialog displays the application name and description, the package version
+from Cargo metadata, developer name, MIT license, project website, and issue tracker.
+The version is not duplicated in the UI source: it is read from
+`CARGO_PKG_VERSION` at build time.
+
 ## Terminology
 
 - Use **machine** for a libvirt domain represented in the GNOME Boxes inventory.
