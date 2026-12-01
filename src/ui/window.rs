@@ -171,17 +171,9 @@ pub fn present(application: &adw::Application) {
         .default_height(780)
         .content(&split_view)
         .build();
-    // Keep the Overview's essential dashboard content usable when resized.
-    // The sidebar can collapse at narrow widths, but the window itself should
-    // not shrink below a practical minimum that clips page content.
+    // Preserve the sidebar navigation at every supported window width.
+    // The minimum width prevents the content and navigation from becoming unusable.
     window.set_size_request(760, 620);
-
-    let narrow_layout = adw::Breakpoint::new(
-        adw::BreakpointCondition::parse("max-width: 760sp")
-            .expect("the narrow-layout breakpoint condition is valid"),
-    );
-    narrow_layout.add_setter(&split_view, "collapsed", Some(&true.to_value()));
-    window.add_breakpoint(narrow_layout);
 
     connect_worker_updates(
         events,
