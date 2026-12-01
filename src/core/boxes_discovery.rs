@@ -78,7 +78,11 @@ impl DiskAttachment {
         if self.read_only {
             return DiskSupport::ReadOnly;
         }
-        let Some(source) = self.source.as_deref().filter(|value| !value.trim().is_empty()) else {
+        let Some(source) = self
+            .source
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+        else {
             return DiskSupport::MissingSource;
         };
         if self.source_type != DiskSourceType::File {
@@ -467,7 +471,10 @@ mod tests {
             Some("/home/test/Virtual Machines/disk image.qcow2")
         );
         assert_eq!(domain.disks[0].driver_format.as_deref(), Some("qcow2"));
-        assert_eq!(domain.disks[0].support(), DiskSupport::DeclaredQcow2Candidate);
+        assert_eq!(
+            domain.disks[0].support(),
+            DiskSupport::DeclaredQcow2Candidate
+        );
     }
 
     #[test]
