@@ -15,7 +15,13 @@ pub fn present(application: &adw::Application) {
         .transition_type(gtk::StackTransitionType::Crossfade)
         .build();
 
-    let (overview_page, overview_status, overview_details, overview_metrics) = pages::overview();
+    let (
+        overview_page,
+        overview_status,
+        overview_details,
+        overview_metrics,
+        overview_recent_events,
+    ) = pages::overview();
     let (machines_page, machines_status, machines_list, machines_copy_button) = pages::machines();
     let (
         jobs_page,
@@ -179,6 +185,7 @@ pub fn present(application: &adw::Application) {
             overview_status,
             overview_details,
             overview_metrics,
+            overview_recent_events,
             machines_status,
             machines_list,
             machines_copy_button: machines_copy_button.clone(),
@@ -240,6 +247,7 @@ struct WorkerUpdateTargets {
     overview_status: gtk::Label,
     overview_details: gtk::Box,
     overview_metrics: pages::OverviewMetrics,
+    overview_recent_events: gtk::ListBox,
     machines_status: gtk::Label,
     machines_list: gtk::ListBox,
     machines_copy_button: gtk::Button,
@@ -264,6 +272,7 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
         overview_status,
         overview_details,
         overview_metrics,
+        overview_recent_events,
         machines_status,
         machines_list,
         machines_copy_button,
@@ -287,7 +296,12 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
         loop {
             match events.try_recv() {
                 Ok(ClientEvent::Snapshot(snapshot)) => {
-                    pages::update_worker_status(&overview_status, &overview_details, &snapshot);
+                    pages::update_worker_status(
+                        &overview_status,
+                        &overview_metrics.worker_summary,
+                        &overview_details,
+                        &snapshot,
+                    );
                     pages::update_overview_inventory_metrics(&overview_metrics, &snapshot);
                     pages::update_inventory_status(&machines_status, &snapshot);
                     if let Some(inventory) = snapshot.inventory.as_ref() {
@@ -312,11 +326,13 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     *logs_copy_text.borrow_mut() = pages::events_as_text(&audit_events);
                     logs_copy_button.set_sensitive(!audit_events.is_empty());
                     pages::render_events(&logs_status, &logs_list, &audit_events);
+                    pages::render_recent_events(&overview_recent_events, &audit_events);
                 }
                 Ok(ClientEvent::EventsUnavailable(message)) => {
                     logs_copy_text.borrow_mut().clear();
                     logs_copy_button.set_sensitive(false);
                     pages::show_events_unavailable(&logs_status, &logs_list, &message);
+                    pages::show_recent_events_unavailable(&overview_recent_events, &message);
                 }
                 Ok(ClientEvent::Jobs(jobs)) => {
                     // Keep the selected job stable while the worker refreshes the list.
@@ -382,6 +398,10 @@ fn connect_worker_updates(events: Receiver<ClientEvent>, targets: WorkerUpdateTa
                     machines_copy_text.borrow_mut().clear();
                     machines_copy_button.set_sensitive(false);
                     pages::reset_overview_inventory_metrics(&overview_metrics);
+                    pages::show_recent_events_unavailable(
+                        &overview_recent_events,
+                        "The worker connection is unavailable.",
+                    );
                     pages::show_unavailable(
                         &overview_status,
                         &machines_status,
