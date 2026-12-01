@@ -124,7 +124,8 @@ pub fn overview() -> (
 
     // Technical diagnostics are available from the Worker status card,
     // without adding another section to the Overview page.
-    let diagnostics_button = info_menu_button("Show worker technical details", &diagnostics_popover);
+    let diagnostics_button =
+        info_menu_button("Show worker technical details", &diagnostics_popover);
     let worker_heading = worker_card
         .first_child()
         .and_downcast::<gtk::Box>()
@@ -233,10 +234,7 @@ fn initialize_detail_panel(content: &gtk::Box, title: &str) {
     content.set_margin_start(14);
     content.set_margin_end(14);
     content.set_spacing(8);
-    let heading = gtk::Label::builder()
-        .label(title)
-        .xalign(0.0)
-        .build();
+    let heading = gtk::Label::builder().label(title).xalign(0.0).build();
     heading.add_css_class("heading");
     content.append(&heading);
 }
