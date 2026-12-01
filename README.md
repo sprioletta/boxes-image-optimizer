@@ -1,6 +1,6 @@
 # Boxes Image Optimizer
 
-Boxes Image Optimizer is a native GNOME desktop application backed by an independent per-user worker. **Version 0.1.0 is the project's baseline**, representing the current implemented architecture and interface.
+Boxes Image Optimizer is a native GNOME desktop application backed by an independent per-user worker. **Version 0.2.0 is the current development version**, building on the 0.1.0 baseline, representing the current implemented architecture and interface.
 
 The desktop client is built with GTK 4 and libadwaita. The worker exposes its state through the session D-Bus and stores operational history in SQLite.
 
