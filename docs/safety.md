@@ -1,6 +1,6 @@
 # Safety model
 
-Boxes Image Optimizer 0.6.0 separates the current read-only worker workflow from image-modification code retained from earlier development. This distinction is important: the existence of a safety primitive or optimizer module in the source tree does not mean that the current worker exposes or executes an optimization operation.
+Boxes Image Optimizer 0.1.0 separates the current read-only worker workflow from image-modification code retained from earlier development. This distinction is important: the existence of a safety primitive or optimizer module in the source tree does not mean that the current worker exposes or executes an optimization operation.
 
 ## Current worker operations
 
@@ -50,7 +50,7 @@ No recovery disposition currently triggers an automatic resume or image modifica
 
 The repository retains earlier modules for image discovery, compression estimation, and guarded optimization. Those modules include additional checks around source identity, open handles, file locking, temporary output, verification, backup, and rollback.
 
-They are not connected to the current 0.6.0 worker D-Bus workflow. Their presence must not be used to infer that the current UI or worker can perform those operations, or that their protections have been revalidated as part of the worker architecture.
+They are not connected to the current 0.1.0 worker D-Bus workflow. Their presence must not be used to infer that the current UI or worker can perform those operations, or that their protections have been revalidated as part of the worker architecture.
 
 ## Operational limitations
 
