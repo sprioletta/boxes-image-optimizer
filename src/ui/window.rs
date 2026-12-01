@@ -96,9 +96,27 @@ pub fn present(application: &adw::Application) {
         }
     }
 
+    navigation_list.set_vexpand(true);
+
+    let sidebar_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    sidebar_content.append(&navigation_list);
+
+    // Read the package version at compile time so the UI always matches Cargo.toml.
+    let version_label = gtk::Label::new(Some(&format!(
+        "Version {}",
+        env!("CARGO_PKG_VERSION")
+    )));
+    version_label.set_xalign(0.0);
+    version_label.add_css_class("dim-label");
+    version_label.set_margin_start(16);
+    version_label.set_margin_end(12);
+    version_label.set_margin_top(8);
+    version_label.set_margin_bottom(12);
+    sidebar_content.append(&version_label);
+
     let sidebar_toolbar = adw::ToolbarView::new();
     sidebar_toolbar.add_top_bar(&adw::HeaderBar::new());
-    sidebar_toolbar.set_content(Some(&navigation_list));
+    sidebar_toolbar.set_content(Some(&sidebar_content));
 
     let sidebar_page = adw::NavigationPage::builder()
         .title("Boxes Image Optimizer")
