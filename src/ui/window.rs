@@ -51,8 +51,10 @@ pub fn present(application: &adw::Application) {
     content_toolbar.add_top_bar(&content_header);
     content_toolbar.set_content(Some(&stack));
 
+    // Page titles are already displayed inside each page; keep the content
+    // header bar free of a duplicate active-tab title.
     let content_page = adw::NavigationPage::builder()
-        .title("Overview")
+        .title("")
         .child(&content_toolbar)
         .build();
 
@@ -133,7 +135,6 @@ pub fn present(application: &adw::Application) {
     });
 
     let stack_for_navigation = stack.clone();
-    let content_page_for_navigation = content_page.clone();
     let split_view_for_navigation = split_view.clone();
     let commands_for_navigation = commands.clone();
     navigation_list.connect_row_selected(move |_, row| {
@@ -142,16 +143,15 @@ pub fn present(application: &adw::Application) {
         };
 
         let selected_index = row.index();
-        let (page_id, title) = match selected_index {
-            0 => ("overview", "Overview"),
-            1 => ("machines", "Machines"),
-            2 => ("jobs", "Jobs"),
-            3 => ("logs", "Logs"),
+        let page_id = match selected_index {
+            0 => "overview",
+            1 => "machines",
+            2 => "jobs",
+            3 => "logs",
             _ => return,
         };
 
         stack_for_navigation.set_visible_child_name(page_id);
-        content_page_for_navigation.set_title(title);
         split_view_for_navigation.set_show_content(true);
         if page_id == "logs" {
             let _ = commands_for_navigation.send(ClientCommand::LoadEvents);
