@@ -102,10 +102,7 @@ pub fn present(application: &adw::Application) {
     sidebar_content.append(&navigation_list);
 
     // Read the package version at compile time so the UI always matches Cargo.toml.
-    let version_label = gtk::Label::new(Some(&format!(
-        "Version {}",
-        env!("CARGO_PKG_VERSION")
-    )));
+    let version_label = gtk::Label::new(Some(&format!("Version {}", env!("CARGO_PKG_VERSION"))));
     version_label.set_xalign(0.0);
     version_label.add_css_class("dim-label");
     version_label.set_margin_start(16);
