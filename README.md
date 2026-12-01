@@ -1,15 +1,18 @@
 # Boxes Image Optimizer
 
-Boxes Image Optimizer is a native GNOME desktop application backed by an independent per-user worker. **Version 0.1.0 is the project's new baseline**, representing the current implemented architecture and interface.
+Boxes Image Optimizer is a native GNOME desktop application backed by an independent per-user worker. **Version 0.1.0 is the project's baseline**, representing the current implemented architecture and interface.
 
 The desktop client is built with GTK 4 and libadwaita. The worker exposes its state through the session D-Bus and stores operational history in SQLite.
 
 > **Current scope:** machine inventory, persistent state inspection, and read-only recovery diagnostics. The application does not yet expose an end-to-end image compression or optimization workflow through the worker or UI. Earlier image-analysis and optimizer modules remain in the source tree but are not connected to this workflow.
 
+## 0.2.0 development focus
+
+The 0.2.0 milestone focuses first on interface design and refinement, targeting approximately 90% design maturity. Work will polish and optimize the interface and the real functionality already exposed through D-Bus, including inventory, worker state, jobs, events, and diagnostics. Architectural problems will be corrected and validated when required, and future functionality will be identified and prioritized. This is a development objective, not a released feature set.
+
 ## Current capabilities
 
 ### Independent worker
-
 - Runs separately from the desktop interface.
 - Uses the per-user D-Bus session.
 - Maintains a singleton lease and instance-scoped heartbeat.
@@ -17,7 +20,6 @@ The desktop client is built with GTK 4 and libadwaita. The worker exposes its st
 - Continues to own persistent state independently of the UI process.
 
 ### GNOME Boxes inventory
-
 - Reads the per-user libvirt session at `qemu+unix:///session`.
 - Recognizes current and legacy GNOME Boxes metadata namespaces.
 - Reports machine state, provenance, disk attachments, and discovery issues.
@@ -27,7 +29,6 @@ The desktop client is built with GTK 4 and libadwaita. The worker exposes its st
 A declared candidate is an inventory classification, not authorization to modify an image.
 
 ### Persistent jobs and events
-
 - Stores job records and state transitions in SQLite.
 - Persists worker events, heartbeat ownership, artifact manifests, and artifact-inspection reports.
 - Preserves transition and inspection-report history against ordinary updates and deletion.
@@ -35,7 +36,6 @@ A declared candidate is an inventory classification, not authorization to modify
 - Exposes read-only recovery assessments and metadata-only artifact inspection.
 
 ### Desktop interface
-
 - **Overview:** worker health, heartbeat, inventory summary, and job activity.
 - **Machines:** GNOME Boxes machine and disk inventory.
 - **Jobs:** persistent job records, transitions, and recovery diagnostics.
