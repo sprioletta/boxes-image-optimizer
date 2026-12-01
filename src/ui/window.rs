@@ -266,7 +266,7 @@ fn connect_window_actions(window: &adw::ApplicationWindow) {
             .version(env!("CARGO_PKG_VERSION"))
             .developers(vec![String::from("Stéphane Prioletta")])
             .copyright("© 2026 Stéphane Prioletta")
-            .license_type(gtk::License::Mit)
+            .license_type(gtk::License::MitX11)
             .website("https://github.com/sprioletta/boxes-image-optimizer")
             .issue_url("https://github.com/sprioletta/boxes-image-optimizer/issues")
             .comments("A native GNOME application for analyzing and safely optimizing virtual disk images.\n\nDevelopment assistance: ChatGPT (OpenAI).")
