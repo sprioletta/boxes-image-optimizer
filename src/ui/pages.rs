@@ -13,7 +13,6 @@ pub struct OverviewMetrics {
     inventory_freshness: gtk::Label,
     inventory_health: gtk::Label,
     pub(super) worker_summary: gtk::Label,
-    job_summary: gtk::Label,
     active_jobs: gtk::Label,
     attention_jobs: gtk::Label,
     queued_jobs: gtk::Label,
@@ -73,8 +72,6 @@ pub fn overview() -> (
     attention_jobs.set_margin_end(16);
     attention_jobs.set_margin_bottom(14);
     job_activity_card.append(&attention_jobs);
-    let job_summary = overview_caption("Queued — · Completed — · Cancelled —");
-    job_activity_card.append(&job_summary);
 
     let primary_grid = gtk::Grid::builder()
         .column_spacing(12)
@@ -162,7 +159,6 @@ pub fn overview() -> (
         inventory_freshness,
         inventory_health,
         worker_summary,
-        job_summary,
         active_jobs,
         attention_jobs,
         queued_jobs,
@@ -1669,9 +1665,6 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
 pub fn reset_overview_job_metrics(metrics: &OverviewMetrics) {
     metrics.active_jobs.set_text("Job activity unavailable");
     metrics
-        .job_summary
-        .set_text("Queued — · Completed — · Cancelled —");
-    metrics
         .attention_jobs
         .set_text("Job attention status unavailable");
     set_status_tone(&metrics.attention_jobs, "dim-label");
@@ -1745,11 +1738,7 @@ pub fn update_overview_job_metrics(metrics: &OverviewMetrics, jobs: &[JobRecord]
     metrics
         .cancelled_jobs
         .set_text(&count("cancelled").to_string());
-    metrics.job_summary.set_text(&format!(
-        "Queued {} · Completed {completed} · Cancelled {}",
-        count("queued"),
-        count("cancelled")
-    ));
+
     metrics.failed_jobs.set_text(&count("failed").to_string());
     metrics
         .interrupted_jobs
