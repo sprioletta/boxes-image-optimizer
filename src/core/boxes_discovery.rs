@@ -7,6 +7,7 @@
 
 use roxmltree::{Document, Node};
 use serde::Serialize;
+use std::path::Path;
 
 /// Current GNOME Boxes custom-metadata namespace.
 pub const BOXES_METADATA_NAMESPACE: &str = "https://wiki.gnome.org/Apps/Boxes";
@@ -54,6 +55,7 @@ pub enum DiskSupport {
     NotFileBacked,
     FormatNotDeclaredQcow2,
     MissingSource,
+    InvalidSourcePath,
 }
 
 /// One disk attachment exactly as declared by a libvirt domain XML snapshot.
@@ -76,11 +78,14 @@ impl DiskAttachment {
         if self.read_only {
             return DiskSupport::ReadOnly;
         }
-        if self.source.is_none() {
+        let Some(source) = self.source.as_deref().filter(|value| !value.trim().is_empty()) else {
             return DiskSupport::MissingSource;
-        }
+        };
         if self.source_type != DiskSourceType::File {
             return DiskSupport::NotFileBacked;
+        }
+        if !Path::new(source).is_absolute() {
+            return DiskSupport::InvalidSourcePath;
         }
         if !self
             .driver_format
@@ -219,18 +224,22 @@ fn parse_disk(node: Node<'_, '_>) -> DiskAttachment {
         _ => DiskSourceType::Unknown,
     };
 
-    let source = source_node.and_then(|source| match source_type {
-        DiskSourceType::File => source.attribute("file"),
-        DiskSourceType::Block => source.attribute("dev"),
-        DiskSourceType::Network => source
-            .attribute("name")
-            .or_else(|| source.attribute("file")),
-        DiskSourceType::Volume => source.attribute("volume"),
-        DiskSourceType::Unknown => source
-            .attribute("file")
-            .or_else(|| source.attribute("dev"))
-            .or_else(|| source.attribute("name")),
-    });
+    let source = source_node
+        .and_then(|source| match source_type {
+            DiskSourceType::File => source.attribute("file"),
+            DiskSourceType::Block => source.attribute("dev"),
+            DiskSourceType::Network => source
+                .attribute("name")
+                .or_else(|| source.attribute("file")),
+            DiskSourceType::Volume => source.attribute("volume"),
+            DiskSourceType::Unknown => source
+                .attribute("file")
+                .or_else(|| source.attribute("dev"))
+                .or_else(|| source.attribute("name")),
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
 
     let device_type = match node.attribute("device").unwrap_or("disk") {
         "disk" => DiskDeviceType::Disk,
@@ -241,7 +250,7 @@ fn parse_disk(node: Node<'_, '_>) -> DiskAttachment {
 
     DiskAttachment {
         source_type,
-        source: source.map(str::to_owned),
+        source,
         device_type,
         target_device: target_node
             .and_then(|target| target.attribute("dev"))
@@ -251,6 +260,8 @@ fn parse_disk(node: Node<'_, '_>) -> DiskAttachment {
             .map(str::to_owned),
         driver_format: driver_node
             .and_then(|driver| driver.attribute("type"))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
             .map(str::to_owned),
         read_only: node
             .children()
@@ -416,6 +427,55 @@ mod tests {
         assert!(domain.is_active);
         assert_eq!(domain.disks.len(), 2);
         assert_eq!(domain.declared_qcow2_candidates().count(), 0);
+    }
+
+
+    #[test]
+    fn blank_file_source_is_treated_as_missing() {
+        let xml = DOMAIN_PREFIXED.replace(
+            "/home/test/.local/share/gnome-boxes/images/disk.qcow2",
+            "   ",
+        );
+        let domain = parse_domain_xml(&xml, false).unwrap();
+        assert_eq!(domain.disks[0].source, None);
+        assert_eq!(domain.disks[0].support(), DiskSupport::MissingSource);
+        assert_eq!(domain.declared_qcow2_candidates().count(), 0);
+    }
+
+    #[test]
+    fn relative_file_source_is_not_a_declared_candidate() {
+        let xml = DOMAIN_PREFIXED.replace(
+            "/home/test/.local/share/gnome-boxes/images/disk.qcow2",
+            "images/disk.qcow2",
+        );
+        let domain = parse_domain_xml(&xml, false).unwrap();
+        assert_eq!(domain.disks[0].support(), DiskSupport::InvalidSourcePath);
+        assert_eq!(domain.declared_qcow2_candidates().count(), 0);
+    }
+
+    #[test]
+    fn trims_source_and_driver_format_without_changing_internal_path_spaces() {
+        let xml = DOMAIN_PREFIXED
+            .replace(
+                "/home/test/.local/share/gnome-boxes/images/disk.qcow2",
+                "  /home/test/Virtual Machines/disk image.qcow2  ",
+            )
+            .replace("type=\"qcow2\"", "type=\" qcow2  \"");
+        let domain = parse_domain_xml(&xml, false).unwrap();
+        assert_eq!(
+            domain.disks[0].source.as_deref(),
+            Some("/home/test/Virtual Machines/disk image.qcow2")
+        );
+        assert_eq!(domain.disks[0].driver_format.as_deref(), Some("qcow2"));
+        assert_eq!(domain.disks[0].support(), DiskSupport::DeclaredQcow2Candidate);
+    }
+
+    #[test]
+    fn whitespace_only_driver_format_is_not_accepted() {
+        let xml = DOMAIN_PREFIXED.replace("type=\"qcow2\"", "type=\"   \"");
+        let domain = parse_domain_xml(&xml, false).unwrap();
+        assert_eq!(domain.disks[0].driver_format, None);
+        assert_eq!(domain.disks[0].support(), DiskSupport::FormatNotDeclaredQcow2);
     }
 
     #[test]
