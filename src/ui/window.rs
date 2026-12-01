@@ -54,7 +54,7 @@ pub fn present(application: &adw::Application) {
     // Page titles are already displayed inside each page; keep the content
     // header bar free of a duplicate active-tab title.
     let content_page = adw::NavigationPage::builder()
-        .title("")
+        .title("Overview")
         .child(&content_toolbar)
         .build();
 
