@@ -42,6 +42,7 @@ A disk is marked as a declared QCOW2 candidate only when the parsed metadata est
 - A disk device rather than removable media.
 - File-backed storage.
 - QCOW2 driver format.
+- A non-empty absolute file source path.
 - Writable attachment.
 - An inactive machine.
 
