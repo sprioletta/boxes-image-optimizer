@@ -1,6 +1,6 @@
 # Worker D-Bus API
 
-This document describes the D-Bus interface implemented by `src/bin/worker.rs` in 0.6.0.
+This document describes the D-Bus interface implemented by `src/bin/worker.rs` in 0.1.0.
 
 ## Service identity
 
@@ -60,7 +60,7 @@ The runtime caps event and job list requests at 200 entries. The UI may request 
 
 ## Explicitly unsupported operations
 
-The 0.6.0 interface does not define methods to:
+The 0.1.0 interface does not define methods to:
 
 - Create or submit a job.
 - Start, pause, cancel, or resume a job.
