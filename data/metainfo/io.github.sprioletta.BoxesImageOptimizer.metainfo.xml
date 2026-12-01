@@ -10,24 +10,9 @@
   </description>
   <developer_name>Boxes Image Optimizer contributors</developer_name>
   <releases>
-    <release version="0.5.0" date="2026-11-30">
+    <release version="0.6.0" date="2026-11-30">
       <description>
-        <p>Introduces an independent D-Bus worker, persistent job tracking and event history, read-only recovery diagnostics, and redesigned Overview, Machines, Jobs, and Logs workspaces. Improves responsive navigation and the Recent activity layout.</p>
-      </description>
-    </release>
-    <release version="0.3.4" date="2026-11-29">
-      <description>
-        <p>Improves image inventory actions and refresh behavior, adds safer image deletion with explicit confirmation, expands optimization diagnostics in the logs, and strengthens image locking and backup safeguards.</p>
-      </description>
-    </release>
-    <release version="0.3.2" date="2026-11-29">
-      <description>
-        <p>Refreshes the Images workspace with a more balanced layout, clearer inventory controls, compact optimization activity, consistent GNOME typography, and improved spacing throughout the selected-image details.</p>
-      </description>
-    </release>
-    <release version="0.3.1" date="2026-11-29">
-      <description>
-        <p>Improves the safety and reliability of in-place image optimization with stronger protection against concurrent access, verified backups, metadata preservation, and more robust recovery handling.</p>
+        <p>Establishes the project's initial baseline with an independent D-Bus worker, persistent job and event history, GNOME Boxes machine inventory, read-only recovery diagnostics, and the Overview, Machines, Jobs, and Logs workspaces.</p>
       </description>
     </release>
   </releases>
