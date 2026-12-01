@@ -180,8 +180,9 @@ pub fn overview() -> (
     recent_events.add_css_class("boxed-list");
     let recent_scroller = gtk::ScrolledWindow::builder()
         .hexpand(true)
-        .min_content_height(180)
-        .max_content_height(280)
+        .vexpand(true)
+        .min_content_height(300)
+        .max_content_height(420)
         .child(&recent_events)
         .build();
     page.append(&recent_scroller);
@@ -1467,19 +1468,55 @@ pub fn render_recent_events(list: &gtk::ListBox, events: &[AuditEvent]) {
             "DEBUG" => "dim-label",
             _ => "warning",
         };
-        let title = format!("{} · {}", event.component, event.code);
-        let description = format!(
-            "{} · {}",
+        let metadata = format!(
+            "{} · {} · {}",
             format_unix_millis(event.timestamp_unix_millis),
-            event.message
+            event.component,
+            event.code
         );
-        list.append(&list_row_with_tag(
-            &title,
-            &description,
+        list.append(&recent_event_row(
+            &metadata,
+            &event.message,
             &event.severity,
             tone,
         ));
     }
+}
+
+fn recent_event_row(metadata: &str, message: &str, severity: &str, tone: &str) -> gtk::ListBoxRow {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    content.set_margin_top(8);
+    content.set_margin_bottom(8);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+
+    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let metadata_label = gtk::Label::builder()
+        .label(metadata)
+        .xalign(0.0)
+        .hexpand(true)
+        .wrap(true)
+        .build();
+    metadata_label.add_css_class("caption");
+    metadata_label.add_css_class("dim-label");
+    metadata_label.add_css_class("monospace");
+    heading.append(&metadata_label);
+    heading.append(&status_tag(severity, tone));
+
+    let message_label = gtk::Label::builder()
+        .label(message)
+        .xalign(0.0)
+        .wrap(true)
+        .selectable(true)
+        .build();
+    message_label.add_css_class("caption");
+
+    content.append(&heading);
+    content.append(&message_label);
+
+    let row = gtk::ListBoxRow::new();
+    row.set_child(Some(&content));
+    row
 }
 
 pub fn show_recent_events_unavailable(list: &gtk::ListBox, message: &str) {
