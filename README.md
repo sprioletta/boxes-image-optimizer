@@ -102,6 +102,8 @@ cargo clippy --all-targets --all-features -- -D warnings
 - [Safety model](docs/safety.md)
 - [User interface](docs/ui.md)
 - [Product roadmap](docs/roadmap.md)
+- [Versioning policy](docs/versioning.md)
+- [Changelog](CHANGELOG.md)
 
 ## License
 
