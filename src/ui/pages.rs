@@ -12,7 +12,6 @@ pub struct OverviewMetrics {
     discovery_issues: gtk::Label,
     inventory_freshness: gtk::Label,
     inventory_health: gtk::Label,
-    inventory_summary: gtk::Label,
     pub(super) worker_summary: gtk::Label,
     job_summary: gtk::Label,
     active_jobs: gtk::Label,
@@ -57,10 +56,8 @@ pub fn overview() -> (
     machines.set_margin_bottom(4);
     let inventory_freshness = overview_caption("Last scan: waiting for first refresh");
     let inventory_health = overview_caption("Discovery status unavailable");
-    let inventory_summary = overview_caption("Running — · Verified — · QCOW2 candidates —");
     machines_card.append(&inventory_freshness);
     machines_card.append(&inventory_health);
-    machines_card.append(&inventory_summary);
     let (job_activity_card, active_jobs) = metric_card(
         "view-list-bullet-symbolic",
         "Job activity",
@@ -164,7 +161,6 @@ pub fn overview() -> (
         discovery_issues,
         inventory_freshness,
         inventory_health,
-        inventory_summary,
         worker_summary,
         job_summary,
         active_jobs,
@@ -1600,9 +1596,6 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
         metrics
             .inventory_health
             .set_text("Discovery status unavailable");
-        metrics
-            .inventory_summary
-            .set_text("Running — · Verified — · QCOW2 candidates —");
         set_status_tone(&metrics.inventory_health, "warning");
         return;
     };
@@ -1630,9 +1623,6 @@ pub fn update_overview_inventory_metrics(metrics: &OverviewMetrics, snapshot: &W
     metrics
         .discovery_issues
         .set_text(&inventory.issues.len().to_string());
-    metrics.inventory_summary.set_text(&format!(
-        "Running {running} · Verified {verified} · QCOW2 candidates {candidates}"
-    ));
     let freshness = snapshot
         .last_refresh_unix_seconds
         .map(format_unix_seconds)
@@ -1664,9 +1654,6 @@ pub fn reset_overview_inventory_metrics(metrics: &OverviewMetrics) {
     metrics
         .inventory_health
         .set_text("Discovery status unavailable");
-    metrics
-        .inventory_summary
-        .set_text("Running — · Verified — · QCOW2 candidates —");
     set_status_tone(&metrics.inventory_health, "warning");
     for label in [
         &metrics.machines,
