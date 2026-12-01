@@ -193,7 +193,9 @@ pub fn overview() -> (
 
 fn info_menu_button(tooltip: &str, popover: &gtk::Popover) -> gtk::MenuButton {
     let button = gtk::MenuButton::new();
-    button.set_icon_name("dialog-information-symbolic");
+    let icon = gtk::Image::from_icon_name("dialog-information-symbolic");
+    icon.set_pixel_size(16);
+    button.set_child(Some(&icon));
     button.set_tooltip_text(Some(tooltip));
     button.add_css_class("flat");
     button.add_css_class("circular");
