@@ -114,7 +114,7 @@ pub fn present(application: &adw::Application) {
     sidebar_content.append(&navigation_list);
 
     // Read the package version at compile time so the UI always matches Cargo.toml.
-    let version_label = gtk::Label::new(Some(&format!("Version {}", env!("CARGO_PKG_VERSION"))));
+    let version_label = gtk::Label::new(Some(&format!(\n        "Version {} · Build {}",\n        env!("CARGO_PKG_VERSION"),\n        env!("BUILD_NUMBER")\n    )));
     version_label.set_xalign(0.0);
     version_label.add_css_class("dim-label");
     version_label.set_margin_start(16);
@@ -263,7 +263,7 @@ fn connect_window_actions(window: &adw::ApplicationWindow) {
             .application_name("Boxes Image Optimizer")
             .application_icon("io.github.sprioletta.BoxesImageOptimizer")
             .developer_name("Stéphane Prioletta")
-            .version(env!("CARGO_PKG_VERSION"))
+            .version(&format!(\n                "{} (Build {})",\n                env!("CARGO_PKG_VERSION"),\n                env!("BUILD_NUMBER")\n            ))
             .developers(vec![String::from("Stéphane Prioletta")])
             .copyright("© 2026 Stéphane Prioletta")
             .license_type(gtk::License::MitX11)
