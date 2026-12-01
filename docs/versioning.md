@@ -7,7 +7,7 @@ The active product version sequence starts at **0.1.0**. Earlier experimental ve
 ## Version increments
 
 - **PATCH** (`0.1.1`): backward-compatible fixes and refinements to the 0.1.0 baseline.
-- **MINOR** (`0.2.0`): the next planned development milestone. Its scope is being reinitialized from the 0.1.0 baseline; no previous 0.2.0 proposal or partial implementation is automatically considered accepted.
+- **MINOR** (`0.2.0`): interface-design and refinement milestone, restarted from the 0.1.0 baseline. The target is approximately 90% design maturity, efficient use of existing capabilities, necessary architectural corrections, and a documented direction for future functionality.
 - **MAJOR** (`1.0.0`): first stable product contract, when the application is ready for general use.
 
 While the major version is zero, the product is under active development and compatibility is not guaranteed.
@@ -23,4 +23,4 @@ While the major version is zero, the product is under active development and com
 
 ## Branches and development batches
 
-Branch names describe the target milestone or work area. The 0.2.0 development line must start from the 0.1.0 baseline and define its scope afresh. Development batches and commits do not independently increment the application version. Stable and prototype branches must remain clearly distinguished.
+Branch names describe the target milestone or work area. The 0.2.0 development line starts from the 0.1.0 baseline. Development batches and commits do not independently increment the application version. Stable and prototype branches must remain clearly distinguished.
