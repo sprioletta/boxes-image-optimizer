@@ -1,40 +1,66 @@
 # Product roadmap
 
-This document separates capabilities available in the current application from optional future extensions.
+This roadmap describes the 0.5.0 application as it exists in the repository. It separates implemented infrastructure from workflows that are represented by data models but are not yet connected end to end.
 
-## Current product capabilities
+## 0.5.0 baseline
 
-- Native GTK 4/libadwaita desktop application.
-- Automatic discovery of images in the standard native and Flatpak GNOME Boxes directories.
-- QEMU-based format identification and metadata inspection.
-- QCOW2 integrity, allocation-map, backing-chain, and internal-snapshot diagnostics.
-- Image inventory search, health summaries, capacity information, and expandable technical details.
-- Shared, cached sampled compression estimates.
-- In-place optimization for supported QCOW, QCOW2, and VMDK streamOptimized images, with a contextual action in the selected-image details.
-- Persistent application preferences, including the original-image backup setting.
-- Temporary output generation, content comparison, QCOW2 verification, backup retention, and rollback handling.
-- Manually dispatchable GitHub Actions checks for formatting, compilation, unit tests, and Clippy.
+### Desktop application
 
-## Potential future extensions
+- Native GTK 4/libadwaita application.
+- Four destinations: Overview, Machines, Jobs, and Logs.
+- Worker status and heartbeat presentation.
+- Machine inventory, GNOME Boxes provenance, declared disk candidates, and discovery issues.
+- Persistent job summaries and transition history.
+- Recent worker event history with copyable loaded entries.
+- Read-only recovery-plan and artifact-inspection diagnostics.
 
-The following items are not part of the current user interface or supported workflow. They should be designed and implemented only when there is a clear product requirement:
+### Worker and persistence
 
-- User-configured image directories and additional libvirt storage pools.
-- Reliable VM activity integration, if a safe and supported source of state becomes available.
-- Persistent operation history and detailed operation reports.
-- A task queue for multiple long-running operations.
-- Notifications and further desktop integration improvements.
-- Additional packaging and distribution channels, including Flatpak.
-- Expanded localization and accessibility review.
+- Independent per-user D-Bus worker process.
+- Read-only discovery through the GNOME Boxes per-user libvirt session.
+- Current and legacy GNOME Boxes metadata namespace handling.
+- SQLite-backed event history and job records.
+- Persistent job transitions, artifact manifests, inspection reports, and worker heartbeat.
+- Singleton worker lease and instance-scoped heartbeat registration.
+- Interrupted-job detection at worker startup.
+- Conservative recovery assessment that does not resume jobs implicitly.
+- Metadata-only artifact inspection with immutable stored reports.
+
+## Explicit current limitations
+
+The following are not complete user-facing workflows in 0.5.0:
+
+- Creating or submitting optimization jobs from the UI.
+- Executing the queued job lifecycle through the worker.
+- Connecting the previous compression and optimizer implementation to the worker.
+- Starting, cancelling, resuming, or automatically recovering image operations through D-Bus.
+- A user-configurable discovery scope or arbitrary libvirt connection manager.
+- A complete end-to-end optimization workflow managed independently of the GUI.
+
+The source tree still contains earlier discovery, compression, and optimizer modules. Their presence does not mean they are invoked by the current worker workflow.
+
+## Development priorities
+
+Future work should proceed in coherent, independently validated stages:
+
+1. Keep the D-Bus contract, worker lifecycle, and persistent state model explicit and versioned.
+2. Complete machine and disk inventory behavior, including useful provenance and discovery diagnostics.
+3. Define a job-submission contract and validate its inputs before adding execution.
+4. Design an explicit worker-owned execution coordinator and state-transition policy.
+5. Integrate image operations only after their safety preconditions, artifact lifecycle, cancellation semantics, and crash behavior are specified.
+6. Make recovery decisions evidence-based and explicit; do not turn diagnostic consistency into automatic authorization.
+7. Expand tests for worker restart, concurrent instances, persistence failures, and recovery boundaries.
+8. Keep UI actions aligned with operations that the worker actually supports.
+9. Maintain distribution-independent core boundaries while keeping GNOME-specific discovery behind providers.
+10. Update architecture, API, safety, and user documentation with every material behavior change.
 
 ## Release-quality principles
 
-Future changes should preserve the following product standards:
-
-1. Never describe an estimate as a guaranteed result.
-2. Keep read-only inspection separate from operations that modify images.
-3. Explain why an operation is unavailable and what the user can do next.
-4. Preserve the original until the converted output has passed all required checks.
-5. Never overwrite an existing backup.
-6. Keep primary workflows clear and advanced diagnostics discoverable without overwhelming the interface.
-7. Update user documentation whenever behavior, supported formats, safety conditions, or visible terminology changes.
+- Distinguish implemented behavior from planned behavior.
+- Never present a declared candidate as an optimization authorization.
+- Never describe an estimate as a guaranteed result.
+- Keep read-only inspection separate from image modification.
+- Persist meaningful state transitions and operational events.
+- Preserve original data until every required verification step has succeeded.
+- Never resume interrupted work solely because it was previously active.
+- Explain unavailable operations and the conditions required before enabling them.
