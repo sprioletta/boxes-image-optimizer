@@ -13,6 +13,14 @@ This version sequence is reset at **0.1.0**, which records the current repositor
 - Added local build-number display for development builds.
 - Image optimization execution is not yet connected to the current worker workflow.
 
-## Unreleased
+## Unreleased — 0.2.0 development
 
-Development work for 0.2.0 starts again from the 0.1.0 baseline. Its scope and acceptance criteria will be established before implementation; development batches do not create release entries.
+The 0.2.0 milestone is refocused on interface design and refinement, leveraging existing D-Bus and persistent functionality rather than creating a disconnected mock UI.
+
+- Target approximately 90% design maturity for the application interface.
+- Polish and optimize existing pages, navigation, visual system, and interaction patterns.
+- Make effective use of existing worker, inventory, jobs, events, and diagnostic capabilities.
+- Correct and validate architectural issues when required.
+- Identify and prioritize functionality for subsequent milestones.
+
+This development entry is not a release and does not authorize or imply an image-compression workflow.
