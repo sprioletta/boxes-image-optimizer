@@ -39,6 +39,10 @@ The following are not complete user-facing workflows in 0.1.0:
 
 The source tree still contains earlier discovery, compression, and optimizer modules. Their presence does not mean they are invoked by the current worker workflow.
 
+## Current development milestone
+
+The architecture baseline is established in 0.1.0. The active development focus is interface refinement and completion, with 0.2.0 as the next planned milestone. This target does not imply that the interface or optimization workflow is already complete.
+
 ## Development priorities
 
 Future work should proceed in coherent, independently validated stages:
